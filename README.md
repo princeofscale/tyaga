@@ -168,7 +168,9 @@ cd android && ./gradlew assembleRelease
 node scripts/copy-apk.mjs
 ```
 
-`copy-apk.mjs` копирует подписанный `app-release.apk` и записывает в `dist/client/app-version.json` `versionCode`, `versionName` и `sha256` (для локальной отладки допускается `node scripts/copy-apk.mjs --debug`). При обновлении приложение сверяет SHA-256 перед установкой.
+`copy-apk.mjs` копирует подписанный `app-release.apk` и записывает в `dist/client/app-version.json` `versionCode`, `versionName` и `sha256` (для локальной отладки допускается `node scripts/copy-apk.mjs --debug`). При обновлении приложение проверяет последний GitHub Release (`VITE_GITHUB_REPO`, по умолчанию `princeofscale/tyaga`) или `${VITE_CLOUD_URL}/app-version.json`, сверяет SHA-256 и запускает установщик.
+
+Для автоматической публикации APK через **GitHub Releases** настроен workflow [`.github/workflows/android-release.yml`](.github/workflows/android-release.yml) (срабатывает при публикации Release или вручную через `workflow_dispatch`). Для подписанных сборок задайте в GitHub Secrets `TYAGA_KEYSTORE_BASE64`, `TYAGA_KEYSTORE_PASSWORD`, `TYAGA_KEY_ALIAS`, `TYAGA_KEY_PASSWORD` (и при необходимости `VITE_CLOUD_URL` в Variables/Secrets).
 
 > **Важно о зависимостях:** `@mediapipe/tasks-vision` зафиксирован точно на `0.10.35` из-за локального бандлинга внутренних WASM-файлов (`?url`) и вызова `FilesetResolver.isSimdSupported()` в `src/services/PoseVideoAnalysis.ts`. `typescript` удерживается на 5.x до поддержки TS 7 в `typescript-eslint`.
 

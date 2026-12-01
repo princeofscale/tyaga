@@ -406,7 +406,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     if (import.meta.env.MODE !== "device") return;
     setUpdateProgress(0);
     void import("./device/appUpdate")
-      .then((m) => m.installUpdate(setUpdateProgress, update?.sha256))
+      .then((m) => m.installUpdate(setUpdateProgress, update))
       .catch((e) => warn(e instanceof Error ? e.message : "Не удалось установить обновление"))
       .finally(() => setUpdateProgress(null));
   };

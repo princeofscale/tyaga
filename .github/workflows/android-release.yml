@@ -1,0 +1,147 @@
+name: Android Release APK
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.5.1; defaults to v<versionName> from build.gradle)"
+        required: false
+        type: string
+      build_type:
+        description: "APK signing variant"
+        required: false
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - release
+          - debug
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release-${{ github.event.release.tag_name || github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: "13114758"
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: "true"
+
+      - run: yes | sdkmanager --licenses >/dev/null || true
+      - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - run: npm ci
+
+      - name: Resolve release tag and prepare Android version
+        id: meta
+        env:
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+        run: |
+          TAG="${EVENT_TAG:-$INPUT_TAG}"
+          if [ -z "$TAG" ]; then
+            VERSION=$(node -e 'const fs=require("fs"); const g=fs.readFileSync("android/app/build.gradle","utf8"); console.log(g.match(/versionName\s+"([^"]+)"/)[1])')
+            TAG="v${VERSION}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          node scripts/prepare-android-release.mjs --bump --tag "$TAG"
+
+      - name: Write .env.device for Capacitor build
+        env:
+          CLOUD_URL: ${{ vars.VITE_CLOUD_URL || secrets.VITE_CLOUD_URL }}
+          GITHUB_REPO: ${{ github.repository }}
+        run: |
+          {
+            echo "VITE_GITHUB_REPO=${GITHUB_REPO}"
+            if [ -n "$CLOUD_URL" ]; then
+              echo "VITE_CLOUD_URL=${CLOUD_URL}"
+            fi
+          } > .env.device
+
+      - run: npm run build:android
+
+      - name: Build Android APK
+        id: apk
+        env:
+          REQUESTED_TYPE: ${{ github.event.inputs.build_type || 'auto' }}
+          KEYSTORE_B64: ${{ secrets.TYAGA_KEYSTORE_BASE64 }}
+          TYAGA_KEYSTORE_PASSWORD: ${{ secrets.TYAGA_KEYSTORE_PASSWORD }}
+          TYAGA_KEY_ALIAS: ${{ secrets.TYAGA_KEY_ALIAS }}
+          TYAGA_KEY_PASSWORD: ${{ secrets.TYAGA_KEY_PASSWORD }}
+        run: |
+          HAS_KEYSTORE=false
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$TYAGA_KEYSTORE_PASSWORD" ] && [ -n "$TYAGA_KEY_ALIAS" ] && [ -n "$TYAGA_KEY_PASSWORD" ]; then
+            HAS_KEYSTORE=true
+          fi
+
+          if [ "$REQUESTED_TYPE" = "release" ] && [ "$HAS_KEYSTORE" != "true" ]; then
+            echo "::error::Signing secrets (TYAGA_KEYSTORE_BASE64, TYAGA_KEYSTORE_PASSWORD, TYAGA_KEY_ALIAS, TYAGA_KEY_PASSWORD) are required for release builds."
+            exit 1
+          fi
+
+          if [ "$REQUESTED_TYPE" != "debug" ] && [ "$HAS_KEYSTORE" = "true" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/tyaga-release.jks"
+            export TYAGA_KEYSTORE_FILE="$RUNNER_TEMP/tyaga-release.jks"
+            (cd android && ./gradlew assembleRelease --no-daemon)
+            node scripts/prepare-android-release.mjs --package --out-dir artifacts/release
+            echo "variant=release" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Release keystore secrets not configured; building debug-signed APK."
+            (cd android && ./gradlew assembleDebug --no-daemon)
+            node scripts/prepare-android-release.mjs --package --debug --out-dir artifacts/release
+            echo "variant=debug" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish APK and metadata to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          EVENT_NAME: ${{ github.event_name }}
+          VARIANT: ${{ steps.apk.outputs.variant }}
+        run: |
+          MARKER=$(cat artifacts/release/release-marker.txt)
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            NOTES=$(printf 'Сборка Android APK (%s).\n\n%s' "$VARIANT" "$MARKER")
+            gh release create "$TAG" \
+              artifacts/release/tyaga.apk \
+              artifacts/release/app-version.json \
+              --title "Тяга ${TAG}" \
+              --notes "$NOTES"
+          else
+            gh release upload "$TAG" \
+              artifacts/release/tyaga.apk \
+              artifacts/release/app-version.json \
+              --clobber
+            CURRENT_BODY=$(gh release view "$TAG" --json body -q .body)
+            UPDATED_BODY=$(node -e '
+              const body = process.argv[1] || "";
+              const marker = process.argv[2].trim();
+              const cleaned = body.replace(/\n*<!--\s*tyaga-release:\{[\s\S]*?\}\s*-->\s*/g, "").trimEnd();
+              console.log(cleaned ? `${cleaned}\n\n${marker}` : marker);
+            ' "$CURRENT_BODY" "$MARKER")
+            gh release edit "$TAG" --notes "$UPDATED_BODY"
+          fi

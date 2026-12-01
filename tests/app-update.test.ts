@@ -1,7 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { parseRelease, newerRelease } from "../src/device/release";
+import {
+  parseRelease,
+  newerRelease,
+  parseGitHubRelease,
+  newerGitHubRelease,
+} from "../src/device/release";
 
 test("a published release record is parsed, and anything else is not a release", () => {
   assert.deepEqual(parseRelease({ versionCode: 3, versionName: "1.2" }), {
@@ -48,4 +53,114 @@ test("the version the app compares against is read from the Android build itself
   // Its own version is never an update, and the app cannot compare nothing.
   assert.equal(newerRelease(published, versionCode), null);
   assert.ok(newerRelease({ versionCode: versionCode + 1 }, versionCode));
+});
+
+test("GitHub Releases payload is parsed with marker, digest, and APK asset selection", () => {
+  const hash = "a".repeat(64);
+  const digestHash = "b".repeat(64);
+  const apkUrl = "https://github.com/princeofscale/tyaga/releases/download/v1.6.0/tyaga.apk";
+  const payload = {
+    tag_name: "v1.6.0",
+    draft: false,
+    prerelease: false,
+    body: `Обновление\n<!-- tyaga-release:${JSON.stringify({ versionCode: 250, versionName: "1.6.0", sha256: hash })} -->`,
+    assets: [
+      {
+        name: "app-version.json",
+        state: "uploaded",
+        browser_download_url: "https://github.com/princeofscale/tyaga/releases/download/v1.6.0/app-version.json",
+      },
+      {
+        name: "tyaga-extra.apk",
+        state: "uploaded",
+        digest: `sha256:${digestHash}`,
+        browser_download_url: "https://github.com/princeofscale/tyaga/releases/download/v1.6.0/tyaga-extra.apk",
+      },
+      {
+        name: "tyaga.apk",
+        state: "uploaded",
+        digest: `sha256:${digestHash}`,
+        browser_download_url: apkUrl,
+      },
+    ],
+  };
+
+  assert.deepEqual(parseGitHubRelease(payload), {
+    versionCode: 250,
+    versionName: "1.6.0",
+    sha256: hash,
+    downloadUrl: apkUrl,
+  });
+
+  // Uses GitHub's native asset.digest when sha256 is absent from marker.
+  assert.deepEqual(
+    parseGitHubRelease({
+      ...payload,
+      body: '<!-- tyaga-release:{"versionCode":251,"versionName":"1.6.1"} -->',
+    }),
+    {
+      versionCode: 251,
+      versionName: "1.6.1",
+      sha256: digestHash,
+      downloadUrl: apkUrl,
+    },
+  );
+
+  // Fallback parsing when marker is omitted (tag +digest).
+  assert.deepEqual(
+    parseGitHubRelease({
+      tag_name: "v1.7.0+260",
+      body: "",
+      assets: [{ name: "tyaga.apk", state: "uploaded", digest: `sha256:${digestHash}`, browser_download_url: apkUrl }],
+    }),
+    {
+      versionCode: 260,
+      versionName: "1.7.0",
+      sha256: digestHash,
+      downloadUrl: apkUrl,
+    },
+  );
+
+  assert.equal(newerGitHubRelease(payload, 249)?.versionCode, 250);
+  assert.equal(newerGitHubRelease(payload, 250), null);
+});
+
+test("GitHub Releases ignores drafts, prereleases, uploading assets, and non-HTTPS URLs", () => {
+  const apkUrl = "https://github.com/princeofscale/tyaga/releases/download/v1.6.0/tyaga.apk";
+  const body = '<!-- tyaga-release:{"versionCode":250,"versionName":"1.6.0"} -->';
+  assert.equal(
+    parseGitHubRelease({
+      draft: true,
+      tag_name: "v1.6.0",
+      body,
+      assets: [{ name: "tyaga.apk", state: "uploaded", browser_download_url: apkUrl }],
+    }),
+    null,
+  );
+  assert.equal(
+    parseGitHubRelease({
+      prerelease: true,
+      tag_name: "v1.6.0",
+      body,
+      assets: [{ name: "tyaga.apk", state: "uploaded", browser_download_url: apkUrl }],
+    }),
+    null,
+  );
+  assert.equal(
+    parseGitHubRelease({
+      tag_name: "v1.6.0",
+      body,
+      assets: [{ name: "tyaga.apk", state: "uploading", browser_download_url: apkUrl }],
+    }),
+    null,
+  );
+  assert.equal(
+    parseGitHubRelease({
+      tag_name: "v1.6.0",
+      body,
+      assets: [{ name: "tyaga.apk", state: "uploaded", browser_download_url: "http://example.com/tyaga.apk" }],
+    }),
+    null,
+  );
+  assert.equal(parseGitHubRelease({ tag_name: "v1.6.0", body, assets: [] }), null);
 });
