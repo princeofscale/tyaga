@@ -434,6 +434,12 @@
     gap: 4px;
     align-items: center;
   }
+  .workout-screen .stepper-reps-group {
+    display: grid;
+    grid-template-columns: auto repeat(4, 44px);
+    gap: 4px;
+    align-items: center;
+  }
   .workout-screen .rir-quick-group {
     display: grid;
     grid-template-columns: auto repeat(5, 44px);
@@ -712,6 +718,10 @@
       grid-template-columns: repeat(6, minmax(44px, 1fr));
       width: 100%;
     }
+    .workout-screen .stepper-reps-group {
+      grid-template-columns: 36px repeat(4, minmax(44px, 1fr));
+      width: 100%;
+    }
     .workout-screen .rir-quick-group {
       grid-template-columns: 26px repeat(5, minmax(44px, 1fr));
       width: 100%;
@@ -899,6 +909,7 @@
     }
     .workout-screen .exercise-card-actions {
       grid-column: 1 / -1;
+      flex-wrap: wrap;
       justify-content: flex-end;
       border-top: 1px solid var(--line-soft);
       padding-top: 6px;

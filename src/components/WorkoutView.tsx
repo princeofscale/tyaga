@@ -26,6 +26,8 @@ import {
   TrendingUp,
   Zap,
   ArrowLeftRight,
+  ArrowUp,
+  ArrowDown,
   CheckCircle2,
   Trophy,
   ShieldAlert,
@@ -903,6 +905,27 @@ export default function WorkoutView({
     }
   };
 
+  const bumpReps = (ei: number, si: number, delta: number) => {
+    const s = w.exercises[ei].sets[si];
+    const spec = exerciseForEntry(w.exercises[ei])!.recording;
+    if (spec.type === "duration") {
+      const cur = s.durationSeconds ?? 0;
+      const next = Math.max(0, Math.min(86400, cur + delta));
+      changeSet(ei, si, { durationSeconds: next === 0 ? undefined : next, reps: 1 }, true);
+    } else {
+      const next = Math.max(0, Math.min(200, s.reps + delta));
+      changeSet(ei, si, { reps: next }, true);
+    }
+  };
+
+  const moveExercise = (ei: number, dir: -1 | 1) => {
+    const target = ei + dir;
+    if (target < 0 || target >= w.exercises.length) return;
+    const exercises = [...w.exercises];
+    [exercises[ei], exercises[target]] = [exercises[target], exercises[ei]];
+    setWorkout({ ...w, exercises });
+  };
+
   // R07-REQ04: у записи задним числом длительность задана, а не считается от «сейчас».
   const zone = w.timeZone ?? settings.timeZone;
   const retroLabel = draft.editing ? null : BackdatedWorkout.label(draft, settings.timeZone);
@@ -1218,20 +1241,41 @@ export default function WorkoutView({
             </div>
           );
         })()}
-        {gym && !noLoad ? (() => {
+        {gym ? (() => {
           const inv = toProgressionInventory(GymInventoryStore.read());
           const step = equipmentStepKg(set.weight || inv.barbellWeightKg, spec.loadMode, inv);
+          const repDeltas = timed ? [-15, -5, 5, 15] : [-2, -1, 1, 2];
           return (
             <div className="gym-thumb-controls" aria-label="Быстрая правка одной рукой">
-              <div className="gym-thumb-weights">
-                {[-step * 2, -step, step, step * 2].map((delta) => (
+              {!noLoad ? (
+                <div className="gym-thumb-weights">
+                  {[-step * 2, -step, step, step * 2].map((delta) => (
+                    <button
+                      key={delta}
+                      type="button"
+                      className="gym-thumb-btn"
+                      onClick={() => bumpWeight(ei, si, delta)}
+                    >
+                      {delta < 0 ? `−${fmt(Math.abs(delta))}` : `+${fmt(delta)}`}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              <div className="gym-thumb-reps">
+                <span className="gym-thumb-label">{timed ? "Сек" : "Повт"}</span>
+                {repDeltas.map((delta) => (
                   <button
                     key={delta}
                     type="button"
                     className="gym-thumb-btn"
-                    onClick={() => bumpWeight(ei, si, delta)}
+                    aria-label={
+                      timed
+                        ? `${delta < 0 ? "Уменьшить" : "Увеличить"} время на ${Math.abs(delta)} с`
+                        : `${delta < 0 ? "Уменьшить" : "Увеличить"} повторы на ${Math.abs(delta)}`
+                    }
+                    onClick={() => bumpReps(ei, si, delta)}
                   >
-                    {delta < 0 ? `−${fmt(Math.abs(delta))}` : `+${fmt(delta)}`}
+                    {delta < 0 ? `−${Math.abs(delta)}` : `+${delta}`}
                   </button>
                 ))}
               </div>
@@ -1636,7 +1680,8 @@ export default function WorkoutView({
           const quickSet = we.sets[quickSetIndex];
 
           const isBarbell = !timed && !noLoad && detectExerciseEquipment(exercise) === "barbell";
-          const quickControls = !noLoad ? (
+          const repDeltas = timed ? [-15, -5, 5, 15] : [-2, -1, 1, 2];
+          const quickControls = (
             <div className={`set-quick-controls-dock ${timed ? "is-timed" : ""}`}>
               <div className="quick-controls-heading">
                 <span>
@@ -1645,16 +1690,39 @@ export default function WorkoutView({
                 </span>
               </div>
               <div className="set-quick-steppers-bar" onClick={(e) => e.stopPropagation()}>
-                <div className="stepper-weights-group">
-                  <span className="steppers-label">Вес:</span>
-                  {[-5, -2.5, -1.25, 1.25, 2.5, 5].map((delta) => (
+                {!noLoad && (
+                  <div className="stepper-weights-group">
+                    <span className="steppers-label">Вес:</span>
+                    {[-5, -2.5, -1.25, 1.25, 2.5, 5].map((delta) => (
+                      <button
+                        key={delta}
+                        type="button"
+                        className="stepper-btn"
+                        disabled={!quickSet}
+                        onClick={() => {
+                          if (quickSet) bumpWeight(ei, quickSetIndex, delta);
+                        }}
+                      >
+                        {delta < 0 ? `−${Math.abs(delta)}` : `+${delta}`}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className="stepper-reps-group">
+                  <span className="steppers-label">{timed ? "Сек:" : "Повт:"}</span>
+                  {repDeltas.map((delta) => (
                     <button
                       key={delta}
                       type="button"
                       className="stepper-btn"
                       disabled={!quickSet}
+                      aria-label={
+                        timed
+                          ? `${delta < 0 ? "Уменьшить" : "Увеличить"} время на ${Math.abs(delta)} с`
+                          : `${delta < 0 ? "Уменьшить" : "Увеличить"} повторы на ${Math.abs(delta)}`
+                      }
                       onClick={() => {
-                        if (quickSet) bumpWeight(ei, quickSetIndex, delta);
+                        if (quickSet) bumpReps(ei, quickSetIndex, delta);
                       }}
                     >
                       {delta < 0 ? `−${Math.abs(delta)}` : `+${delta}`}
@@ -1682,7 +1750,7 @@ export default function WorkoutView({
                 )}
               </div>
             </div>
-          ) : null;
+          );
 
           const isLaidTopLift = !!activeLaidPlan && we.exerciseId === activeLaidPlan.liftExerciseId;
           const canWarmup =
@@ -1751,6 +1819,30 @@ export default function WorkoutView({
                  </div>
                 </div>
                 <div className="exercise-card-actions">
+                  {w.exercises.length > 1 && (
+                    <>
+                      <button
+                        type="button"
+                        className="icon-button"
+                        disabled={ei === 0}
+                        aria-label={`Выше: ${entryName(we)}`}
+                        title="Переместить упражнение выше"
+                        onClick={() => moveExercise(ei, -1)}
+                      >
+                        <ArrowUp size={16} aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-button"
+                        disabled={ei === w.exercises.length - 1}
+                        aria-label={`Ниже: ${entryName(we)}`}
+                        title="Переместить упражнение ниже"
+                        onClick={() => moveExercise(ei, 1)}
+                      >
+                        <ArrowDown size={16} aria-hidden="true" />
+                      </button>
+                    </>
+                  )}
                   {isBarbell && (
                     <button
                       type="button"
