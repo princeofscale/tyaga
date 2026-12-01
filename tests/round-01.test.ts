@@ -1,11 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ClearableNumberInput } from "../src/components/ClearableNumberInput";
 import { SetPropagation } from "../src/domain/SetPropagation";
 import { WorkoutDiscard } from "../src/domain/WorkoutDiscard";
 import { trimLeadingZeros } from "../src/lib/numberField";
 import { quantityWord } from "../src/lib/quantity";
 import { newDraft } from "../src/lib/draft";
-import { exerciseCatalog, makeWorkout, recordingLabel, recordingNote, recordingSentence } from "../src/lib/model";
+import { exerciseCatalog, makeExerciseEntry, makeWorkout, recordingLabel, recordingNote, recordingSentence } from "../src/lib/model";
 import type { SetEntry } from "../src/lib/types";
 
 const set = (patch: Partial<SetEntry> = {}): SetEntry => ({
@@ -64,6 +67,39 @@ test("R01-REQ04: ведущие нули после правки посреди 
   assert.equal(trimLeadingZeros(input("0")), "0");
   assert.equal(trimLeadingZeros(input("")), "");
   assert.equal(trimLeadingZeros(input("102.5")), "102.5");
+});
+
+test("ClearableNumberInput renders empty string when cleared or zeroAsEmpty and keeps explicit 0 when allowed", () => {
+  const repsBlank = renderToStaticMarkup(
+    createElement(ClearableNumberInput, {
+      value: 0,
+      emptyValue: 0,
+      zeroAsEmpty: true,
+      onValueChange: () => {},
+    }),
+  );
+  assert.match(repsBlank, /value=""/);
+
+  const assistBlank = renderToStaticMarkup(
+    createElement(ClearableNumberInput, {
+      value: undefined,
+      emptyValue: undefined,
+      onValueChange: () => {},
+    }),
+  );
+  assert.match(assistBlank, /value=""/);
+
+  const assistZero = renderToStaticMarkup(
+    createElement(ClearableNumberInput, {
+      value: 0,
+      emptyValue: undefined,
+      onValueChange: () => {},
+    }),
+  );
+  assert.match(assistZero, /value="0"/);
+
+  const blankAssisted = makeExerciseEntry("pullup-assisted", [], undefined, undefined, true);
+  assert.equal(blankAssisted.sets[0].assistanceKg, undefined);
 });
 
 test("R01-REQ01: вопрос при отмене нужен только когда есть выполненный подход или правится сохранённая тренировка", () => {

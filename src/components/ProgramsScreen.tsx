@@ -20,6 +20,7 @@ import type { Exercise, LaidMaxes, Muscle, Routine, Workout } from "../lib/types
 import { ApiError } from "../services/ApiClient";
 import Modal from "./Modal";
 import Select from "./Select";
+import { ClearableNumberInput } from "./ClearableNumberInput";
 import { ExerciseLibrary } from "./chunks";
 import { DeloadPlan, type DeloadPlanRecord } from "../domain/DeloadPlan";
 import { dateLabel } from "../lib/calendar";
@@ -1056,16 +1057,18 @@ export default function ProgramsScreen(props: Props) {
               <div className="form-grid">
                 <label>
                   Отдых, секунды
-                  <input
-                    type="number"
+                  <ClearableNumberInput
+                    key={`${editor.id}-rest`}
                     min={15}
                     max={600}
                     required
                     value={editor.restSeconds}
-                    onChange={(e) =>
+                    emptyValue={0}
+                    zeroAsEmpty
+                    onValueChange={(next) =>
                       setEditor({
                         ...editor,
-                        restSeconds: Number(e.target.value),
+                        restSeconds: next ?? 0,
                       })
                     }
                   />
@@ -1092,49 +1095,55 @@ export default function ProgramsScreen(props: Props) {
                   <div className="form-grid three">
                     <label>
                       Повторы от
-                      <input
-                        type="number"
+                      <ClearableNumberInput
+                        key={`${editor.id}-repMin`}
                         min={1}
                         max={200}
                         required
                         value={editor.repMin}
-                        onChange={(e) =>
+                        emptyValue={0}
+                        zeroAsEmpty
+                        onValueChange={(next) =>
                           setEditor({
                             ...editor,
-                            repMin: Number(e.target.value),
+                            repMin: next ?? 0,
                           })
                         }
                       />
                     </label>
                     <label>
                       Повторы до
-                      <input
-                        type="number"
-                        min={editor.repMin}
+                      <ClearableNumberInput
+                        key={`${editor.id}-repMax`}
+                        min={editor.repMin || 1}
                         max={200}
                         required
                         value={editor.repMax}
-                        onChange={(e) =>
+                        emptyValue={0}
+                        zeroAsEmpty
+                        onValueChange={(next) =>
                           setEditor({
                             ...editor,
-                            repMax: Number(e.target.value),
+                            repMax: next ?? 0,
                           })
                         }
                       />
                     </label>
                     <label>
                       Шаг веса, кг
-                      <input
-                        type="number"
+                      <ClearableNumberInput
+                        key={`${editor.id}-incrementKg`}
                         min={0.25}
                         max={50}
                         step={0.25}
                         required
                         value={editor.incrementKg}
-                        onChange={(e) =>
+                        emptyValue={0}
+                        zeroAsEmpty
+                        onValueChange={(next) =>
                           setEditor({
                             ...editor,
-                            incrementKg: Number(e.target.value),
+                            incrementKg: next ?? 0,
                           })
                         }
                       />
@@ -1211,16 +1220,16 @@ export default function ProgramsScreen(props: Props) {
                       <div className="routine-fields" hidden={laidLift === entry.exerciseId} aria-hidden={laidLift === entry.exerciseId ? true : undefined}>
                         <label>
                           Подходы
-                          <input
-                            type="number"
+                          <ClearableNumberInput
+                            key={`${editor.id}-${entry.exerciseId}-sets`}
                             min={1}
                             max={30}
+                            required
                             value={entry.sets.length}
-                            onChange={(e) => {
-                              const count = Math.max(
-                                1,
-                                Math.min(30, Number(e.target.value) || 1),
-                              );
+                            emptyValue={undefined}
+                            onValueChange={(next) => {
+                              if (next === undefined || next === null) return;
+                              const count = Math.max(1, Math.min(30, Math.round(next)));
                               updateExercise(index, {
                                 sets: Array.from(
                                   { length: count },
@@ -1239,6 +1248,10 @@ export default function ProgramsScreen(props: Props) {
                                               30,
                                           }
                                         : {}),
+                                      ...(spec.loadMode === "assisted_bodyweight" &&
+                                      entry.sets[0]?.assistanceKg !== undefined
+                                        ? { assistanceKg: entry.sets[0].assistanceKg }
+                                        : {}),
                                     },
                                 ),
                               });
@@ -1247,24 +1260,25 @@ export default function ProgramsScreen(props: Props) {
                         </label>
                         <label>
                           {spec.type === "duration" ? "Секунды" : "Повторы"}
-                          <input
-                            type="number"
+                          <ClearableNumberInput
+                            key={`${editor.id}-${entry.exerciseId}-${spec.type === "duration" ? "duration" : "reps"}`}
                             min={1}
                             max={spec.type === "duration" ? 86400 : 200}
+                            required
                             value={
                               spec.type === "duration"
-                                ? (entry.sets[0].durationSeconds ?? 30)
+                                ? entry.sets[0].durationSeconds
                                 : entry.sets[0].reps
                             }
-                            onChange={(e) =>
+                            emptyValue={spec.type === "duration" ? undefined : 0}
+                            zeroAsEmpty
+                            onValueChange={(next) =>
                               updateExercise(index, {
                                 sets: entry.sets.map((s) => ({
                                   ...s,
                                   ...(spec.type === "duration"
-                                    ? {
-                                        durationSeconds: Number(e.target.value),
-                                      }
-                                    : { reps: Number(e.target.value) }),
+                                    ? { durationSeconds: next ?? undefined }
+                                    : { reps: next ?? 0 }),
                                 })),
                               })
                             }
@@ -1274,32 +1288,37 @@ export default function ProgramsScreen(props: Props) {
                           {spec.loadMode === "assisted_bodyweight"
                             ? "Помощь, кг"
                             : "Вес, кг"}
-                          <input
+                          <ClearableNumberInput
+                            key={`${editor.id}-${entry.exerciseId}-${spec.loadMode === "assisted_bodyweight" ? "assistance" : "weight"}`}
                             aria-label={
                               spec.loadMode === "assisted_bodyweight"
                                 ? "Помощь, кг"
                                 : "Начальный вес, кг"
                             }
-                            type="number"
                             min={0}
                             max={1000}
                             step={0.5}
                             disabled={spec.loadMode === "bodyweight"}
                             value={
                               spec.loadMode === "assisted_bodyweight"
-                                ? (entry.sets[0].assistanceKg ?? 0)
+                                ? entry.sets[0].assistanceKg
                                 : entry.sets[0].weight
                             }
-                            onChange={(e) =>
+                            emptyValue={
+                              spec.loadMode === "assisted_bodyweight" ? undefined : 0
+                            }
+                            zeroAsEmpty={spec.loadMode !== "assisted_bodyweight"}
+                            placeholder="0"
+                            onValueChange={(next) =>
                               updateExercise(index, {
                                 sets: entry.sets.map((s) => ({
                                   ...s,
                                   ...(spec.loadMode === "assisted_bodyweight"
                                     ? {
-                                        assistanceKg: Number(e.target.value),
+                                        assistanceKg: next ?? undefined,
                                         weight: 0,
                                       }
-                                    : { weight: Number(e.target.value) }),
+                                    : { weight: next ?? 0 }),
                                 })),
                               })
                             }

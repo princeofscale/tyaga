@@ -7,7 +7,8 @@ import { WorkoutUndo } from "../domain/WorkoutUndo";
 import { WorkoutFlow, type WorkoutSetPosition } from "../domain/WorkoutFlow";
 import { SetPropagation, type SetFollowers } from "../domain/SetPropagation";
 import { WorkoutDiscard } from "../domain/WorkoutDiscard";
-import { selectOnFocus, trimLeadingZeros } from "../lib/numberField";
+import { selectOnFocus } from "../lib/numberField";
+import { ClearableNumberInput } from "./ClearableNumberInput";
 import { ExerciseLibrary, PlateCalculator } from "./chunks";
 import { Fragment, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { m, useReducedMotion } from "motion/react";
@@ -859,8 +860,10 @@ export default function WorkoutView({
       ...makeSets(1, last?.weight ?? 0, timed ? 1 : last?.reps ?? 0, last?.rir ?? null)[0],
       warmup,
       ...(warmup ? { kind: "warmup" } : {}),
-      ...(timed ? { rir: null, durationSeconds: last?.durationSeconds ?? 30 } : {}),
-      ...(spec.loadMode === "assisted_bodyweight" ? { assistanceKg: last?.assistanceKg ?? 0 } : {}),
+      ...(timed ? { rir: null, durationSeconds: last?.durationSeconds } : {}),
+      ...(spec.loadMode === "assisted_bodyweight" && last?.assistanceKg !== undefined
+        ? { assistanceKg: last.assistanceKg }
+        : {}),
     };
     const sets = [...entry.sets];
     const firstWorking = warmup ? sets.findIndex((set) => !set.warmup) : -1;
@@ -1048,55 +1051,75 @@ export default function WorkoutView({
     const fields = (
       <>
         {noLoad ? (gym ? null : <span className="no-load-value" aria-label="Без внешнего веса">—</span>) : field(loadLabel, (
-          <input
+          <ClearableNumberInput
+            key={`${set.id}-${assistance ? "assistance" : "weight"}`}
             aria-label={`${name}, ${assistance ? "помощь" : "вес"}`}
             title={recordingLabel(entry)}
-            type="number"
             min="0"
             max="1000"
             step="0.5"
             inputMode="decimal"
-            value={assistance ? (set.assistanceKg ?? 0) : set.weight || ""}
+            value={assistance ? set.assistanceKg : set.weight}
+            emptyValue={assistance ? undefined : 0}
+            zeroAsEmpty={!assistance}
             placeholder={fromLast ? `${fromLast.weight}` : last ? `${last.weight}` : "0"}
             {...invalid("weight")}
             {...fieldProps(ei, si)}
-            onChange={(event) => {
-              const value = Number(trimLeadingZeros(event.target));
-              changeSet(ei, si, assistance ? { assistanceKg: value, weight: 0 } : { weight: value }, true);
+            onValueChange={(next) => {
+              changeSet(
+                ei,
+                si,
+                assistance ? { assistanceKg: next ?? undefined, weight: 0 } : { weight: next ?? 0 },
+                true,
+              );
             }}
           />
         ))}
         {field(timed ? "Секунды" : perSide ? "Повторы на сторону" : "Повторы", (
-          <input
+          <ClearableNumberInput
+            key={`${set.id}-${timed ? "duration" : "reps"}`}
             aria-label={`${name}, ${timed ? "секунды" : "повторы"}${perSide ? " на сторону" : ""}`}
-            type="number"
             min="1"
             max={timed ? "86400" : "200"}
             inputMode="numeric"
-            value={timed ? (set.durationSeconds ?? 30) : set.reps || ""}
-            placeholder={last ? `${last.reps}` : timed ? "30" : plannedRange}
+            value={timed ? set.durationSeconds : set.reps}
+            emptyValue={timed ? undefined : 0}
+            zeroAsEmpty
+            placeholder={timed ? (last?.durationSeconds ? `${last.durationSeconds}` : "30") : (last ? `${last.reps}` : plannedRange)}
             {...invalid("reps")}
             {...fieldProps(ei, si)}
-            onChange={(event) => {
-              const value = Number(trimLeadingZeros(event.target));
-              changeSet(ei, si, timed ? { durationSeconds: value, reps: 1 } : { reps: value }, true);
+            onValueChange={(next) => {
+              changeSet(
+                ei,
+                si,
+                timed ? { durationSeconds: next ?? undefined, reps: 1 } : { reps: next ?? 0 },
+                true,
+              );
             }}
           />
         ))}
         {field(timed ? "Дистанция, км" : "RIR", (
-          <input
+          <ClearableNumberInput
+            key={`${set.id}-${timed ? "distance" : "rir"}`}
             aria-label={`${name}, ${timed ? "дистанция, км" : "RIR"}`}
-            type="number"
             min="0"
             max={timed ? "1000" : "10"}
             step={timed ? "0.01" : "0.5"}
             inputMode="decimal"
-            value={timed ? (set.distanceKm ?? "") : (set.rir ?? "")}
+            value={timed ? set.distanceKm : set.rir}
+            emptyValue={timed ? undefined : null}
             placeholder={timed ? "—" : rirPlaceholder}
             {...fieldProps(ei, si)}
-            onChange={(event) => changeSet(ei, si, timed
-              ? { distanceKm: event.target.value === "" ? undefined : Number(event.target.value) }
-              : { rir: event.target.value === "" ? null : Number(trimLeadingZeros(event.target)) }, true)}
+            onValueChange={(next) =>
+              changeSet(
+                ei,
+                si,
+                timed
+                  ? { distanceKm: next ?? undefined }
+                  : { rir: next ?? null },
+                true,
+              )
+            }
           />
         ))}
       </>
