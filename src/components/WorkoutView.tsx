@@ -1805,8 +1805,9 @@ export default function WorkoutView({
                   </div>
                  <div className="exercise-header-meta">
                    <p>
-                     {exercise.primary
-                       .map((id) => MUSCLES.find((m) => m.id === id)!.short)
+                     {(exercise.primary.length ? exercise.primary : (exercise.custom?.declaredZones ?? []))
+                       .map((id) => MUSCLES.find((m) => m.id === id)?.short)
+                       .filter(Boolean)
                        .join(" · ")}
                      {!timed && plannedRange
                        ? ` · ${we.sets.filter((s) => !s.warmup).length} × ${plannedRange} по плану`

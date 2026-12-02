@@ -1,6 +1,7 @@
 import { useState } from "react";
+import { Check } from "lucide-react";
 import type { Exercise, Equipment, MuscleRole, RecordingSpec } from "../lib/types";
-import { MUSCLES, EXERCISES } from "../lib/model";
+import { MUSCLES, EXERCISES, exerciseById } from "../lib/model";
 import { productService } from "../services/ProductService";
 import Select from "./Select";
 import BiomechanicalAgentPanel from "./BiomechanicalAgentPanel";
@@ -176,43 +177,73 @@ export default function PersonalExerciseEditor({
               if (!notes.trim()) setNotes(rationale);
             }}
           />
-          {type === "reps" && <label>Базовое движение для карты мышц
-            <Select value={basedOn} onChange={(value) => {
-              setBasedOn(value);
-              if (value) setMuscleRoles([]);
-            }} options={[
-              { value: "", label: muscleRoles.length ? "Роли из анализа" : "Без разметки — только журнал" },
-              ...EXERCISES.map(e => ({ value: e.id, label: e.name })),
-            ]} /><small className="tiny">Выбирай, если движение совпадает. Для жима от груди в своём тренажёре — жим лёжа; для тяги сидя — горизонтальная тяга. Это твоя разметка, её можно изменить отдельной версией.</small>
-          </label>}
+          {type === "reps" && (
+            <div>
+              <label>
+                Базовое движение для карты мышц
+                <Select
+                  searchable
+                  value={basedOn}
+                  onChange={(value) => {
+                    setBasedOn(value);
+                    if (value) {
+                      setMuscleRoles([]);
+                      const base = exerciseById(value, 2);
+                      if (base?.primary.length && !zones.length) {
+                        setZones([...base.primary]);
+                      }
+                    }
+                  }}
+                  options={[
+                    { value: "", label: muscleRoles.length ? "Роли из анализа" : "Без привязки — выберу группы ниже" },
+                    ...EXERCISES.map((e) => ({
+                      value: e.id,
+                      label: e.name,
+                      search: [e.nameEn, ...(e.aliases ?? [])].join(" "),
+                    })),
+                  ]}
+                />
+              </label>
+              <small className="tiny">
+                Необязательно: если движение совпадает с каталогом (например, жим в своём тренажёре → жим лёжа), детальные пучки мышц подтянутся для карты тела.
+              </small>
+            </div>
+          )}
           {muscleRoles.length ? (
             <p className="tiny">
-              Роли из анализа сохранятся как пользовательская разметка. {" "}
+              Роли из анализа сохранятся как пользовательская разметка.{" "}
               <button type="button" className="text-button" onClick={() => setMuscleRoles([])}>Убрать роли</button>
             </p>
           ) : null}
           <p className="field-caption">
-            Группы мышц для поиска — твоя разметка
+            Группы мышц, на которые действует упражнение{zones.length ? ` · выбрано ${zones.length}` : ""}
           </p>
-          <div className="muscle-chips">
-            {MUSCLES.map((m) => (
-              <button
-                type="button"
-                className={zones.includes(m.id) ? "active" : ""}
-                aria-pressed={zones.includes(m.id)}
-                key={m.id}
-                onClick={() =>
-                  setZones((z) =>
-                    z.includes(m.id)
-                      ? z.filter((x) => x !== m.id)
-                      : [...z, m.id],
-                  )
-                }
-              >
-                {m.short}
-              </button>
-            ))}
+          <div className="muscle-chips" role="group" aria-label="Группы мышц упражнения">
+            {MUSCLES.map((m) => {
+              const selected = zones.includes(m.id);
+              return (
+                <button
+                  type="button"
+                  className={`muscle-chip-btn${selected ? " active" : ""}`}
+                  aria-pressed={selected}
+                  key={m.id}
+                  onClick={() =>
+                    setZones((z) =>
+                      z.includes(m.id)
+                        ? z.filter((x) => x !== m.id)
+                        : [...z, m.id],
+                    )
+                  }
+                >
+                  {selected ? <Check size={14} aria-hidden="true" /> : null}
+                  <span>{m.short}</span>
+                </button>
+              );
+            })}
           </div>
+          <small className="tiny">
+            Нажми на одну или несколько групп — упражнение будет искаться по ним и учитываться в нагрузке по мышцам.
+          </small>
         </div>
         <label>
           Техника и заметки

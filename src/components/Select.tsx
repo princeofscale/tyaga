@@ -114,7 +114,9 @@ export default function Select({
         className="select-list"
         onKeyDown={move}
         onBlur={(e) => {
-          if (open && !list.current!.contains(e.relatedTarget as Node)) list.current!.hidePopover();
+          if (open && e.relatedTarget instanceof Node && !list.current!.contains(e.relatedTarget)) {
+            list.current!.hidePopover();
+          }
         }}
         // beforetoggle runs before the first paint, so the list never flashes
         // in the corner; toggle (async) refines with the real height.

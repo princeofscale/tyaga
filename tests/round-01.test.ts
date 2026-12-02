@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ClearableNumberInput } from "../src/components/ClearableNumberInput";
+import PersonalExerciseEditor from "../src/components/PersonalExerciseEditor";
 import { SetPropagation } from "../src/domain/SetPropagation";
 import { WorkoutDiscard } from "../src/domain/WorkoutDiscard";
 import { trimLeadingZeros } from "../src/lib/numberField";
 import { quantityWord } from "../src/lib/quantity";
 import { newDraft } from "../src/lib/draft";
-import { exerciseCatalog, makeExerciseEntry, makeWorkout, recordingLabel, recordingNote, recordingSentence } from "../src/lib/model";
+import { exerciseById, exerciseCatalog, makeExerciseEntry, makeWorkout, recordingLabel, recordingNote, recordingSentence } from "../src/lib/model";
 import type { SetEntry } from "../src/lib/types";
 
 const set = (patch: Partial<SetEntry> = {}): SetEntry => ({
@@ -100,6 +101,45 @@ test("ClearableNumberInput renders empty string when cleared or zeroAsEmpty and 
 
   const blankAssisted = makeExerciseEntry("pullup-assisted", [], undefined, undefined, true);
   assert.equal(blankAssisted.sets[0].assistanceKg, undefined);
+});
+
+test("PersonalExerciseEditor renders selectable muscle group chips without pre-selecting chest", () => {
+  const emptyMarkup = renderToStaticMarkup(
+    createElement(PersonalExerciseEditor, {
+      onSaved: () => {},
+    }),
+  );
+  assert.match(emptyMarkup, /aria-label="Группы мышц упражнения"/);
+  assert.equal((emptyMarkup.match(/class="muscle-chip-btn"/g) ?? []).length, 10);
+  assert.equal((emptyMarkup.match(/muscle-chip-btn active/g) ?? []).length, 0);
+
+  const row = exerciseById("row")!;
+  const withBack = renderToStaticMarkup(
+    createElement(PersonalExerciseEditor, {
+      exercise: {
+        id: "custom:fam:1",
+        name: "Моя тяга",
+        nameEn: "",
+        familyId: "fam",
+        catalogRevision: 3,
+        equipment: "gym",
+        recording: row.recording,
+        bodyweight: false,
+        primary: [],
+        secondary: [],
+        muscles: [],
+        variant: "",
+        jointActions: [],
+        tip: "",
+        evidence: [],
+        limitations: "",
+        provenance: { curator: "Владелец", reviewedAt: null, license: "Personal", reviewStatus: "source-unreviewed" },
+        custom: { familyId: "fam", declaredZones: ["back", "biceps"] },
+      },
+      onSaved: () => {},
+    }),
+  );
+  assert.equal((withBack.match(/muscle-chip-btn active/g) ?? []).length, 2);
 });
 
 test("R01-REQ01: вопрос при отмене нужен только когда есть выполненный подход или правится сохранённая тренировка", () => {
