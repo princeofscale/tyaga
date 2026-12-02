@@ -7,6 +7,10 @@ import { WorkoutUndo } from "../domain/WorkoutUndo";
 import { WorkoutFlow, type WorkoutSetPosition } from "../domain/WorkoutFlow";
 import { SetPropagation, type SetFollowers } from "../domain/SetPropagation";
 import { WorkoutDiscard } from "../domain/WorkoutDiscard";
+import { ExerciseNotesStore } from "../domain/ExerciseNotesStore";
+import { ExerciseHistoryLookup } from "../domain/ExerciseHistoryLookup";
+import { ExerciseCardSummary } from "../domain/ExerciseCardSummary";
+import { DateText } from "../domain/DateText";
 import { selectOnFocus } from "../lib/numberField";
 import { ClearableNumberInput } from "./ClearableNumberInput";
 import { ExerciseLibrary, PlateCalculator } from "./chunks";
@@ -31,6 +35,12 @@ import {
   CheckCircle2,
   Trophy,
   ShieldAlert,
+  History,
+  StickyNote,
+  Pin,
+  ChevronDown,
+  ChevronUp,
+  BookmarkPlus,
 } from "lucide-react";
 import { BiomechanicsProfileStore } from "../domain/BiomechanicsProfile";
 import { GymInventoryStore } from "../domain/GymInventory";
@@ -121,6 +131,8 @@ type Props = {
   deloadPlan?: DeloadPlanRecord | null;
   /** Сохранённые программы: нужны для контекста DUP Лейда (неделя, целевой RIR, отдых по упражнениям) и цикла разгрузки. */
   routines?: Routine[];
+  /** Сохранить текущую тренировку как шаблон программы в 1 тап. */
+  onSaveAsTemplate?: (workout: Workout) => Promise<void> | void;
 };
 const GYM_MODE_KEY = "tyaga_workout_view_mode";
 const gymSelectionKey = (workoutId: string) => `${GYM_MODE_KEY}:set:${workoutId}`;
@@ -166,6 +178,7 @@ export default function WorkoutView({
   deloadMode,
   deloadPlan,
   routines,
+  onSaveAsTemplate,
 }: Props) {
   const [keepAwake, setKeepAwake] = useState(() => {
     try {
@@ -230,6 +243,17 @@ export default function WorkoutView({
     gymToggleRef.current?.focus({ preventScroll: true });
   }, [gymMode]);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
+  const [collapsedCards, setCollapsedCards] = useState<Record<string, boolean>>({});
+  const [notesRevision, setNotesRevision] = useState(0);
+  const [editingNote, setEditingNote] = useState<{
+    key: string;
+    exerciseId: string;
+    machineInstanceId?: string;
+    name: string;
+    value: string;
+  } | null>(null);
+  const [historyTarget, setHistoryTarget] = useState<{ ei: number; entry: WorkoutExercise } | null>(null);
+  const [savingTemplate, setSavingTemplate] = useState(false);
   const [dismissedAutoreg, setDismissedAutoreg] = useState<Record<string, boolean>>({});
   const [detrainingAppliedFor, setDetrainingAppliedFor] = useState<string | null>(null);
   const [detrainingDismissedFor, setDetrainingDismissedFor] = useState<string | null>(null);
@@ -239,7 +263,34 @@ export default function WorkoutView({
     setPlateCalcTarget(null);
     setSwapTarget(null);
     setShowCancelConfirm(false);
+    setEditingNote(null);
   }, [readOnly]);
+  const cardIdentityKey = (entry: WorkoutExercise, ei: number) => entry.sets[0]?.id ?? `${entry.exerciseId}-${ei}`;
+  const toggleCardCollapse = (key: string) =>
+    setCollapsedCards((prev) => ({ ...prev, [key]: !prev[key] }));
+  const savePinnedNote = () => {
+    if (!editingNote) return;
+    const saved = ExerciseNotesStore.set(
+      editingNote.exerciseId,
+      editingNote.value,
+      accountId,
+      editingNote.machineInstanceId,
+    );
+    setNotesRevision((n) => n + 1);
+    setEditingNote(null);
+    onToast?.(saved ? "Заметка к упражнению закреплена" : "Заметка к упражнению удалена");
+  };
+  const handleSaveAsTemplate = async () => {
+    if (!onSaveAsTemplate || !w.exercises.length || savingTemplate) return;
+    setSavingTemplate(true);
+    try {
+      await onSaveAsTemplate(w);
+    } catch (e) {
+      onToast?.(e instanceof Error ? e.message : "Не удалось сохранить программу");
+    } finally {
+      setSavingTemplate(false);
+    }
+  };
   // R09-REQ01: правка сохранённой тренировки — не тренировка в комнате: ни шапки комнаты, ни строк напарников.
   const { room: liveRoom } = useLiveRoom();
   const room = draft?.editing ? null : liveRoom;
@@ -1392,6 +1443,8 @@ export default function WorkoutView({
         onMinimize={onMinimize}
         onRequestDiscard={requestDiscard}
         onSave={onSave}
+        onSaveAsTemplate={onSaveAsTemplate ? () => void handleSaveAsTemplate() : undefined}
+        savingTemplate={savingTemplate}
         onOpenTogether={onOpenTogether}
         onToast={onToast}
       />
@@ -1439,11 +1492,40 @@ export default function WorkoutView({
           next?.select();
         }}
       >
-        {!gymMode && !draft.editing && w.exercises.length > 0 ? (
-          <div className="workout-mode-row">
-            {modeSwitch}
-          </div>
-        ) : null}
+        {!gymMode && !draft.editing && w.exercises.length > 0 ? (() => {
+          const completedCards = w.exercises
+            .map((entry, idx) => ({ entry, key: cardIdentityKey(entry, idx) }))
+            .filter(({ entry }) => entry.sets.length > 0 && entry.sets.every((s) => s.done));
+          const allDoneCollapsed =
+            completedCards.length > 0 && completedCards.every(({ key }) => !!collapsedCards[key]);
+          return (
+            <div className="workout-mode-row">
+              {modeSwitch}
+              {completedCards.length > 0 ? (
+                <button
+                  type="button"
+                  className="button secondary workout-collapse-done-btn"
+                  onClick={() =>
+                    setCollapsedCards((prev) => {
+                      const next = { ...prev };
+                      for (const { key } of completedCards) {
+                        next[key] = !allDoneCollapsed;
+                      }
+                      return next;
+                    })
+                  }
+                >
+                  {allDoneCollapsed ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronUp size={15} aria-hidden="true" />}
+                  <span>
+                    {allDoneCollapsed
+                      ? `Развернуть выполненные (${completedCards.length})`
+                      : `Свернуть выполненные (${completedCards.length})`}
+                  </span>
+                </button>
+              ) : null}
+            </div>
+          );
+        })() : null}
         {!draft.editing ? (
           <WorkoutPhaseBanner
             laidGuide={activeLaidGuide}
@@ -1543,11 +1625,94 @@ export default function WorkoutView({
                   : new WarmupPlanner(entry).create()
                 : [];
               const gymCue = exDef ? BiomechanicsProfileStore.techniqueCue(exDef, biomechanicsProfile) : null;
+              const gymPinnedNote = (() => {
+                void notesRevision;
+                return ExerciseNotesStore.get(entry.exerciseId, accountId, entry.machineInstanceId);
+              })();
+              const gymNoteKey = cardIdentityKey(entry, exerciseIndex);
+              const isEditingGymNote = editingNote?.key === gymNoteKey;
               const gymDdpLine = exDef ? renderDdpGoalLine(entry, exDef, gymBefore, isLaidTopLift) : null;
               const gymAutoregBar = exDef ? renderIntraAutoregBar(entry, exerciseIndex, exDef, gymBefore, isLaidTopLift) : null;
-              if (!gymGuidance && !entry.progressionNote && !gymWarmups.length && !gymCue && !gymDdpLine && !gymAutoregBar) return null;
               return (
                 <div className="gym-guidance-stack">
+                  <div className="gym-utility-row">
+                    <button
+                      type="button"
+                      className="gym-utility-btn"
+                      onClick={() => setHistoryTarget({ ei: exerciseIndex, entry })}
+                    >
+                      <History size={14} aria-hidden="true" />
+                      <span>История</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`gym-utility-btn${gymPinnedNote ? " is-active" : ""}`}
+                      onClick={() =>
+                        setEditingNote(
+                          isEditingGymNote
+                            ? null
+                            : {
+                                key: gymNoteKey,
+                                exerciseId: entry.exerciseId,
+                                machineInstanceId: entry.machineInstanceId,
+                                name: entryName(entry),
+                                value: gymPinnedNote,
+                              },
+                        )
+                      }
+                    >
+                      <StickyNote size={14} aria-hidden="true" />
+                      <span>{gymPinnedNote ? "Изменить заметку" : "Заметка"}</span>
+                    </button>
+                  </div>
+                  {isEditingGymNote ? (
+                    <div className="pinned-note-editor">
+                      <input
+                        type="text"
+                        maxLength={300}
+                        placeholder="Сиденье, высота блока, хват…"
+                        aria-label={`Закреплённая заметка: ${entryName(entry)}`}
+                        value={editingNote.value}
+                        onChange={(ev) =>
+                          setEditingNote((cur) => (cur ? { ...cur, value: ev.target.value } : null))
+                        }
+                        onKeyDown={(ev) => {
+                          if (ev.key === "Enter") {
+                            ev.preventDefault();
+                            savePinnedNote();
+                          } else if (ev.key === "Escape") {
+                            ev.preventDefault();
+                            setEditingNote(null);
+                          }
+                        }}
+                      />
+                      <div className="pinned-note-editor-actions">
+                        <button type="button" className="button primary" onClick={savePinnedNote}>
+                          Сохранить
+                        </button>
+                        <button type="button" className="button secondary" onClick={() => setEditingNote(null)}>
+                          Отмена
+                        </button>
+                      </div>
+                    </div>
+                  ) : gymPinnedNote ? (
+                    <button
+                      type="button"
+                      className="exercise-pinned-note"
+                      onClick={() =>
+                        setEditingNote({
+                          key: gymNoteKey,
+                          exerciseId: entry.exerciseId,
+                          machineInstanceId: entry.machineInstanceId,
+                          name: entryName(entry),
+                          value: gymPinnedNote,
+                        })
+                      }
+                    >
+                      <Pin size={13} aria-hidden="true" />
+                      <span>{gymPinnedNote}</span>
+                    </button>
+                  ) : null}
                   {gymCue ? <p className="lever-cue">{gymCue}</p> : null}
                   {gymDdpLine}
                   {gymAutoregBar}
@@ -1634,6 +1799,9 @@ export default function WorkoutView({
             onRemoveSet={removeGymSet}
             onRemoveExercise={removeGymExercise}
             onAddExercise={onPick}
+            onCycleSetKind={({ exerciseIndex, setIndex, set }) =>
+              changeSet(exerciseIndex, setIndex, cycleSetKind(set))
+            }
           />
         ) : w.exercises.map((we, ei) => {
           const exercise = exerciseForEntry(we)!;
@@ -1779,11 +1947,18 @@ export default function WorkoutView({
             before?.working?.length
               ? LaidDupPlan.auxProgressionHint(we, before.working)
               : null;
+          const cardKey = cardIdentityKey(we, ei);
+          const isCollapsed = !!collapsedCards[cardKey];
+          const isEditingThisNote = editingNote?.key === cardKey;
+          const pinnedNote = (() => {
+            void notesRevision;
+            return ExerciseNotesStore.get(we.exerciseId, accountId, we.machineInstanceId);
+          })();
           let working = 0;
           return (
             <Fragment key={`${we.exerciseId}-${ei}`}>
               <article
-                className={`exercise-card ${allSetsDone ? "exercise-completed" : ""} ${we.supersetId ? "in-superset" : ""}`}
+                className={`exercise-card ${allSetsDone ? "exercise-completed" : ""} ${we.supersetId ? "in-superset" : ""} ${isCollapsed ? "is-collapsed" : ""}`}
               >
               {we.supersetId && (
                 <div className="superset-card-badge">
@@ -1844,6 +2019,37 @@ export default function WorkoutView({
                       </button>
                     </>
                   )}
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label={`История: ${entryName(we)}`}
+                    title="Быстрая история упражнения"
+                    onClick={() => setHistoryTarget({ ei, entry: we })}
+                  >
+                    <History size={16} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className={`icon-button${pinnedNote || isEditingThisNote ? " active" : ""}`}
+                    aria-label={`Заметка к упражнению: ${entryName(we)}`}
+                    aria-expanded={isEditingThisNote}
+                    title={pinnedNote ? "Изменить заметку к упражнению" : "Закрепить заметку (сиденье, хват…)"}
+                    onClick={() =>
+                      setEditingNote(
+                        isEditingThisNote
+                          ? null
+                          : {
+                              key: cardKey,
+                              exerciseId: we.exerciseId,
+                              machineInstanceId: we.machineInstanceId,
+                              name: entryName(we),
+                              value: pinnedNote,
+                            },
+                      )
+                    }
+                  >
+                    <StickyNote size={16} aria-hidden="true" />
+                  </button>
                   {isBarbell && (
                     <button
                       type="button"
@@ -1894,6 +2100,16 @@ export default function WorkoutView({
                   </button>
                   <button
                     type="button"
+                    className={`icon-button${isCollapsed ? " active" : ""}`}
+                    aria-label={isCollapsed ? `Развернуть: ${entryName(we)}` : `Свернуть: ${entryName(we)}`}
+                    aria-expanded={!isCollapsed}
+                    title={isCollapsed ? "Развернуть подходы" : "Свернуть карточку"}
+                    onClick={() => toggleCardCollapse(cardKey)}
+                  >
+                    {isCollapsed ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronUp size={16} aria-hidden="true" />}
+                  </button>
+                  <button
+                    type="button"
                     className="icon-button exercise-delete-btn"
                     aria-label={`Убрать ${entryName(we)}`}
                     title="Убрать упражнение"
@@ -1906,6 +2122,66 @@ export default function WorkoutView({
                 </div>
               </div>
 
+              {isEditingThisNote ? (
+                <div className="pinned-note-editor">
+                  <input
+                    type="text"
+                    maxLength={300}
+                    placeholder="Настройки тренажёра, хват, пауза…"
+                    aria-label={`Закреплённая заметка: ${entryName(we)}`}
+                    value={editingNote.value}
+                    onChange={(ev) =>
+                      setEditingNote((cur) => (cur ? { ...cur, value: ev.target.value } : null))
+                    }
+                    onKeyDown={(ev) => {
+                      if (ev.key === "Enter") {
+                        ev.preventDefault();
+                        savePinnedNote();
+                      } else if (ev.key === "Escape") {
+                        ev.preventDefault();
+                        setEditingNote(null);
+                      }
+                    }}
+                  />
+                  <div className="pinned-note-editor-actions">
+                    <button type="button" className="button primary" onClick={savePinnedNote}>
+                      Сохранить
+                    </button>
+                    <button type="button" className="button secondary" onClick={() => setEditingNote(null)}>
+                      Отмена
+                    </button>
+                  </div>
+                </div>
+              ) : pinnedNote ? (
+                <button
+                  type="button"
+                  className="exercise-pinned-note"
+                  onClick={() =>
+                    setEditingNote({
+                      key: cardKey,
+                      exerciseId: we.exerciseId,
+                      machineInstanceId: we.machineInstanceId,
+                      name: entryName(we),
+                      value: pinnedNote,
+                    })
+                  }
+                >
+                  <Pin size={13} aria-hidden="true" />
+                  <span>{pinnedNote}</span>
+                </button>
+              ) : null}
+
+              {isCollapsed ? (
+                <button
+                  type="button"
+                  className="exercise-collapsed-summary"
+                  onClick={() => toggleCardCollapse(cardKey)}
+                >
+                  <span>{ExerciseCardSummary.format(we, settings.timeZone)}</span>
+                  <span className="exercise-collapsed-expand">Развернуть</span>
+                </button>
+              ) : (
+                <>
               {hint ? (
                 <p
                   className={`recording-hint ${exercise.catalogRevision === 1 ? "legacy-hint" : ""}`}
@@ -2252,6 +2528,8 @@ export default function WorkoutView({
                   <Minus size={16} />
                 </button>
               </div>
+                </>
+              )}
             </article>
             {we.supersetId && w.exercises[ei + 1]?.supersetId === we.supersetId && (
               <div className="superset-connector-strip">
@@ -2267,15 +2545,28 @@ export default function WorkoutView({
         );
         })}
         {(!gymMode || !flow.positions.length) && (
-          <button
-            type="button"
-            className="button secondary full-width"
-            disabled={w.exercises.length >= 30}
-            onClick={onPick}
-          >
-            <Plus size={18} aria-hidden="true" />
-            Добавить упражнение
-          </button>
+          <div className="workout-bottom-actions">
+            <button
+              type="button"
+              className="button secondary full-width"
+              disabled={w.exercises.length >= 30}
+              onClick={onPick}
+            >
+              <Plus size={18} aria-hidden="true" />
+              Добавить упражнение
+            </button>
+            {!draft.editing && onSaveAsTemplate && w.exercises.length > 0 ? (
+              <button
+                type="button"
+                className="button secondary full-width"
+                disabled={savingTemplate}
+                onClick={() => void handleSaveAsTemplate()}
+              >
+                <BookmarkPlus size={17} aria-hidden="true" />
+                {savingTemplate ? "Сохраняем шаблон…" : "Сохранить как программу"}
+              </button>
+            ) : null}
+          </div>
         )}
       </fieldset>
       <WorkoutUndoDock
@@ -2396,6 +2687,98 @@ export default function WorkoutView({
           }}
         />
       )}
+
+      {historyTarget ? (() => {
+        const entry = historyTarget.entry;
+        const targetEx = exerciseForEntry(entry);
+        const sessions = ExerciseHistoryLookup.sessions(history, entry, {
+          excludeWorkoutId: w.id,
+          timeZone: settings.timeZone,
+          limit: 6,
+        });
+        const modalPinnedNote = (() => {
+          void notesRevision;
+          return ExerciseNotesStore.get(entry.exerciseId, accountId, entry.machineInstanceId);
+        })();
+        return (
+          <Modal
+            title={`История · ${entryName(entry)}`}
+            onClose={() => setHistoryTarget(null)}
+            wide
+          >
+            <div className="wv-history-sheet">
+              {modalPinnedNote ? (
+                <div className="exercise-pinned-note is-static">
+                  <Pin size={13} aria-hidden="true" />
+                  <span>{modalPinnedNote}</span>
+                </div>
+              ) : null}
+              {!sessions.length ? (
+                <p className="empty">По этому упражнению ещё нет выполненных тренировок в журнале.</p>
+              ) : (
+                <ul className="wv-history-list">
+                  {sessions.map((session) => (
+                    <li key={`${session.workoutId}-${session.date}`} className="wv-history-item">
+                      <div className="wv-history-head">
+                        <div>
+                          <strong>{DateText.day(session.date)}</strong>
+                          <span className="wv-history-workout"> · {session.workoutName}</span>
+                          {session.isDeload ? <span className="wv-history-tag is-deload">Разгрузка</span> : null}
+                          {session.machineLabel ? <span className="wv-history-tag">{session.machineLabel}</span> : null}
+                        </div>
+                        <div className="wv-history-metrics">
+                          {session.bestE1rm !== null ? <span>1ПМ ≈ {fmt(session.bestE1rm)} кг</span> : null}
+                          {session.tonnage > 0 ? <span>Тоннаж {fmt(Math.round(session.tonnage))} кг</span> : null}
+                        </div>
+                      </div>
+                      <div className="wv-history-sets">
+                        {session.warmupCount > 0 ? (
+                          <span className="wv-history-set is-warmup">Разминка × {session.warmupCount}</span>
+                        ) : null}
+                        {session.workingSets.map((item, idx) => (
+                          <span key={item.set.id || idx} className="wv-history-set">
+                            {item.kind === "dropset" ? <b>D</b> : item.kind === "myorep" ? <b>M</b> : null}
+                            <span>{item.label}</span>
+                            {item.rir !== null ? <small>RIR {item.rir}</small> : null}
+                          </span>
+                        ))}
+                      </div>
+                      {session.workoutNotes.trim() ? (
+                        <p className="wv-history-note">{session.workoutNotes.trim()}</p>
+                      ) : null}
+                      {!readOnly && session.workingSets.length > 0 && targetEx ? (
+                        <button
+                          type="button"
+                          className="button secondary wv-history-apply"
+                          onClick={() => {
+                            const sourceSets = session.workingSets.map((s) => s.set);
+                            const timedEx = targetEx.recording.type === "duration";
+                            const assistEx = targetEx.recording.loadMode === "assisted_bodyweight";
+                            const nextSets = w.exercises[historyTarget.ei]?.sets.map((s) => {
+                              if (s.warmup || s.done) return s;
+                              const idx = ExecutionIdentity.setIndex(entry, s);
+                              const prior = PreviousSets.pick(sourceSets, idx);
+                              return prior ? { ...s, ...PreviousSets.patch(prior, { timed: timedEx, assistance: assistEx }) } : s;
+                            });
+                            if (nextSets) {
+                              patchExercise(historyTarget.ei, { sets: nextSets });
+                              onToast?.(`Подставили веса от ${DateText.day(session.date)}`);
+                            }
+                            setHistoryTarget(null);
+                          }}
+                        >
+                          <RotateCcw size={14} aria-hidden="true" />
+                          <span>Подставить эти веса</span>
+                        </button>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </Modal>
+        );
+      })() : null}
 
       {!readOnly && showCancelConfirm && (
         <Modal

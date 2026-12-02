@@ -13,10 +13,39 @@ type Props = {
   onRemoveSet: (position: WorkoutSetPosition) => void;
   onRemoveExercise: (exerciseIndex: number) => void;
   onAddExercise: () => void;
+  onCycleSetKind?: (position: WorkoutSetPosition) => void;
 };
 
-const setLabel = ({ set, number, count }: WorkoutSetPosition) =>
-  `${set.warmup ? "Разминка" : "Рабочий"} ${number} из ${count}`;
+const resolvedKind = (set: WorkoutSetPosition["set"]) =>
+  set.kind || (set.warmup ? "warmup" : "normal");
+
+const setKindBadge = (set: WorkoutSetPosition["set"]) => {
+  const kind = resolvedKind(set);
+  if (kind === "dropset") return "D";
+  if (kind === "myorep") return "M";
+  return null;
+};
+
+const setKindTitle = (set: WorkoutSetPosition["set"]) => {
+  const kind = resolvedKind(set);
+  if (kind === "dropset") return "Дропсет (D)";
+  if (kind === "myorep") return "Мио-повторы (M)";
+  if (kind === "warmup") return "Разминка (Р)";
+  return "Рабочий";
+};
+
+const setLabel = ({ set, number, count }: WorkoutSetPosition) => {
+  const kind = resolvedKind(set);
+  const name =
+    kind === "warmup"
+      ? "Разминка"
+      : kind === "dropset"
+        ? "Дропсет"
+        : kind === "myorep"
+          ? "Мио-повторы"
+          : "Рабочий";
+  return `${name} ${number} из ${count}`;
+};
 
 function SetGroup({ positions, warmup, selected, onSelect }: {
   positions: WorkoutSetPosition[];
@@ -31,16 +60,20 @@ function SetGroup({ positions, warmup, selected, onSelect }: {
       <div className="gym-set-pills">
         {positions.map((position) => {
           const { set, number } = position;
+          const kind = resolvedKind(set);
+          const badge = setKindBadge(set);
           return (
             <button
               key={set.id}
               type="button"
               className="gym-set-pill"
               data-done={set.done}
+              data-kind={kind}
               aria-pressed={selected === set.id}
               aria-label={setLabel(position) + (set.done ? ", выполнен" : "")}
               onClick={() => onSelect(set.id)}
             >
+              {badge ? <span className={`gym-pill-kind is-${kind}`} aria-hidden="true">{badge}</span> : null}
               {number}{set.done && <Check size={14} aria-hidden="true" />}
             </button>
           );
@@ -50,7 +83,7 @@ function SetGroup({ positions, warmup, selected, onSelect }: {
   );
 }
 
-export default function WorkoutGym({ flow, selected, onSelect, editor, headerExtra, onAddSet, onRemoveSet, onRemoveExercise, onAddExercise }: Props) {
+export default function WorkoutGym({ flow, selected, onSelect, editor, headerExtra, onAddSet, onRemoveSet, onRemoveExercise, onAddExercise, onCycleSetKind }: Props) {
   const [expanded, setExpanded] = useState(false);
   const listId = useId();
   const disclosure = useRef<HTMLButtonElement>(null);
@@ -133,11 +166,23 @@ export default function WorkoutGym({ flow, selected, onSelect, editor, headerExt
               <span>Убрать</span>
             </button>
           </div>
-          <p className="gym-active-set" data-warmup={set.warmup}>
+          <div className="gym-active-set" data-warmup={set.warmup} data-kind={resolvedKind(set)}>
             {set.warmup && <Flame size={15} aria-hidden="true" />}
-            {setLabel(current)}
+            <span>{setLabel(current)}</span>
             {set.done && <span className="gym-set-done"><Check size={14} aria-hidden="true" /> Выполнен</span>}
-          </p>
+            {onCycleSetKind ? (
+              <button
+                type="button"
+                className="gym-kind-switch"
+                data-kind={resolvedKind(set)}
+                aria-label={`Сменить тип подхода (${setKindTitle(set)})`}
+                title="Переключить тип подхода: Рабочий → Разминка → Дропсет → Мио-повторы"
+                onClick={() => onCycleSetKind(current)}
+              >
+                {setKindTitle(set)}
+              </button>
+            ) : null}
+          </div>
         </div>
         <div className="gym-set-nav">
           <SetGroup positions={group.positions.filter(({ set }) => set.warmup)} warmup selected={set.id} onSelect={onSelect} />

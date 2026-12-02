@@ -157,7 +157,7 @@ function LibraryContent({
   personal?: Exercise[];
   favorites?: string[];
   onFavorite?: (id: string) => void;
-  onCreate?: () => void;
+  onCreate?: (initialName?: string) => void;
   onEdit?: (exercise: Exercise) => void;
   onMarked?: (exercises: Exercise[]) => void;
   startMarking?: boolean;
@@ -501,7 +501,7 @@ function LibraryContent({
       {source === "personal" && (onCreate || showBulkControl) ? (
         <div className="tel-card-head">
           {onCreate ? (
-            <button type="button" className="button primary" onClick={onCreate}>
+            <button type="button" className="button primary" onClick={() => onCreate()}>
               <Plus size={16} aria-hidden="true" />
               Создать упражнение
             </button>
@@ -668,6 +668,16 @@ function LibraryContent({
         <>
           <div className="exlib-meta-row">
             <span>{quantity(count, "упражнение", "упражнения", "упражнений")}</span>
+            {onCreate && source !== "personal" && (picker || search.trim()) ? (
+              <button
+                type="button"
+                className="exlib-create-inline"
+                onClick={() => onCreate(search.trim() || undefined)}
+              >
+                <Plus size={14} aria-hidden="true" />
+                {search.trim() ? `Создать «${search.trim()}»` : "Создать своё"}
+              </button>
+            ) : null}
             {query.isFetching ? <span role="status">Обновляем…</span> : null}
           </div>
 
@@ -772,7 +782,17 @@ function LibraryContent({
 
             {!exercises.length ? (
               <div className="no-results">
-                Ничего не нашлось. Попробуй другой запрос или фильтр.
+                <p>Ничего не нашлось. Попробуй другой запрос или фильтр.</p>
+                {onCreate ? (
+                  <button
+                    type="button"
+                    className="button primary no-results-create"
+                    onClick={() => onCreate(search.trim() || undefined)}
+                  >
+                    <Plus size={16} aria-hidden="true" />
+                    {search.trim() ? `Создать «${search.trim()}»` : "Создать своё упражнение"}
+                  </button>
+                ) : null}
               </div>
             ) : null}
           </div>

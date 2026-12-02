@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from "rea
 import { m } from "motion/react";
 import {
   Activity,
+  BookmarkPlus,
   Calendar,
   ChevronDown,
   MoreHorizontal,
@@ -62,6 +63,8 @@ type Props = {
   onMinimize: () => void;
   onRequestDiscard: () => void;
   onSave: () => void;
+  onSaveAsTemplate?: () => void;
+  savingTemplate?: boolean;
   onOpenTogether: () => void;
   onToast?: (text: string) => void;
 };
@@ -108,6 +111,8 @@ export function WorkoutHeader({
   onMinimize,
   onRequestDiscard,
   onSave,
+  onSaveAsTemplate,
+  savingTemplate = false,
   onOpenTogether,
   onToast,
 }: Props) {
@@ -248,6 +253,22 @@ export function WorkoutHeader({
                     <Activity size={16} aria-hidden="true" />
                     <span>Самочувствие</span>
                     <small>{showReadinessBar ? "Открыто" : "Скрыто"}</small>
+                  </button>
+                ) : null}
+                {!draft.editing && !readOnly && onSaveAsTemplate && workout.exercises.length > 0 ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="workout-more-item"
+                    disabled={savingTemplate}
+                    onClick={() => {
+                      setMoreOpen(false);
+                      onSaveAsTemplate();
+                    }}
+                  >
+                    <BookmarkPlus size={16} aria-hidden="true" />
+                    <span>{savingTemplate ? "Сохраняем шаблон…" : "Как программу"}</span>
+                    <small>Шаблон</small>
                   </button>
                 ) : null}
               </div>

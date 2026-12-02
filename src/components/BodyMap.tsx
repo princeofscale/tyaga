@@ -43,22 +43,6 @@ export default function BodyMap({
     [loads, workouts, options],
   );
 
-  const getPartFill = (p: AnatomyPart | undefined, fallback: string) => {
-    if (!p) return fallback;
-    if (exercise) {
-      const r = presenter.exerciseRole(p, exercise);
-      return r === "primary"
-        ? "#cafa64"
-        : r === "assistant"
-          ? "#b6a1e8"
-          : r === "stabilizer"
-            ? "#dfb385"
-            : "#303637";
-    }
-    const act = presenter.activity(p);
-    return act ? loadColor(act.ratio) : "#2c3233";
-  };
-
   const partUpperChest = useMemo(() => presenter.part("chest-upper", "front"), [presenter]);
   const partMidChest = useMemo(() => presenter.part("chest-mid", "front"), [presenter]);
   const partLowerChest = useMemo(() => presenter.part("chest-lower", "front"), [presenter]);
@@ -68,6 +52,37 @@ export default function BodyMap({
 
   const partPostDelt = useMemo(() => presenter.part("deltoid-posterior", "back"), [presenter]);
   const partMidDeltBack = useMemo(() => presenter.part("deltoid-middle", "back"), [presenter]);
+
+  const hasSubheadActivity = useMemo(() => {
+    const anyLoad = (part: AnatomyPart | undefined) => {
+      if (!part) return false;
+      const a = presenter.activity(part);
+      return a.direct > 0 || a.assisting > 0 || a.stabilizing > 0;
+    };
+    return {
+      chest: anyLoad(partUpperChest) || anyLoad(partMidChest) || anyLoad(partLowerChest),
+      shoulders: anyLoad(partAntDelt) || anyLoad(partMidDeltFront) || anyLoad(partPostDelt) || anyLoad(partMidDeltBack),
+    };
+  }, [presenter, partUpperChest, partMidChest, partLowerChest, partAntDelt, partMidDeltFront, partPostDelt, partMidDeltBack]);
+
+  const getPartFill = (p: AnatomyPart | undefined, fallback: string) => {
+    if (!p) return fallback;
+    if (exercise) {
+      const r = presenter.exerciseRole(p, exercise);
+      if (r === "primary") return "#cafa64";
+      if (r === "assistant") return "#b6a1e8";
+      if (r === "stabilizer") return "#dfb385";
+      return !exercise.muscles.length ? fallback : "#303637";
+    }
+    const act = presenter.activity(p);
+    if (act.direct === 0 && act.assisting === 0 && act.stabilizing === 0) {
+      const groupHasSubheads = p.zone === "chest" ? hasSubheadActivity.chest : p.zone === "shoulders" ? hasSubheadActivity.shoulders : false;
+      if (!groupHasSubheads && fallback !== "#2c3233" && fallback !== "#363c3d") {
+        return fallback;
+      }
+    }
+    return act ? loadColor(act.ratio) : "#2c3233";
+  };
 
   return (
     <div className={`body-map anatomical-map ${compact ? "compact-map" : ""}`}>

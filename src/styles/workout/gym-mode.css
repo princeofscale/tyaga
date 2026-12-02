@@ -411,10 +411,91 @@
     flex-direction: column;
     gap: 8px;
   }
-  .gym-smart-warmup-btn {
+  .workout-screen .gym-smart-warmup-btn {
     align-self: flex-start;
     min-height: 36px;
     padding: 6px 12px;
     font-size: 0.78rem;
+  }
+  .workout-screen .gym-pill-kind {
+    display: inline-grid;
+    place-items: center;
+    min-inline-size: 1.25em;
+    padding: 0 3px;
+    border-radius: 5px;
+    font-size: 0.7rem;
+    font-weight: 800;
+    line-height: 1.3;
+  }
+  .workout-screen .gym-pill-kind.is-dropset {
+    background: rgba(255, 157, 66, 0.2);
+    color: #ff9d42;
+  }
+  .workout-screen .gym-pill-kind.is-myorep {
+    background: rgba(182, 161, 232, 0.2);
+    color: #b6a1e8;
+  }
+  .workout-screen .gym-set-pill[data-kind="dropset"] {
+    border-color: color-mix(in srgb, #ff9d42 45%, var(--line));
+  }
+  .workout-screen .gym-set-pill[data-kind="myorep"] {
+    border-color: color-mix(in srgb, #b6a1e8 45%, var(--line));
+  }
+  .workout-screen .gym-kind-switch {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+    max-inline-size: 100%;
+    padding: 4px 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: 9px;
+    background: var(--bg-elevated);
+    color: var(--text-soft);
+    font: 650 0.78rem/1.25 var(--font-body);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+  .workout-screen .gym-kind-switch[data-kind="dropset"] {
+    border-color: color-mix(in srgb, #ff9d42 50%, var(--line));
+    color: #ff9d42;
+  }
+  .workout-screen .gym-kind-switch[data-kind="myorep"] {
+    border-color: color-mix(in srgb, #b6a1e8 50%, var(--line));
+    color: #b6a1e8;
+  }
+  .workout-screen .gym-kind-switch[data-kind="warmup"] {
+    border-color: color-mix(in srgb, var(--warn) 50%, var(--line));
+    color: var(--warn);
+  }
+  .workout-screen .gym-utility-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .workout-screen .gym-utility-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-inline-size: 44px;
+    min-block-size: 44px;
+    max-inline-size: 100%;
+    padding: 6px 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--bg);
+    color: var(--text-soft);
+    font: 600 0.8rem/1.25 var(--font-body);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+  .workout-screen .gym-utility-btn:hover {
+    border-color: var(--accent-line);
+    color: var(--text);
+  }
+  .workout-screen .gym-utility-btn.is-active {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+    background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+    color: var(--accent);
   }
 }

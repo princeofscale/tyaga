@@ -273,6 +273,9 @@ export interface AppModalsProps {
   deleteId: string | null;
   setDeleteId: Dispatch<SetStateAction<string | null>>;
   personalEditor: Exercise | undefined;
+  personalInitialName?: string;
+  personalAddToWorkout?: boolean;
+  onClearPersonalContext?: () => void;
   exerciseDetail: string | null;
   setExerciseDetail: Dispatch<SetStateAction<string | null>>;
   conflict: { current: Workout | null } | null;
@@ -329,6 +332,9 @@ export function AppModals({
   deleteId,
   setDeleteId,
   personalEditor,
+  personalInitialName,
+  personalAddToWorkout = false,
+  onClearPersonalContext,
   exerciseDetail,
   setExerciseDetail,
   conflict,
@@ -740,12 +746,18 @@ export function AppModals({
       {modal === "personal" ? (
         <Modal
           title={personalEditor ? "Редактировать своё упражнение" : "Своё упражнение"}
-          onClose={() => setModal(null)}
+          onClose={() => {
+            setModal(null);
+            onClearPersonalContext?.();
+          }}
         >
           <Suspense fallback={<p>Открываем редактор…</p>}>
             <PersonalExerciseEditor
+              key={personalEditor?.id ?? personalInitialName ?? "new"}
               accountId={account.id}
               exercise={personalEditor}
+              initialName={personalInitialName}
+              addingToWorkout={personalAddToWorkout && !!draft && !personalEditor}
               onDeleted={(id) => {
                 setProduct((p) => ({
                   ...p,
@@ -753,6 +765,7 @@ export function AppModals({
                   favorites: p.favorites.filter((e) => e !== id),
                 }));
                 setModal(null);
+                onClearPersonalContext?.();
                 onToast("Упражнение убрано из каталога; история сохранена");
               }}
               onSaved={(exercise) => {
@@ -774,8 +787,18 @@ export function AppModals({
                     ],
                   };
                 });
+                const addedNow = personalAddToWorkout && !!draft && !personalEditor;
+                if (addedNow) {
+                  onAddExercise(exercise.id);
+                  onNavigate("workout");
+                }
                 setModal(null);
-                onToast("Упражнение сохранено в личном каталоге");
+                onClearPersonalContext?.();
+                onToast(
+                  addedNow
+                    ? "Упражнение создано и добавлено в тренировку"
+                    : "Упражнение сохранено в личном каталоге",
+                );
               }}
             />
           </Suspense>

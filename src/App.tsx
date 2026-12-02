@@ -131,6 +131,8 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     favorites: [],
   });
   const [personalEditor, setPersonalEditor] = useState<Exercise | undefined>();
+  const [personalInitialName, setPersonalInitialName] = useState<string | undefined>();
+  const [personalAddToWorkout, setPersonalAddToWorkout] = useState(false);
   const [initialRoutine, setInitialRoutine] = useState<Routine | null>(null);
   const pendingFavorites = useRef(new Set<string>());
   const [importBusy, setImportBusy] = useState(false);
@@ -842,6 +844,36 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     return result.routine;
   };
 
+  const saveWorkoutAsTemplate = async (workout: Workout) => {
+    if (!workout.exercises.length) return;
+    const routine: Routine = {
+      ...TrainingProgram.fromWorkout(workout),
+      name: workout.name.trim() || "Моя программа",
+    };
+    try {
+      await saveRoutine(routine);
+    } catch (e) {
+      if (
+        OfflineMutationQueue.isRetryable(e) &&
+        mutationQueue.enqueue({
+          key: `routine:${routine.id}`,
+          path: "/api/routines",
+          method: "PUT",
+          body: routine,
+        })
+      ) {
+        setProduct((p) => ({
+          ...p,
+          routines: [routine, ...p.routines.filter((r) => r.id !== routine.id)],
+        }));
+        setQueuedMutations(mutationQueue.read().length);
+        setToast(`Шаблон «${routine.name}» сохранён на устройстве`);
+        return;
+      }
+      throw e;
+    }
+  };
+
   const deleteRoutine = async (routine: Routine) => {
     await productService.deleteRoutine(routine);
     setProduct((p) => ({
@@ -910,13 +942,17 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     setToast("Программа заменена");
   };
 
-  const createPersonal = () => {
+  const createPersonal = (initialName?: string, addToWorkout = false) => {
     setPersonalEditor(undefined);
+    setPersonalInitialName(initialName);
+    setPersonalAddToWorkout(addToWorkout);
     setModal("personal");
   };
 
   const editPersonal = (exercise: Exercise) => {
     setPersonalEditor(exercise);
+    setPersonalInitialName(undefined);
+    setPersonalAddToWorkout(false);
     setModal("personal");
   };
 
@@ -1246,7 +1282,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
         favorites={product.favorites}
         workouts={workouts}
         onFavorite={(id) => void favoriteExercise(id)}
-        onCreate={createPersonal}
+        onCreate={(initialName) => createPersonal(initialName, picker)}
         onEdit={editPersonal}
         onMarked={markExercises}
         catalogGaps={catalogGaps}
@@ -1569,6 +1605,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                         onExport={exportDraft}
                         onPick={openPicker}
                         onSave={() => void saveWorkout()}
+                        onSaveAsTemplate={saveWorkoutAsTemplate}
                         onDiscard={discardDraft}
                         onMinimize={() => go("overview")}
                         onOpenTogether={() => go("friends")}
@@ -1838,6 +1875,12 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
         deleteId={deleteId}
         setDeleteId={setDeleteId}
         personalEditor={personalEditor}
+        personalInitialName={personalInitialName}
+        personalAddToWorkout={personalAddToWorkout}
+        onClearPersonalContext={() => {
+          setPersonalInitialName(undefined);
+          setPersonalAddToWorkout(false);
+        }}
         exerciseDetail={exerciseDetail}
         setExerciseDetail={setExerciseDetail}
         conflict={conflict}

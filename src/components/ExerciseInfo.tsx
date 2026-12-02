@@ -6,7 +6,7 @@ import BodyMap from "./BodyMap";
 import { ExternalLink, Globe2, Sparkles } from "lucide-react";
 import { MuscleParticipation } from "../domain/MuscleParticipation";
 import { SubstitutionPolicy } from "../domain/SubstitutionPolicy";
-import { CHEST_HEADS, DELTOID_HEADS } from "../data/muscles";
+import { CHEST_HEADS, DELTOID_HEADS, MUSCLES } from "../data/muscles";
 const ROLE_NAMES = {
   primary: "Движители",
   assistant: "Помогающие мышцы",
@@ -182,6 +182,17 @@ export default function ExerciseInfo({
       ) : null}
       {e.jointActions.length ? (
         <p className="tiny">Движения: {e.jointActions.join(" · ")}.</p>
+      ) : null}
+      {!e.muscles.length && e.custom?.declaredZones?.length ? (
+        <section className="role-section">
+          <h3>Отмеченные группы мышц</h3>
+          <div className="wger-muscle-tags">
+            {e.custom.declaredZones.map((zoneId) => {
+              const zone = MUSCLES.find((m) => m.id === zoneId);
+              return zone ? <span key={zoneId}>{zone.name}</span> : null;
+            })}
+          </div>
+        </section>
       ) : null}
       {(["primary", "assistant", "stabilizer"] as const).map((role) => {
         const muscles = e.muscles.filter((m) => m.role === role);

@@ -919,4 +919,202 @@
       padding-inline: 2px;
     }
   }
+  .workout-screen .workout-collapse-done-btn {
+    min-block-size: 44px;
+    border-radius: 10px;
+    font-size: 0.84rem;
+    gap: 6px;
+  }
+  .workout-screen .exercise-card.is-collapsed {
+    gap: 8px;
+    padding-block: 12px;
+  }
+  .workout-screen .exercise-collapsed-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    inline-size: 100%;
+    min-block-size: 44px;
+    padding: 8px 12px;
+    border: 1px solid var(--line-soft);
+    border-radius: 10px;
+    background: var(--bg);
+    color: var(--text-soft);
+    font: 600 0.84rem/1.35 var(--font-body);
+    font-variant-numeric: tabular-nums;
+    text-align: start;
+    cursor: pointer;
+    transition: border-color 140ms ease-out, color 140ms ease-out;
+  }
+  .workout-screen .exercise-collapsed-summary:hover {
+    border-color: var(--accent-line);
+    color: var(--text);
+  }
+  .workout-screen .exercise-collapsed-expand {
+    flex: none;
+    color: var(--accent);
+    font-size: 0.78rem;
+    font-weight: 650;
+  }
+  .workout-screen .exercise-pinned-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    inline-size: 100%;
+    min-block-size: 36px;
+    padding: 7px 11px;
+    border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line));
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--accent) 8%, var(--bg));
+    color: var(--text-soft);
+    font-size: 0.82rem;
+    line-height: 1.38;
+    text-align: start;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+  .workout-screen .exercise-pinned-note svg {
+    flex: none;
+    margin-top: 2px;
+    color: var(--accent);
+  }
+  .workout-screen .exercise-pinned-note:hover {
+    border-color: var(--accent);
+    color: var(--text);
+  }
+  .exercise-pinned-note.is-static {
+    cursor: default;
+  }
+  .workout-screen .pinned-note-editor,
+  .pinned-note-editor {
+    display: grid;
+    gap: 8px;
+    padding: 10px;
+    border: 1px solid var(--accent-line);
+    border-radius: 10px;
+    background: var(--bg);
+  }
+  .pinned-note-editor input {
+    inline-size: 100%;
+    min-block-size: 40px;
+    padding: 6px 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 0.88rem;
+  }
+  .pinned-note-editor-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: flex-end;
+  }
+  .pinned-note-editor-actions .button {
+    min-block-size: 38px;
+    padding: 6px 12px;
+    font-size: 0.82rem;
+  }
+  .workout-screen .workout-bottom-actions {
+    display: grid;
+    gap: 8px;
+  }
+  .wv-history-sheet {
+    display: grid;
+    gap: 12px;
+  }
+  .wv-history-list {
+    display: grid;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .wv-history-item {
+    display: grid;
+    gap: 8px;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+  }
+  .wv-history-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px 10px;
+  }
+  .wv-history-workout {
+    color: var(--text-soft);
+    font-size: 0.85rem;
+  }
+  .wv-history-metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    color: var(--muted);
+    font-size: 0.8rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .wv-history-tag {
+    display: inline-block;
+    margin-inline-start: 6px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--text-soft);
+    font-size: 0.72rem;
+    font-weight: 600;
+  }
+  .wv-history-tag.is-deload {
+    border-color: color-mix(in srgb, var(--warn) 45%, var(--line));
+    color: var(--warn);
+  }
+  .wv-history-sets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .wv-history-set {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 9px;
+    border: 1px solid var(--line-soft);
+    border-radius: 8px;
+    background: var(--bg);
+    color: var(--text);
+    font: 600 0.84rem/1.25 var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+  .wv-history-set.is-warmup {
+    color: var(--muted);
+    font-family: var(--font-body);
+    font-size: 0.78rem;
+  }
+  .wv-history-set b {
+    font-size: 0.72rem;
+    color: var(--accent);
+  }
+  .wv-history-set small {
+    color: var(--muted);
+    font-size: 0.74rem;
+    font-weight: 500;
+  }
+  .wv-history-note {
+    margin: 0;
+    color: var(--text-soft);
+    font-size: 0.82rem;
+    line-height: 1.4;
+  }
+  .wv-history-apply {
+    justify-self: start;
+    min-block-size: 40px;
+    padding: 6px 12px;
+    font-size: 0.84rem;
+    gap: 6px;
+  }
 }

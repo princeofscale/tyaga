@@ -9,15 +9,19 @@ import BiomechanicalAgentPanel from "./BiomechanicalAgentPanel";
 export default function PersonalExerciseEditor({
   accountId,
   exercise,
+  initialName,
+  addingToWorkout = false,
   onSaved,
   onDeleted,
 }: {
   accountId?: string;
   exercise?: Exercise;
+  initialName?: string;
+  addingToWorkout?: boolean;
   onSaved: (e: Exercise) => void;
   onDeleted?: (id: string) => void;
 }) {
-  const [name, setName] = useState(exercise?.name ?? "");
+  const [name, setName] = useState(exercise?.name ?? initialName ?? "");
   const [aliases, setAliases] = useState(exercise?.aliases?.join("; ") ?? "");
   const [notes, setNotes] = useState(exercise?.tip ?? "");
   const [equipment, setEquipment] = useState<Equipment>(
@@ -263,6 +267,11 @@ export default function PersonalExerciseEditor({
         {error ? (
           <p className="error-banner" role="alert">
             {error}
+          </p>
+        ) : null}
+        {addingToWorkout && !exercise ? (
+          <p className="tiny">
+            После сохранения упражнение сразу добавится в текущую тренировку.
           </p>
         ) : null}
         <button className="button primary full-width" type="submit">
