@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from "rea
 import { m } from "motion/react";
 import {
   Activity,
+  Bell,
   BookmarkPlus,
   Calendar,
   ChevronDown,
@@ -15,6 +16,7 @@ import { DeloadHint } from "../../domain/DeloadHint";
 import type { DeloadPlanRecord } from "../../domain/DeloadPlan";
 import type { Draft } from "../../lib/draft";
 import { fmt, type Workout } from "../../lib/model";
+import type { RestTimerState } from "../../services/RestTimerService";
 import LiveStrip from "../LiveStrip";
 import RoomBadge from "../RoomBadge";
 import WorkoutReadinessBar from "../WorkoutReadinessBar";
@@ -65,6 +67,8 @@ type Props = {
   onSave: () => void;
   onSaveAsTemplate?: () => void;
   savingTemplate?: boolean;
+  notificationState?: RestTimerState | null;
+  onOpenRestNotifications?: () => void;
   onOpenTogether: () => void;
   onToast?: (text: string) => void;
 };
@@ -113,6 +117,8 @@ export function WorkoutHeader({
   onSave,
   onSaveAsTemplate,
   savingTemplate = false,
+  notificationState,
+  onOpenRestNotifications,
   onOpenTogether,
   onToast,
 }: Props) {
@@ -269,6 +275,23 @@ export function WorkoutHeader({
                     <BookmarkPlus size={16} aria-hidden="true" />
                     <span>{savingTemplate ? "Сохраняем шаблон…" : "Как программу"}</span>
                     <small>Шаблон</small>
+                  </button>
+                ) : null}
+                {onOpenRestNotifications ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="workout-more-item"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      onOpenRestNotifications();
+                    }}
+                  >
+                    <Bell size={16} aria-hidden="true" />
+                    <span>Уведомления отдыха</span>
+                    <small>
+                      {notificationState?.enabled && notificationState.permission ? "Вкл" : "Выкл"}
+                    </small>
                   </button>
                 ) : null}
               </div>

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState, type FormEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { AlertCircle, Dumbbell, Eye, EyeOff, LoaderCircle } from "lucide-react";
 import { m, useReducedMotion } from "motion/react";
 import AppErrorBoundary from "./AppErrorBoundary";
@@ -41,6 +41,15 @@ export default function AccountGate() {
     setTimeout(() => deviceAccountData.wipe(), 0);
   }, []);
   useEffect(() => { void refresh(); window.addEventListener("tyaga:auth-expired", refresh); return () => window.removeEventListener("tyaga:auth-expired", refresh); }, [refresh]);
+  const accountId = state?.profile?.id;
+  const lastAccount = useRef(accountId);
+  useEffect(() => {
+    const previous = lastAccount.current;
+    lastAccount.current = accountId;
+    if (previous && previous !== accountId) {
+      void import("../services/RestTimerService").then(({ restTimerService }) => restTimerService.clearSession(previous)).catch(() => {});
+    }
+  }, [accountId]);
   if (!state) return (
     <main className="account-loading auth-loading steel-auth-loading">
       <span className="auth-loading-mark" aria-hidden="true"><Dumbbell size={28} /></span>

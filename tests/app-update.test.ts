@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { findUpdate, installUpdate, watchForUpdate, type InstallableRelease } from "../src/device/appUpdate";
 import {
   parseRelease,
   newerRelease,
@@ -163,4 +165,104 @@ test("GitHub Releases ignores drafts, prereleases, uploading assets, and non-HTT
     null,
   );
   assert.equal(parseGitHubRelease({ tag_name: "v1.6.0", body, assets: [] }), null);
+});
+
+const apkUrl = "https://github.com/princeofscale/tyaga/releases/download/v1.6.0/tyaga.apk";
+const checksum = "a".repeat(64);
+const publishedApk = (code: number, sha256?: string) => ({
+  tag_name: `v1.6.0+${code}`,
+  body: `<!-- tyaga-release:${JSON.stringify({ versionCode: code, versionName: "1.6.0", sha256 })} -->`,
+  assets: [{ name: "tyaga.apk", state: "uploaded", browser_download_url: apkUrl }],
+});
+
+test("the Android notice uses the newest installable release, not a website-only, draft or unchecked APK", async () => {
+  const fetcher: typeof fetch = async () => Response.json([
+    { tag_name: "v1.8.0", assets: [] },
+    publishedApk(280),
+    { ...publishedApk(270, checksum), draft: true },
+    { ...publishedApk(265, checksum), prerelease: true },
+    publishedApk(260, checksum),
+    publishedApk(250, checksum),
+  ]);
+  assert.deepEqual(await findUpdate({ currentCode: 255, cloudUrl: "", fetcher }), {
+    versionCode: 260, versionName: "1.6.0", sha256: checksum, downloadUrl: apkUrl,
+  });
+  assert.equal(await findUpdate({ currentCode: 260, cloudUrl: "", fetcher }), null);
+});
+
+test("the APK check compares both channels and retries a network failure", async () => {
+  const cloudUrl = "https://tyaga.example";
+  const fetcher: typeof fetch = async (input) => String(input).startsWith(cloudUrl)
+    ? Response.json({ versionCode: 270, versionName: "1.7.0", sha256: checksum })
+    : Response.json([publishedApk(260, checksum)]);
+  assert.deepEqual(await findUpdate({ currentCode: 260, cloudUrl, fetcher }), {
+    versionCode: 270, versionName: "1.7.0", sha256: checksum, downloadUrl: `${cloudUrl}/tyaga.apk`,
+  });
+
+  const noApk: typeof fetch = async (input) => String(input).startsWith(cloudUrl)
+    ? new Response("<title>Тяга</title>", { headers: { "content-type": "text/html" } })
+    : new Response(null, { status: 404 });
+  assert.equal(await findUpdate({ currentCode: 1, cloudUrl, fetcher: noApk }), null);
+  await assert.rejects(findUpdate({ currentCode: 1, cloudUrl: "", fetcher: async () => {
+    throw new Error("offline");
+  } }), /offline/);
+});
+
+test("the APK check wakes up on reconnection, skips hidden screens and polls while open", async (context) => {
+  context.mock.timers.enable({ apis: ["Date", "setInterval"], now: 0 });
+  const page = Object.assign(new EventTarget(), { visibilityState: "visible" as DocumentVisibilityState });
+  const browser = Object.assign(new EventTarget(), { navigator: { onLine: false } });
+  const release = { versionCode: 270, versionName: "1.7.0", sha256: checksum, downloadUrl: apkUrl };
+  const updates: Array<InstallableRelease | null> = [];
+  let requests = 0;
+  const tick = () => new Promise<void>((done) => setImmediate(done));
+  const stop = watchForUpdate((next) => updates.push(next), async () => {
+    requests++;
+    return release;
+  }, page, browser);
+  try {
+    assert.equal(requests, 0);
+    browser.navigator.onLine = true;
+    browser.dispatchEvent(new Event("online"));
+    page.dispatchEvent(new Event("visibilitychange"));
+    await tick();
+    assert.equal(requests, 1);
+    assert.deepEqual(updates, [release]);
+
+    page.visibilityState = "hidden";
+    context.mock.timers.tick(15 * 60_000);
+    assert.equal(requests, 1);
+    page.visibilityState = "visible";
+    page.dispatchEvent(new Event("visibilitychange"));
+    await tick();
+    assert.equal(requests, 2);
+    context.mock.timers.tick(15 * 60_000);
+    await tick();
+    assert.equal(requests, 3);
+  } finally {
+    stop();
+  }
+  browser.dispatchEvent(new Event("online"));
+  assert.equal(requests, 3);
+});
+
+test("only a verified APK reaches Android and it remains readable after handoff", async () => {
+  const content = Buffer.from("test APK bytes");
+  const sha256 = createHash("sha256").update(content).digest("hex");
+  const calls: string[] = [];
+  const io = {
+    files: {
+      async addListener() { return { async remove() { calls.push("unsubscribe"); } }; },
+      async downloadFile() { calls.push("download"); return { path: "file:///cache/tyaga-update.apk" }; },
+      async readFile() { calls.push("read"); return { data: content.toString("base64") }; },
+      async deleteFile() { calls.push("delete"); },
+    },
+    installer: { async install({ path }: { path: string }) { calls.push(`install ${path}`); } },
+  };
+  const release = { versionCode: 270, versionName: "1.7.0", sha256, downloadUrl: apkUrl };
+  await installUpdate(release, () => {}, io);
+  assert.deepEqual(calls, ["download", "read", "install file:///cache/tyaga-update.apk", "unsubscribe"]);
+  calls.length = 0;
+  await assert.rejects(installUpdate({ ...release, sha256: "0".repeat(64) }, () => {}, io), /Контрольная сумма/);
+  assert.deepEqual(calls, ["download", "read", "unsubscribe", "delete"]);
 });

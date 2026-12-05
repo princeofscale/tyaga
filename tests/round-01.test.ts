@@ -103,15 +103,17 @@ test("ClearableNumberInput renders empty string when cleared or zeroAsEmpty and 
   assert.equal(blankAssisted.sets[0].assistanceKg, undefined);
 });
 
-test("PersonalExerciseEditor renders selectable muscle group chips without pre-selecting chest", () => {
+test("PersonalExerciseEditor renders an unchecked checkbox for each group on creation and restores saved groups", () => {
+  const groupInputs = (markup: string) =>
+    [...markup.matchAll(/<input\b(?=[^>]*type="checkbox")(?=[^>]*value="([^"]+)")[^>]*>/g)];
   const emptyMarkup = renderToStaticMarkup(
     createElement(PersonalExerciseEditor, {
       onSaved: () => {},
     }),
   );
   assert.match(emptyMarkup, /aria-label="Группы мышц упражнения"/);
-  assert.equal((emptyMarkup.match(/class="muscle-chip-btn"/g) ?? []).length, 10);
-  assert.equal((emptyMarkup.match(/muscle-chip-btn active/g) ?? []).length, 0);
+  assert.equal(groupInputs(emptyMarkup).length, 10);
+  assert.ok(groupInputs(emptyMarkup).every(([input]) => !input.includes('checked=""')));
 
   const row = exerciseById("row")!;
   const withBack = renderToStaticMarkup(
@@ -139,7 +141,7 @@ test("PersonalExerciseEditor renders selectable muscle group chips without pre-s
       onSaved: () => {},
     }),
   );
-  assert.equal((withBack.match(/muscle-chip-btn active/g) ?? []).length, 2);
+  assert.deepEqual(groupInputs(withBack).filter(([input]) => input.includes('checked=""')).map(([, zone]) => zone), ["back", "biceps"]);
 });
 
 test("R01-REQ01: вопрос при отмене нужен только когда есть выполненный подход или правится сохранённая тренировка", () => {

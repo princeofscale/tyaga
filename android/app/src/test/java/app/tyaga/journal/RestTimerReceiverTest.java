@@ -61,9 +61,27 @@ public class RestTimerReceiverTest {
         assertEquals("next-set",extended.getString("setId"));
         JSONObject action=new JSONObject(RestTimerReceiver.prefs(context).getString("action","{}"));
         assertEquals("extend",action.getString("type"));
+        assertEquals(until,action.getLong("previousUntil"));
+        assertEquals(1,Shadows.shadowOf(alarms).getScheduledAlarms().size());
         receiver.onReceive(context,new Intent(RestTimerReceiver.FIRE).putExtra("until",until));
         assertEquals("Отдых продлён на 30 секунд",Shadows.shadowOf(notifications).getNotification(RestTimerReceiver.NOTICE).extras.getCharSequence(Notification.EXTRA_TITLE));
     }
+    @Test public void backgroundDoesNotReannounceAnOldOrAlreadyDeliveredAlarm() throws Exception {
+        RestTimerReceiver receiver = new RestTimerReceiver();
+        long stale = System.currentTimeMillis() - 181000;
+        RestTimerReceiver.schedule(context, timer(stale));
+        receiver.onReceive(context, new Intent(RestTimerReceiver.FIRE).putExtra("until", stale));
+        assertNull(Shadows.shadowOf(notifications).getNotification(RestTimerReceiver.NOTICE));
+
+        long until = System.currentTimeMillis() - 1000;
+        RestTimerReceiver.schedule(context, timer(until));
+        receiver.onReceive(context, new Intent(RestTimerReceiver.FIRE).putExtra("until", until));
+        assertNotNull(Shadows.shadowOf(notifications).getNotification(RestTimerReceiver.NOTICE));
+        notifications.cancel(RestTimerReceiver.NOTICE);
+        receiver.onReceive(context, new Intent(RestTimerReceiver.FIRE).putExtra("until", until));
+        assertNull(Shadows.shadowOf(notifications).getNotification(RestTimerReceiver.NOTICE));
+    }
+
     @Test public void disabledOrForegroundTimerDoesNotDuplicateTheInAppAlert() throws Exception {
         long until=System.currentTimeMillis()-1000;
         RestTimerReceiver.schedule(context,timer(until));

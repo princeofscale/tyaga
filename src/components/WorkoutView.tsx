@@ -69,6 +69,7 @@ import {
   exerciseForEntry,
   entryName,
   recordingLabel,
+  recordsLoadedPlates,
   fmt,
   lastEntry,
   localDate,
@@ -91,6 +92,7 @@ import { DeloadHint } from "../domain/DeloadHint";
 import { ExerciseSwap } from "../domain/ExerciseSwap";
 import { ExerciseAvoidStore, type AvoidReason, type SwapScope } from "../domain/SubstitutionPolicy";
 import { useWakeLock } from "../hooks/useWakeLock";
+import { restTimerService, type RestTimerState } from "../services/RestTimerService";
 import { setsWord } from "../lib/quantity";
 import type { DeloadPlanRecord } from "../domain/DeloadPlan";
 import LaidExerciseGuidanceBar from "./LaidExerciseGuidanceBar";
@@ -104,6 +106,8 @@ import { useStorageRevision } from "../lib/useNow";
 type Props = {
   focusRequest?: {exerciseId:string;setId:string;id:string}|null;
   notificationError?:string;
+  notificationState?: RestTimerState | null;
+  onOpenRestNotifications?: () => void;
   draft: Draft | null;
   update: (draft: Draft) => void;
   settings: Settings;
@@ -158,7 +162,7 @@ function previousLabel(entry: WorkoutExercise, previous?: SetEntry) {
 const wrapSafe = (label: string) => label.replace(" × ", " ×\u00a0");
 
 export default function WorkoutView({
-  focusRequest, notificationError, readOnly = false,
+  focusRequest, notificationError, notificationState, onOpenRestNotifications, readOnly = false,
   draft,
   update,
   settings,
@@ -1118,10 +1122,13 @@ export default function WorkoutView({
     const field = (label: string, input: ReactNode) => gym ? <label><span>{label}</span>{input}</label> : input;
     const loadLabel = assistance ? "Помощь, кг" : spec.loadMode === "per_implement"
       ? "На гантель, кг" : spec.loadMode === "added_bodyweight"
-        ? "Доп. вес, кг" : spec.loadMode === "machine_stack" ? "Стек, кг" : "Вес, кг";
+        ? "Доп. вес, кг" : recordsLoadedPlates(exercise.id) ? "Блины, кг"
+          : spec.loadMode === "machine_stack" ? "Стек, кг" : "Вес, кг";
     const plannedRange = entry.repMin !== undefined && entry.repMax !== undefined
       ? entry.repMin === entry.repMax ? String(entry.repMin) : `${entry.repMin}–${entry.repMax}`
       : "—";
+    const priorLoad = fromLast ?? last;
+    const suggestedLoad = assistance ? priorLoad?.assistanceKg : priorLoad?.weight;
     const fields = (
       <>
         {noLoad ? (gym ? null : <span className="no-load-value" aria-label="Без внешнего веса">—</span>) : field(loadLabel, (
@@ -1136,7 +1143,7 @@ export default function WorkoutView({
             value={assistance ? set.assistanceKg : set.weight}
             emptyValue={assistance ? undefined : 0}
             zeroAsEmpty={!assistance}
-            placeholder={fromLast ? `${fromLast.weight}` : last ? `${last.weight}` : "0"}
+            placeholder={suggestedLoad !== undefined && suggestedLoad > 0 ? String(suggestedLoad) : undefined}
             {...invalid("weight")}
             {...fieldProps(ei, si)}
             onValueChange={(next) => {
@@ -1159,7 +1166,7 @@ export default function WorkoutView({
             value={timed ? set.durationSeconds : set.reps}
             emptyValue={timed ? undefined : 0}
             zeroAsEmpty
-            placeholder={timed ? (last?.durationSeconds ? `${last.durationSeconds}` : "30") : (last ? `${last.reps}` : plannedRange)}
+            placeholder={timed ? (last?.durationSeconds ? String(last.durationSeconds) : undefined) : (last && last.reps > 0 ? String(last.reps) : plannedRange)}
             {...invalid("reps")}
             {...fieldProps(ei, si)}
             onValueChange={(next) => {
@@ -1445,6 +1452,8 @@ export default function WorkoutView({
         onSave={onSave}
         onSaveAsTemplate={onSaveAsTemplate ? () => void handleSaveAsTemplate() : undefined}
         savingTemplate={savingTemplate}
+        notificationState={notificationState}
+        onOpenRestNotifications={onOpenRestNotifications}
         onOpenTogether={onOpenTogether}
         onToast={onToast}
       />
@@ -1817,11 +1826,13 @@ export default function WorkoutView({
                 ? "Помощь"
                 : spec.loadMode === "added_bodyweight"
                   ? "Доп. кг"
-                  : spec.loadMode === "machine_stack"
-                    ? "Стек"
-                    : noLoad
-                      ? "Вес"
-                      : "кг";
+                  : recordsLoadedPlates(exercise.id)
+                    ? "Блины"
+                    : spec.loadMode === "machine_stack"
+                      ? "Стек"
+                      : noLoad
+                        ? "Вес"
+                        : "кг";
           // Only unusual recording rules need words; plain barbell kg do not.
           const hint = exercise.source
             ? `${timed ? "Длительность в секундах. " : ""}Непроверенная запись базы: тоннаж, 1ПМ и покрытие мышц не считаются.`
@@ -2579,6 +2590,22 @@ export default function WorkoutView({
         reducedMotion={reducedMotion}
         toastPaused={toastPaused}
         setToastPaused={setToastPaused}
+        notificationState={notificationState}
+        onEnableNotifications={async () => {
+          try {
+            const next = await restTimerService.enable();
+            window.dispatchEvent(new Event("tyaga:rest-settings"));
+            if (next.channel === "web-local") {
+              onToast?.("Фоновый push не подключён — сигнал только пока вкладка работает");
+              onOpenRestNotifications?.();
+            } else if (next.enabled && next.permission) {
+              onToast?.(next.channel === "web-push" ? "Фоновый push подключён" : "Уведомления отдыха включены");
+            }
+          } catch (e) {
+            onToast?.(e instanceof Error ? e.message : "Не удалось включить уведомления");
+            onOpenRestNotifications?.();
+          }
+        }}
         onUpdate={update}
         onUndoError={setUndoError}
         onShiftRest={shiftRest}

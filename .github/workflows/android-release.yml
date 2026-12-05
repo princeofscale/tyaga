@@ -1,147 +1,176 @@
 name: Android Release APK
 on:
-  release:
-    types: [published]
+  # Include every main push: even a docs-only push can supersede an in-flight build.
+  push:
+    branches: [main]
   workflow_dispatch:
-    inputs:
-      tag:
-        description: "Release tag (e.g. v1.5.1; defaults to v<versionName> from build.gradle)"
-        required: false
-        type: string
-      build_type:
-        description: "APK signing variant"
-        required: false
-        default: "auto"
-        type: choice
-        options:
-          - auto
-          - release
-          - debug
 
 permissions:
   contents: write
 
+# The version allocator and publisher share one lock across all runs and attempts.
 concurrency:
-  group: android-release-${{ github.event.release.tag_name || github.event.inputs.tag || github.ref_name }}
+  group: tyaga-android-stable
   cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
   build-and-publish-apk:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
           cache: npm
 
+      - name: Plan stable APK from current main
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [[ "$main_sha" != "$GITHUB_SHA" ]]; then
+            echo "::notice::Main has moved. Skipping the superseded Android release."
+            exit 0
+          fi
+          releases="$RUNNER_TEMP/tyaga-releases.json"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$releases"
+          commit_count=$(git rev-list --count HEAD)
+          node scripts/prepare-android-release.mjs plan --releases "$releases" --commit-count "$commit_count"
+
+      - name: Require original release signing configuration
+        if: steps.plan.outputs.tag != ''
+        env:
+          TYAGA_KEYSTORE_BASE64: ${{ secrets.TYAGA_KEYSTORE_BASE64 }}
+          TYAGA_KEYSTORE_PASSWORD: ${{ secrets.TYAGA_KEYSTORE_PASSWORD }}
+          TYAGA_KEY_ALIAS: ${{ secrets.TYAGA_KEY_ALIAS }}
+          TYAGA_KEY_PASSWORD: ${{ secrets.TYAGA_KEY_PASSWORD }}
+          TYAGA_SIGNING_CERT_SHA256: ${{ vars.TYAGA_SIGNING_CERT_SHA256 }}
+        run: |
+          for name in TYAGA_KEYSTORE_BASE64 TYAGA_KEYSTORE_PASSWORD TYAGA_KEY_ALIAS TYAGA_KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing signing secret $name. Use the original release keystore; stable APKs have no unsigned or debug fallback."
+              exit 1
+            fi
+          done
+          if [[ ! "${TYAGA_SIGNING_CERT_SHA256//:/}" =~ ^[[:xdigit:]]{64}$ ]]; then
+            echo "::error::Set Actions variable TYAGA_SIGNING_CERT_SHA256 to the SHA-256 digest of the original release signing certificate."
+            exit 1
+          fi
+
       - uses: actions/setup-java@v4
+        if: steps.plan.outputs.tag != ''
         with:
           distribution: temurin
           java-version: "21"
           cache: gradle
 
       - uses: android-actions/setup-android@v3
+        if: steps.plan.outputs.tag != ''
         with:
           cmdline-tools-version: "13114758"
           packages: platform-tools
           log-accepted-android-sdk-licenses: "true"
 
-      - run: yes | sdkmanager --licenses >/dev/null || true
-      - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
-
-      - run: npm ci
-
-      - name: Resolve release tag and prepare Android version
-        id: meta
-        env:
-          EVENT_TAG: ${{ github.event.release.tag_name }}
-          INPUT_TAG: ${{ github.event.inputs.tag }}
+      - name: Install Android SDK and JavaScript dependencies
+        if: steps.plan.outputs.tag != ''
         run: |
-          TAG="${EVENT_TAG:-$INPUT_TAG}"
-          if [ -z "$TAG" ]; then
-            VERSION=$(node -e 'const fs=require("fs"); const g=fs.readFileSync("android/app/build.gradle","utf8"); console.log(g.match(/versionName\s+"([^"]+)"/)[1])')
-            TAG="v${VERSION}"
-          fi
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          node scripts/prepare-android-release.mjs --bump --tag "$TAG"
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+          npm ci
 
-      - name: Write .env.device for Capacitor build
+      - name: Build and sync device assets
+        if: steps.plan.outputs.tag != ''
         env:
           CLOUD_URL: ${{ vars.VITE_CLOUD_URL || secrets.VITE_CLOUD_URL }}
-          GITHUB_REPO: ${{ github.repository }}
         run: |
+          if [[ -z "$CLOUD_URL" && "$GITHUB_REPOSITORY" == "princeofscale/tyaga" ]]; then
+            CLOUD_URL=https://tyaga.dicksee83.workers.dev
+          fi
           {
-            echo "VITE_GITHUB_REPO=${GITHUB_REPO}"
-            if [ -n "$CLOUD_URL" ]; then
-              echo "VITE_CLOUD_URL=${CLOUD_URL}"
+            printf 'VITE_GITHUB_REPO=%s\n' "$GITHUB_REPOSITORY"
+            if [[ -n "$CLOUD_URL" ]]; then
+              printf 'VITE_CLOUD_URL=%s\n' "$CLOUD_URL"
             fi
           } > .env.device
+          npm run build:android
 
-      - run: npm run build:android
-
-      - name: Build Android APK
-        id: apk
+      - name: Build signed release APK
+        if: steps.plan.outputs.tag != ''
         env:
-          REQUESTED_TYPE: ${{ github.event.inputs.build_type || 'auto' }}
-          KEYSTORE_B64: ${{ secrets.TYAGA_KEYSTORE_BASE64 }}
+          TYAGA_KEYSTORE_BASE64: ${{ secrets.TYAGA_KEYSTORE_BASE64 }}
           TYAGA_KEYSTORE_PASSWORD: ${{ secrets.TYAGA_KEYSTORE_PASSWORD }}
           TYAGA_KEY_ALIAS: ${{ secrets.TYAGA_KEY_ALIAS }}
           TYAGA_KEY_PASSWORD: ${{ secrets.TYAGA_KEY_PASSWORD }}
         run: |
-          HAS_KEYSTORE=false
-          if [ -n "$KEYSTORE_B64" ] && [ -n "$TYAGA_KEYSTORE_PASSWORD" ] && [ -n "$TYAGA_KEY_ALIAS" ] && [ -n "$TYAGA_KEY_PASSWORD" ]; then
-            HAS_KEYSTORE=true
-          fi
-
-          if [ "$REQUESTED_TYPE" = "release" ] && [ "$HAS_KEYSTORE" != "true" ]; then
-            echo "::error::Signing secrets (TYAGA_KEYSTORE_BASE64, TYAGA_KEYSTORE_PASSWORD, TYAGA_KEY_ALIAS, TYAGA_KEY_PASSWORD) are required for release builds."
+          umask 077
+          keystore=$(mktemp "$RUNNER_TEMP/tyaga-release.XXXXXX.jks")
+          trap 'rm -f -- "$keystore"' EXIT
+          if ! printf '%s' "$TYAGA_KEYSTORE_BASE64" | base64 --decode > "$keystore" || [[ ! -s "$keystore" ]]; then
+            echo "::error::TYAGA_KEYSTORE_BASE64 is not a valid base64-encoded keystore."
             exit 1
           fi
+          unset TYAGA_KEYSTORE_BASE64
+          export TYAGA_KEYSTORE_FILE="$keystore"
+          (cd android && ./gradlew assembleRelease --no-daemon)
 
-          if [ "$REQUESTED_TYPE" != "debug" ] && [ "$HAS_KEYSTORE" = "true" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/tyaga-release.jks"
-            export TYAGA_KEYSTORE_FILE="$RUNNER_TEMP/tyaga-release.jks"
-            (cd android && ./gradlew assembleRelease --no-daemon)
-            node scripts/prepare-android-release.mjs --package --out-dir artifacts/release
-            echo "variant=release" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::Release keystore secrets not configured; building debug-signed APK."
-            (cd android && ./gradlew assembleDebug --no-daemon)
-            node scripts/prepare-android-release.mjs --package --debug --out-dir artifacts/release
-            echo "variant=debug" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Publish APK and metadata to GitHub Release
+      - name: Verify the signed APK and package update metadata
+        if: steps.plan.outputs.tag != ''
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.meta.outputs.tag }}
-          EVENT_NAME: ${{ github.event_name }}
-          VARIANT: ${{ steps.apk.outputs.variant }}
+          TYAGA_SIGNING_CERT_SHA256: ${{ vars.TYAGA_SIGNING_CERT_SHA256 }}
+          TAG: ${{ steps.plan.outputs.tag }}
         run: |
-          MARKER=$(cat artifacts/release/release-marker.txt)
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            NOTES=$(printf 'Сборка Android APK (%s).\n\n%s' "$VARIANT" "$MARKER")
-            gh release create "$TAG" \
-              artifacts/release/tyaga.apk \
-              artifacts/release/app-version.json \
-              --title "Тяга ${TAG}" \
-              --notes "$NOTES"
-          else
-            gh release upload "$TAG" \
-              artifacts/release/tyaga.apk \
-              artifacts/release/app-version.json \
-              --clobber
-            CURRENT_BODY=$(gh release view "$TAG" --json body -q .body)
-            UPDATED_BODY=$(node -e '
-              const body = process.argv[1] || "";
-              const marker = process.argv[2].trim();
-              const cleaned = body.replace(/\n*<!--\s*tyaga-release:\{[\s\S]*?\}\s*-->\s*/g, "").trimEnd();
-              console.log(cleaned ? `${cleaned}\n\n${marker}` : marker);
-            ' "$CURRENT_BODY" "$MARKER")
-            gh release edit "$TAG" --notes "$UPDATED_BODY"
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/tyaga-signature.txt"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/tyaga-badging.txt"
+          node scripts/prepare-android-release.mjs package \
+            --signature "$RUNNER_TEMP/tyaga-signature.txt" \
+            --badging "$RUNNER_TEMP/tyaga-badging.txt" --tag "$TAG" --out-dir artifacts/release
+
+      - name: Upload a draft, verify it, and publish as latest
+        if: steps.plan.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          VERSION_NAME: ${{ steps.plan.outputs.version_name }}
+          VERSION_CODE: ${{ steps.plan.outputs.version_code }}
+        run: |
+          main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [[ "$main_sha" != "$GITHUB_SHA" ]]; then
+            echo "::notice::Main has moved. Skipping the superseded Android release."
+            exit 0
           fi
+
+          tag_refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq '.[].ref')
+          if [[ -n "$tag_refs" ]]; then
+            echo "::error::Release tag already exists; refusing to attach this APK to an existing ref."
+            exit 1
+          fi
+          gh release create "$TAG" artifacts/release/tyaga.apk artifacts/release/app-version.json \
+            --target "$GITHUB_SHA" --draft --latest=false \
+            --title "Тяга $VERSION_NAME (Android, сборка $VERSION_CODE)" \
+            --notes-file artifacts/release/release-notes.md
+
+          releases="$RUNNER_TEMP/tyaga-releases.json"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$releases"
+          node scripts/prepare-android-release.mjs check-draft \
+            --releases "$releases" --tag "$TAG" --commit "$GITHUB_SHA" --out-dir artifacts/release
+
+          main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [[ "$main_sha" != "$GITHUB_SHA" ]]; then
+            echo "::notice::Main has moved. The superseded Android build remains an unpublished draft."
+            exit 0
+          fi
+          gh release edit "$TAG" --draft=false --latest=true

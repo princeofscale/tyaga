@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { Check } from "lucide-react";
+import { useId, useState } from "react";
 import type { Exercise, Equipment, MuscleRole, RecordingSpec } from "../lib/types";
 import { MUSCLES, EXERCISES, exerciseById } from "../lib/model";
 import { productService } from "../services/ProductService";
@@ -37,7 +36,10 @@ export default function PersonalExerciseEditor({
   const [unilateral, setUnilateral] = useState(
     exercise?.recording.laterality === "unilateral",
   );
-  const [zones, setZones] = useState(exercise?.custom?.declaredZones ?? []);
+  const [zones, setZones] = useState(() => {
+    const declared = exercise?.custom?.declaredZones;
+    return declared?.length ? declared : (exercise?.primary ?? []);
+  });
   const [basedOn, setBasedOn] = useState(exercise?.custom?.basedOnExerciseId ?? "");
   const [muscleRoles, setMuscleRoles] = useState<Pick<MuscleRole, "muscleId" | "role">[]>(() =>
     exercise?.custom && !exercise.custom.basedOnExerciseId
@@ -49,6 +51,16 @@ export default function PersonalExerciseEditor({
   );
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const muscleHintId = useId();
+  const hasDetailedMarking = (type === "reps" && !!basedOn) || muscleRoles.length > 0;
+
+  function changeZone(zone: (typeof zones)[number], checked: boolean) {
+    // Ручные группы должны определять и фильтр каталога, и карту мышц.
+    setBasedOn("");
+    setMuscleRoles([]);
+    setZones((current) => checked ? [...current, zone] : current.filter((value) => value !== zone));
+  }
+
   async function save(event: React.FormEvent) {
     event.preventDefault();
     setError("");
@@ -94,6 +106,27 @@ export default function PersonalExerciseEditor({
             onChange={(e) => setName(e.target.value)}
           />
         </label>
+        <div role="group" aria-label="Группы мышц упражнения" aria-describedby={muscleHintId}>
+          <p className="field-caption">Группы мышц</p>
+          <p className="tiny" id={muscleHintId}>
+            {hasDetailedMarking
+              ? "Если изменить группы вручную, детальная разметка мышц будет снята."
+              : "Можно отметить одну или несколько групп."}
+          </p>
+          <div className="muscle-chips">
+            {MUSCLES.map((muscle) => (
+              <label key={muscle.id}>
+                <input
+                  type="checkbox"
+                  value={muscle.id}
+                  checked={zones.includes(muscle.id)}
+                  onChange={(event) => changeZone(muscle.id, event.target.checked)}
+                />
+                {muscle.name}
+              </label>
+            ))}
+          </div>
+        </div>
         <label>
           Алиасы — через точку с запятой
           <textarea
@@ -192,14 +225,11 @@ export default function PersonalExerciseEditor({
                     setBasedOn(value);
                     if (value) {
                       setMuscleRoles([]);
-                      const base = exerciseById(value, 2);
-                      if (base?.primary.length && !zones.length) {
-                        setZones([...base.primary]);
-                      }
+                      setZones(exerciseById(value, 2)?.primary ?? []);
                     }
                   }}
                   options={[
-                    { value: "", label: muscleRoles.length ? "Роли из анализа" : "Без привязки — выберу группы ниже" },
+                    { value: "", label: muscleRoles.length ? "Роли из анализа" : "Без привязки" },
                     ...EXERCISES.map((e) => ({
                       value: e.id,
                       label: e.name,
@@ -219,35 +249,6 @@ export default function PersonalExerciseEditor({
               <button type="button" className="text-button" onClick={() => setMuscleRoles([])}>Убрать роли</button>
             </p>
           ) : null}
-          <p className="field-caption">
-            Группы мышц, на которые действует упражнение{zones.length ? ` · выбрано ${zones.length}` : ""}
-          </p>
-          <div className="muscle-chips" role="group" aria-label="Группы мышц упражнения">
-            {MUSCLES.map((m) => {
-              const selected = zones.includes(m.id);
-              return (
-                <button
-                  type="button"
-                  className={`muscle-chip-btn${selected ? " active" : ""}`}
-                  aria-pressed={selected}
-                  key={m.id}
-                  onClick={() =>
-                    setZones((z) =>
-                      z.includes(m.id)
-                        ? z.filter((x) => x !== m.id)
-                        : [...z, m.id],
-                    )
-                  }
-                >
-                  {selected ? <Check size={14} aria-hidden="true" /> : null}
-                  <span>{m.short}</span>
-                </button>
-              );
-            })}
-          </div>
-          <small className="tiny">
-            Нажми на одну или несколько групп — упражнение будет искаться по ним и учитываться в нагрузке по мышцам.
-          </small>
         </div>
         <label>
           Техника и заметки

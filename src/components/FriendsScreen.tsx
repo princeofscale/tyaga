@@ -14,6 +14,8 @@ import {
   Copy,
   Download,
   Dumbbell,
+  Eye,
+  Flame,
   Play,
   Plus,
   RefreshCw,
@@ -22,12 +24,18 @@ import {
   UserPlus,
   Users,
   X,
+  Zap,
 } from "lucide-react";
 import {
   FriendsService,
   type Athlete,
+  type FriendAthleteWorkouts,
+  type FriendWorkout,
+  type FriendWorkoutBreakdown,
+  type FriendWorkoutSet,
   type FriendsData,
 } from "../domain/FriendsService";
+import { DateText } from "../domain/DateText";
 import { LaidDupPlan } from "../domain/LaidDupPlan";
 import {
   SHARED_TEMPLATES,
@@ -36,7 +44,9 @@ import {
 } from "../domain/SharedProgram";
 import { friendsApi } from "../services/FriendsApi";
 import { CLOUD_URL, cloudState } from "../device/cloudSync";
+import { fmt } from "../lib/model";
 import { localDate } from "../lib/calendar";
+import { useNow } from "../lib/useNow";
 import type { Routine, Workout } from "../lib/types";
 import { useLiveRoom } from "../lib/liveRoomContext";
 import Modal from "./Modal";
@@ -59,16 +69,38 @@ const initials = (name: string) =>
     .join("")
     .toUpperCase();
 
+function formatFeedVolume(volumeKg: number) {
+  if (volumeKg >= 1000) return `${fmt(Math.round(volumeKg / 100) / 10)} т`;
+  if (volumeKg > 0) return `${fmt(volumeKg)} кг`;
+  return "без внешнего веса";
+}
+
+function formatSetResult(set: FriendWorkoutSet) {
+  if (typeof set.durationSeconds === "number") return `${set.durationSeconds} с`;
+  if (typeof set.assistanceKg === "number") return `−${fmt(set.assistanceKg)} кг × ${set.reps}`;
+  if (set.weightKg > 0) return `${fmt(set.weightKg)} кг × ${set.reps}`;
+  return `Свой вес × ${set.reps}`;
+}
+
+function setKindLabel(set: FriendWorkoutSet) {
+  if (set.warmup || set.kind === "warmup") return "Разм.";
+  if (set.kind === "dropset") return "Дроп";
+  if (set.kind === "myorep") return "Мио";
+  return "";
+}
+
 function Avatar({
   athlete,
+  online = false,
   small = false,
 }: {
   athlete: Pick<Athlete, "displayName">;
+  online?: boolean;
   small?: boolean;
 }) {
   return (
     <span
-      className={`friend-avatar ${small ? "small" : ""}`}
+      className={`friend-avatar ${small ? "small" : ""} ${online ? "is-online" : ""}`}
       aria-hidden="true"
     >
       {initials(athlete.displayName)}
@@ -114,6 +146,30 @@ export default function FriendsScreen({
   const [refreshing, setRefreshing] = useState(false);
   const [code, setCode] = useState(initialCode);
   const [removing, setRemoving] = useState<Athlete | null>(null);
+  const [feedFilterId, setFeedFilterId] = useState<string>("all");
+  const [athleteModal, setAthleteModal] = useState<{
+    athlete: Athlete;
+    data: FriendAthleteWorkouts | null;
+    loading: boolean;
+    error: string;
+  } | null>(null);
+  const [breakdownModal, setBreakdownModal] = useState<{
+    workoutId: string;
+    athleteId: string;
+    data: FriendWorkoutBreakdown | null;
+    loading: boolean;
+    error: string;
+  } | null>(null);
+  const athleteRequest = useRef<AbortController | null>(null);
+  const breakdownRequest = useRef<AbortController | null>(null);
+  const closeAthleteModal = useCallback(() => {
+    athleteRequest.current?.abort();
+    setAthleteModal(null);
+  }, []);
+  const closeBreakdownModal = useCallback(() => {
+    breakdownRequest.current?.abort();
+    setBreakdownModal(null);
+  }, []);
 
   // Модалка «Поделиться / Создать общую программу»
   const [programModal, setProgramModal] = useState<CreateMode | null>(null);
@@ -127,6 +183,7 @@ export default function FriendsScreen({
     import.meta.env.MODE === "device" ? (cloudState()?.token ?? null) : null,
   );
   const generation = useRef(0);
+  const receivedAt = useRef(0);
   const mounted = useRef(true);
   const mutating = useRef(false);
   const reduced = useReducedMotion();
@@ -155,6 +212,7 @@ export default function FriendsScreen({
     );
     if (!mounted.current || signal?.aborted || version !== generation.current)
       return;
+    receivedAt.current = Date.now();
     setData(next);
     setError("");
     return next;
@@ -162,7 +220,10 @@ export default function FriendsScreen({
 
   useEffect(() => {
     mounted.current = true;
+    generation.current++;
     setData(null);
+    closeAthleteModal();
+    closeBreakdownModal();
     if (!connected) return;
     const controller = new AbortController();
     const load = () => {
@@ -181,11 +242,21 @@ export default function FriendsScreen({
     return () => {
       mounted.current = false;
       controller.abort();
+      athleteRequest.current?.abort();
+      breakdownRequest.current?.abort();
       clearInterval(interval);
       document.removeEventListener("visibilitychange", load);
       window.removeEventListener("online", load);
     };
-  }, [refresh, connected, cloudToken]);
+  }, [refresh, connected, cloudToken, closeAthleteModal, closeBreakdownModal]);
+
+  const hasAccess = (id: string) => !!data && (data.me.id === id || data.friends.some((friend) => friend.id === id));
+  const athleteAllowed = !!athleteModal && hasAccess(athleteModal.athlete.id);
+  const breakdownAllowed = !!breakdownModal && hasAccess(breakdownModal.athleteId);
+  useEffect(() => {
+    if (!athleteAllowed) closeAthleteModal();
+    if (!breakdownAllowed) closeBreakdownModal();
+  }, [athleteAllowed, breakdownAllowed, closeAthleteModal, closeBreakdownModal]);
 
   async function perform(
     path: string,
@@ -285,6 +356,105 @@ export default function FriendsScreen({
       },
     );
   };
+
+  async function openAthleteWorkouts(friend: Athlete) {
+    athleteRequest.current?.abort();
+    const controller = new AbortController();
+    athleteRequest.current = controller;
+    setAthleteModal({ athlete: friend, data: null, loading: true, error: "" });
+    try {
+      const result = await friendsApi.request<FriendAthleteWorkouts>(
+        `/api/friends/athletes/${encodeURIComponent(friend.id)}/workouts`,
+        "GET", undefined, controller.signal,
+      );
+      if (!mounted.current || controller.signal.aborted) return;
+      setAthleteModal({ athlete: result.athlete, data: result, loading: false, error: "" });
+    } catch (e) {
+      if (!mounted.current || controller.signal.aborted) return;
+      setAthleteModal((prev) =>
+        prev && prev.athlete.id === friend.id
+          ? {
+              ...prev,
+              loading: false,
+              error: e instanceof Error ? e.message : "Не удалось загрузить тренировки друга",
+            }
+          : prev,
+      );
+    }
+  }
+
+  async function openBreakdown(item: FriendWorkout) {
+    breakdownRequest.current?.abort();
+    const controller = new AbortController();
+    breakdownRequest.current = controller;
+    const { id: workoutId, athleteId } = item;
+    setBreakdownModal({ workoutId, athleteId, data: null, loading: true, error: "" });
+    try {
+      const result = await friendsApi.request<FriendWorkoutBreakdown>(
+        `/api/friends/workouts/${encodeURIComponent(workoutId)}`,
+        "GET", undefined, controller.signal,
+      );
+      if (!mounted.current || controller.signal.aborted) return;
+      setBreakdownModal({ workoutId, athleteId, data: result, loading: false, error: "" });
+    } catch (e) {
+      if (!mounted.current || controller.signal.aborted) return;
+      setBreakdownModal((prev) =>
+        prev && prev.workoutId === workoutId
+          ? {
+              ...prev,
+              loading: false,
+              error: e instanceof Error ? e.message : "Не удалось загрузить разбор тренировки",
+            }
+          : prev,
+      );
+    }
+  }
+
+  async function toggleKudos(target: FriendWorkout) {
+    const nextGiven = !target.hasGivenKudos;
+    const patch = (item: FriendWorkout): FriendWorkout =>
+      item.id === target.id
+        ? {
+            ...item,
+            hasGivenKudos: nextGiven,
+            kudosCount: Math.max(0, item.kudosCount + (nextGiven ? 1 : -1)),
+          }
+        : item;
+    const revert = (item: FriendWorkout): FriendWorkout =>
+      item.id === target.id ? target : item;
+
+    setData((prev) => (prev ? { ...prev, feed: prev.feed.map(patch) } : prev));
+    setAthleteModal((prev) =>
+      prev?.data
+        ? { ...prev, data: { ...prev.data, workouts: prev.data.workouts.map(patch) } }
+        : prev,
+    );
+    setBreakdownModal((prev) =>
+      prev?.data && prev.data.workout.id === target.id
+        ? { ...prev, data: { ...prev.data, workout: patch(prev.data.workout) } }
+        : prev,
+    );
+
+    try {
+      await friendsApi.request(`/api/friends/kudos/${encodeURIComponent(target.id)}`, "PUT", {
+        given: nextGiven,
+      });
+    } catch (e) {
+      if (!mounted.current) return;
+      setData((prev) => (prev ? { ...prev, feed: prev.feed.map(revert) } : prev));
+      setAthleteModal((prev) =>
+        prev?.data
+          ? { ...prev, data: { ...prev.data, workouts: prev.data.workouts.map(revert) } }
+          : prev,
+      );
+      setBreakdownModal((prev) =>
+        prev?.data && prev.data.workout.id === target.id
+          ? { ...prev, data: { ...prev.data, workout: revert(prev.data.workout) } }
+          : prev,
+      );
+      setError(e instanceof Error ? e.message : "Не удалось обновить респект");
+    }
+  }
 
   // Группируем свои программы: если есть цикл Дэвида Лейда — показываем его одной строкой + обычные рутины
   const shareableMine = useMemo(() => {
@@ -436,6 +606,24 @@ export default function FriendsScreen({
   }
 
   const sharedPrograms = data?.sharedPrograms ?? [];
+  const currentYear = today.slice(0, 4);
+  const clock = useNow(!!data?.friends.some((friend) => friend.activeUntil > data.serverTime), 5000);
+  const presenceTime = data ? data.serverTime + Math.max(0, clock - receivedAt.current) : clock;
+  const currentAthlete = data?.friends.find((friend) => friend.id === athleteModal?.athlete.id);
+  const sortedFriends = useMemo(() => {
+    if (!data) return [];
+    return [...data.friends].sort((a, b) => {
+      const onlineDiff =
+        Number(FriendsService.isOnline(b, presenceTime)) - Number(FriendsService.isOnline(a, presenceTime));
+      return onlineDiff || a.displayName.localeCompare(b.displayName, "ru");
+    });
+  }, [data, presenceTime]);
+  const friendWorkoutsFeed = useMemo(() => {
+    if (!data) return [];
+    const items = data.feed.filter((item) => item.athleteId !== data.me.id);
+    if (feedFilterId === "all") return items.slice(0, 15);
+    return items.filter((item) => item.athleteId === feedFilterId).slice(0, 15);
+  }, [data, feedFilterId]);
 
   return (
     <div className="friends-screen friends-v2">
@@ -667,6 +855,7 @@ export default function FriendsScreen({
                     </button>
                   </div>
                 </div>
+                <p className="tiny">После подтверждения друзья видят, когда ты тренируешься, и выполненные упражнения в сохранённых тренировках. Заметки остаются личными.</p>
               </section>
 
               {!data.friends.length ? (
@@ -675,55 +864,169 @@ export default function FriendsScreen({
                   <p>Пока нет друзей — отправь заявку по коду выше.</p>
                 </div>
               ) : (
-                <div className="friends-list-v2">
-                  {[...data.friends]
-                    .sort((a, b) => a.displayName.localeCompare(b.displayName, "ru"))
-                    .map((friend) => (
-                      <article key={friend.id} className="friend-row-card">
-                        <div className="friend-row-main">
-                          <Avatar athlete={friend} />
-                          <div className="friend-row-info">
-                            <h3>{friend.displayName}</h3>
-                            <span>
-                              <Dumbbell size={13} aria-hidden="true" />
-                              {friend.weekWorkouts} тр. за неделю
-                            </span>
+                <>
+                  <div className="friends-list-v2">
+                    {sortedFriends.map((friend) => {
+                      const online = FriendsService.isOnline(friend, presenceTime);
+                      return (
+                        <article
+                          key={friend.id}
+                          className={`friend-row-card ${online ? "is-online" : ""}`}
+                        >
+                          <div className="friend-row-main">
+                            <Avatar athlete={friend} online={online} />
+                            <div className="friend-row-info">
+                              <div className="friend-name-row">
+                                <h3>{friend.displayName}</h3>
+                                {online ? (
+                                  <span className="friend-online-pill">
+                                    <i className="friend-online-dot" aria-hidden="true" />
+                                    На тренировке
+                                  </span>
+                                ) : null}
+                              </div>
+                              {online && friend.focus && friend.focus !== "Тренируется сейчас" ? (
+                                <span className="friend-online-focus">
+                                  <Zap size={13} aria-hidden="true" />
+                                  {friend.focus}
+                                </span>
+                              ) : null}
+                              <span>
+                                <Dumbbell size={13} aria-hidden="true" />
+                                {friend.weekWorkouts} тр. за неделю
+                              </span>
+                            </div>
                           </div>
-                        </div>
-                        <div className="friend-card-actions">
+                          <div className="friend-card-actions">
+                            <button
+                              type="button"
+                              className="button secondary"
+                              aria-label={`Тренировки друга: ${friend.displayName}`}
+                              onClick={() => void openAthleteWorkouts(friend)}
+                            >
+                              <Eye size={14} aria-hidden="true" />
+                              Тренировки
+                            </button>
+                            <button
+                              type="button"
+                              className="button secondary"
+                              onClick={() => {
+                                setTab("together");
+                                if (!room) void createRoom();
+                              }}
+                            >
+                              <Play size={14} aria-hidden="true" />
+                              Вместе
+                            </button>
+                            <button
+                              type="button"
+                              className="button secondary"
+                              onClick={() =>
+                                openProgramModal(
+                                  shareableMine.length ? "mine" : "template",
+                                  friend.id,
+                                )
+                              }
+                            >
+                              <Share2 size={14} aria-hidden="true" />
+                              Программа
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-button friend-remove-btn"
+                              aria-label={`Удалить друга: ${friend.displayName}`}
+                              title="Удалить из друзей"
+                              disabled={busy}
+                              onClick={() => setRemoving(friend)}
+                            >
+                              <Trash2 size={16} aria-hidden="true" />
+                            </button>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+
+                  <section className="friends-feed-section" aria-label="Тренировки друзей">
+                    <div className="friends-block-head">
+                      <h2>Тренировки друзей</h2>
+                      {friendWorkoutsFeed.length > 0 ? (
+                        <span className="friends-tab-count">{friendWorkoutsFeed.length}</span>
+                      ) : null}
+                    </div>
+                    {sortedFriends.length > 1 && (
+                      <div className="friends-feed-filters" role="group" aria-label="Фильтр по другу">
+                        <button
+                          type="button"
+                          className={`friend-filter-chip ${feedFilterId === "all" ? "is-active" : ""}`}
+                          onClick={() => setFeedFilterId("all")}
+                        >
+                          Все
+                        </button>
+                        {sortedFriends.map((friend) => (
                           <button
+                            key={friend.id}
                             type="button"
-                            className="button secondary"
-                            onClick={() => {
-                              setTab("together");
-                              if (!room) void createRoom();
-                            }}
+                            className={`friend-filter-chip ${feedFilterId === friend.id ? "is-active" : ""}`}
+                            onClick={() => setFeedFilterId(friend.id)}
                           >
-                            <Play size={14} aria-hidden="true" />
-                            Вместе
+                            {friend.displayName}
                           </button>
-                          <button
-                            type="button"
-                            className="button secondary"
-                            onClick={() => openProgramModal(shareableMine.length ? "mine" : "template", friend.id)}
-                          >
-                            <Share2 size={14} aria-hidden="true" />
-                            Программа
-                          </button>
-                          <button
-                            type="button"
-                            className="icon-button friend-remove-btn"
-                            aria-label={`Удалить друга: ${friend.displayName}`}
-                            title="Удалить из друзей"
-                            disabled={busy}
-                            onClick={() => setRemoving(friend)}
-                          >
-                            <Trash2 size={16} aria-hidden="true" />
-                          </button>
-                        </div>
-                      </article>
-                    ))}
-                </div>
+                        ))}
+                      </div>
+                    )}
+                    {!friendWorkoutsFeed.length ? (
+                      <p className="friends-feed-empty">
+                        За последние 30 дней завершённых тренировок пока нет.
+                      </p>
+                    ) : (
+                      <div className="friends-feed-list">
+                        {friendWorkoutsFeed.map((item) => (
+                          <article key={item.id} className="friend-feed-card">
+                            <div className="friend-feed-top">
+                              <div className="friend-feed-author">
+                                <Avatar athlete={item} small />
+                                <span className="friend-feed-author-name">{item.displayName}</span>
+                              </div>
+                              <span className="friend-feed-date">
+                                {DateText.dayInYear(item.date, currentYear)}
+                              </span>
+                            </div>
+                            <h3 className="friend-feed-title">{item.name || "Тренировка"}</h3>
+                            <p className="friend-feed-stats">
+                              <span>{item.setsCount} подх.</span>
+                              <span>·</span>
+                              <span>{item.duration} мин</span>
+                              <span>·</span>
+                              <span>{formatFeedVolume(item.volumeKg)}</span>
+                            </p>
+                            <div className="friend-feed-actions">
+                              <button
+                                type="button"
+                                className="button secondary"
+                                aria-label={`Упражнения: ${item.name || "Тренировка"}`}
+                                onClick={() => void openBreakdown(item)}
+                              >
+                                <Eye size={14} aria-hidden="true" />
+                                Упражнения
+                              </button>
+                              <button
+                                type="button"
+                                className={`button secondary friend-kudos-btn ${item.hasGivenKudos ? "is-given" : ""}`}
+                                aria-label={`Респект: ${item.displayName}, ${item.name || "Тренировка"}`}
+                                aria-pressed={item.hasGivenKudos}
+                                onClick={() => void toggleKudos(item)}
+                              >
+                                <Flame size={14} aria-hidden="true" />
+                                <span>Респект{item.kudosCount > 0 ? ` · ${item.kudosCount}` : ""}</span>
+                              </button>
+                            </div>
+                          </article>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                </>
               )}
             </div>
           )}
@@ -987,6 +1290,207 @@ export default function FriendsScreen({
               {programModal === "mine" ? "Отправить друзьям" : "Создать общую программу"}
             </button>
           </form>
+        </Modal>
+      )}
+
+      {athleteModal && athleteAllowed && !breakdownAllowed && (
+        <Modal
+          title={`Тренировки · ${athleteModal.athlete.displayName}`}
+          wide
+          onClose={closeAthleteModal}
+        >
+          <div className="friend-history-modal">
+            {currentAthlete && FriendsService.isOnline(currentAthlete, presenceTime) ? (
+              <p className="friend-history-online">
+                <i className="friend-online-dot" aria-hidden="true" />
+                <span>
+                  На тренировке{currentAthlete.focus && currentAthlete.focus !== "Тренируется сейчас" ? ` · ${currentAthlete.focus}` : ""}
+                </span>
+              </p>
+            ) : null}
+
+            {athleteModal.loading ? (
+              <p className="friends-feed-empty" role="status">
+                Загрузка тренировок…
+              </p>
+            ) : athleteModal.error ? (
+              <p className="form-error" role="alert">
+                {athleteModal.error}
+              </p>
+            ) : !athleteModal.data?.workouts.length ? (
+              <p className="friends-feed-empty">Завершённых тренировок пока нет.</p>
+            ) : (
+              <div className="friends-feed-list">
+                {athleteModal.data.workouts.map((item) => (
+                  <article key={item.id} className="friend-feed-card">
+                    <div className="friend-feed-top">
+                      <h3 className="friend-feed-title">{item.name || "Тренировка"}</h3>
+                      <span className="friend-feed-date">
+                        {DateText.dayInYear(item.date, currentYear)}
+                      </span>
+                    </div>
+                    <p className="friend-feed-stats">
+                      <span>{item.setsCount} подх.</span>
+                      <span>·</span>
+                      <span>{item.duration} мин</span>
+                      <span>·</span>
+                      <span>{formatFeedVolume(item.volumeKg)}</span>
+                    </p>
+                    <div className="friend-feed-actions">
+                      <button
+                        type="button"
+                        className="button secondary"
+                        aria-label={`Упражнения: ${item.name || "Тренировка"}`}
+                        onClick={() => void openBreakdown(item)}
+                      >
+                        <Eye size={14} aria-hidden="true" />
+                        Упражнения
+                      </button>
+                      <button
+                        type="button"
+                        className={`button secondary friend-kudos-btn ${item.hasGivenKudos ? "is-given" : ""}`}
+                        aria-pressed={item.hasGivenKudos}
+                        onClick={() => void toggleKudos(item)}
+                      >
+                        <Flame size={14} aria-hidden="true" />
+                        <span>Респект{item.kudosCount > 0 ? ` · ${item.kudosCount}` : ""}</span>
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </div>
+        </Modal>
+      )}
+
+      {breakdownModal && breakdownAllowed && (
+        <Modal
+          title={
+            breakdownModal.data
+              ? breakdownModal.data.workout.name || "Разбор тренировки"
+              : "Разбор тренировки"
+          }
+          wide
+          onClose={closeBreakdownModal}
+        >
+          <div className="friend-breakdown-modal">
+            {breakdownModal.loading ? (
+              <p className="friends-feed-empty" role="status">
+                Загрузка разбора…
+              </p>
+            ) : breakdownModal.error ? (
+              <p className="form-error" role="alert">
+                {breakdownModal.error}
+              </p>
+            ) : breakdownModal.data ? (
+              <>
+                <div className="friend-breakdown-summary">
+                  <div className="friend-breakdown-meta">
+                    <strong>{breakdownModal.data.workout.displayName}</strong>
+                    <span>
+                      {DateText.dayInYear(breakdownModal.data.workout.date, currentYear)} ·{" "}
+                      {breakdownModal.data.workout.duration} мин
+                    </span>
+                  </div>
+                  <div className="friend-breakdown-pills">
+                    <span>{breakdownModal.data.workout.setsCount} раб. подх.</span>
+                    <span>{formatFeedVolume(breakdownModal.data.workout.volumeKg)}</span>
+                    {breakdownModal.data.workout.athleteId !== data?.me.id ? (
+                      <button
+                        type="button"
+                        className={`button secondary friend-kudos-btn ${breakdownModal.data.workout.hasGivenKudos ? "is-given" : ""}`}
+                        aria-pressed={breakdownModal.data.workout.hasGivenKudos}
+                        onClick={() => void toggleKudos(breakdownModal.data!.workout)}
+                      >
+                        <Flame size={14} aria-hidden="true" />
+                        <span>
+                          Респект
+                          {breakdownModal.data.workout.kudosCount > 0
+                            ? ` · ${breakdownModal.data.workout.kudosCount}`
+                            : ""}
+                        </span>
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+
+                {!breakdownModal.data.movements.length ? (
+                  <p className="friends-feed-empty">
+                    В этой тренировке нет отмеченных подходов.
+                  </p>
+                ) : (
+                  <div className="friend-breakdown-list">
+                    {breakdownModal.data.movements.map((movement, idx) => {
+                      let workIndex = 0;
+                      return (
+                        <article
+                          key={`${movement.exerciseId}:${idx}`}
+                          className="friend-breakdown-card"
+                        >
+                          <div className="friend-breakdown-head">
+                            <div>
+                              <h3>
+                                {idx + 1}. {movement.name}
+                              </h3>
+                              {(movement.muscles.length > 0 || movement.loadHint) && (
+                                <p className="friend-breakdown-sub">
+                                  {movement.muscles.join(" · ")}
+                                  {movement.muscles.length > 0 && movement.loadHint ? " · " : ""}
+                                  {movement.loadHint}
+                                </p>
+                              )}
+                            </div>
+                            <div className="friend-breakdown-totals">
+                              <span>
+                                {movement.workingSets} раб.
+                                {movement.warmupSets > 0 ? ` + ${movement.warmupSets} разм.` : ""}
+                              </span>
+                              {movement.tonnageKg > 0 ? (
+                                <span>{formatFeedVolume(movement.tonnageKg)}</span>
+                              ) : null}
+                              {movement.bestE1rmKg !== null ? (
+                                <span>1ПМ ~{fmt(movement.bestE1rmKg)} кг</span>
+                              ) : null}
+                            </div>
+                          </div>
+
+                          <div className="friend-breakdown-sets">
+                            {movement.sets.map((set, setIdx) => {
+                              const tag = setKindLabel(set);
+                              if (!set.warmup) workIndex += 1;
+                              return (
+                                <div
+                                  key={setIdx}
+                                  className={`friend-breakdown-set ${set.warmup ? "is-warmup" : ""}`}
+                                >
+                                  <span className="friend-set-index">
+                                    {set.warmup ? "Р" : workIndex}
+                                  </span>
+                                  <span className="friend-set-result">{formatSetResult(set)}</span>
+                                  <span className="friend-set-tags">
+                                    {tag ? <em className="friend-set-tag">{tag}</em> : null}
+                                    {set.sides ? (
+                                      <em className="friend-set-tag">
+                                        {set.sides === "left" ? "Л" : "П"}
+                                      </em>
+                                    ) : null}
+                                    {set.rir !== null ? (
+                                      <em className="friend-set-rir">RIR {set.rir}</em>
+                                    ) : null}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            ) : null}
+          </div>
         </Modal>
       )}
 

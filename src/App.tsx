@@ -42,6 +42,7 @@ import { useLiveBroadcast } from "./lib/useLiveBroadcast";
 import { useDraftTabs } from "./lib/useDraftTabs";
 import { useLiveClock } from "./lib/useNow";
 import { usePendingWorkouts } from "./hooks/usePendingWorkouts";
+import { useFriendPresence } from "./hooks/useFriendPresence";
 import { useRestNotifications } from "./hooks/useRestNotifications";
 import { useTrainingTools } from "./lib/webmcp";
 import { offlineSnapshot } from "./lib/offlineSnapshot";
@@ -60,7 +61,7 @@ import {
   type Draft,
 } from "./lib/draft";
 import type { AccountProfile } from "./lib/account";
-import type { Release } from "./device/appUpdate";
+import type { InstallableRelease } from "./device/release";
 import { api, ApiError } from "./services/ApiClient";
 import { productService } from "./services/ProductService";
 import { importService } from "./services/ImportService";
@@ -146,7 +147,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
   const [demo, setDemo] = useState(false);
   const [offlineData, setOfflineData] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(() => readDraft(draftKey));
-  useLiveBroadcast(draft, draftKey);
+  const releasedDraftId = useLiveBroadcast(draft, draftKey);
 
   const reduceMotion = useReducedMotion();
   const enter = (delay: number) =>
@@ -384,33 +385,34 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     offlineSnapshot.saveData(account.id, { workouts: stored, settings, product });
   }, [loading, demo, offlineData, stored, settings, product, account.id]);
 
-  const [update, setUpdate] = useState<Release | null>(null);
+  const [update, setUpdate] = useState<InstallableRelease | null>(null);
+  const [dismissedUpdate, setDismissedUpdate] = useState<number | null>(null);
   const [updateProgress, setUpdateProgress] = useState<number | null>(null);
+  const installingUpdate = useRef(false);
   useEffect(() => {
     if (import.meta.env.MODE !== "device") return;
-    let checkedAt = 0;
-    const check = () => {
-      if (document.visibilityState !== "visible" || Date.now() - checkedAt < 3600000) return;
-      void import("./device/appUpdate")
-        .then((m) => m.findUpdate())
-        .then((release) => {
-          checkedAt = Date.now();
-          if (release) setUpdate(release);
-        })
-        .catch(() => {});
+    let active = true;
+    let stop: (() => void) | undefined;
+    void import("./device/appUpdate").then((m) => {
+      if (active) stop = m.watchForUpdate(setUpdate);
+    }).catch(() => {});
+    return () => {
+      active = false;
+      stop?.();
     };
-    check();
-    document.addEventListener("visibilitychange", check);
-    return () => document.removeEventListener("visibilitychange", check);
   }, []);
 
   const installUpdate = () => {
-    if (import.meta.env.MODE !== "device") return;
+    if (import.meta.env.MODE !== "device" || !update || installingUpdate.current) return;
+    installingUpdate.current = true;
     setUpdateProgress(0);
     void import("./device/appUpdate")
-      .then((m) => m.installUpdate(setUpdateProgress, update))
+      .then((m) => m.installUpdate(update, setUpdateProgress))
       .catch((e) => warn(e instanceof Error ? e.message : "Не удалось установить обновление"))
-      .finally(() => setUpdateProgress(null));
+      .finally(() => {
+        installingUpdate.current = false;
+        setUpdateProgress(null);
+      });
   };
 
   useEffect(() => {
@@ -631,6 +633,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
   const canEditWorkout = tabs.canEdit;
   const hasDraft = !!draft;
   const workoutReadOnly = hasDraft && tabs.role !== "owner";
+  useFriendPresence(account.id, draft, settings.timeZone ?? account.timeZone, releasedDraftId, demo, tabs.role === "owner");
   const workoutFrame = useRef<HTMLElement>(null);
   const updateWorkoutDraft = useCallback(
     (change: SetStateAction<Draft | null>) => {
@@ -740,6 +743,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     updateWorkoutDraft,
     () => go("workout"),
     view === "workout" && !workoutReadOnly,
+    tabs.role === "owner",
   );
 
   const start = (ids: string[] = [], name?: string, template?: Workout, retro = false) => {
@@ -1333,26 +1337,29 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
           >
-            {update && view !== "workout" ? (
+            {update && update.versionCode !== dismissedUpdate && view !== "workout" ? (
               <div className="update-banner" role="status">
-                <Download size={18} />
+                <Download size={18} aria-hidden="true" />
                 <span>
-                  <b>Вышла версия {update.versionName}</b>
-                  Тренировки и настройки останутся на месте.
+                  <b>Доступно обновление</b>
+                  {update.versionName ? `Версия ${update.versionName} · ` : ""}сборка {update.versionCode}. Тренировки и настройки сохранятся.
                 </span>
                 <button
                   className="button primary"
+                  type="button"
                   disabled={updateProgress !== null}
                   onClick={installUpdate}
                 >
-                  {updateProgress === null ? "Установить" : `${updateProgress}%`}
+                  {updateProgress === null ? "Установить" : updateProgress === 0 ? "Скачиваем…" : `${updateProgress}%`}
                 </button>
                 <button
                   className="icon-button"
+                  type="button"
                   aria-label="Напомнить позже"
-                  onClick={() => setUpdate(null)}
+                  disabled={updateProgress !== null}
+                  onClick={() => setDismissedUpdate(update.versionCode)}
                 >
-                  <X size={18} />
+                  <X size={18} aria-hidden="true" />
                 </button>
               </div>
             ) : null}
@@ -1594,6 +1601,8 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                         routines={product.routines}
                         focusRequest={restNotification.focus}
                         notificationError={restNotification.error}
+                        notificationState={restNotification.state}
+                        onOpenRestNotifications={() => setModal("rest_notifications")}
                         draft={draft}
                         readOnly={workoutReadOnly}
                         update={updateWorkoutDraft}

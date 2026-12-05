@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import type { Plugin } from "vite";
+import { restPushWorkerSource } from "./restPushWorkerSource";
 
 /** Тяжёлое (модель зрения, wasm) не кладём в предзагрузку: оно кэшируется при первом использовании. */
 const heavy = /(^|\/)vision_|\.wasm$/;
@@ -55,6 +56,8 @@ const PRECACHE = ${JSON.stringify(precache)};
 const NAVIGATION_TIMEOUT_MS = 1500;
 const MAX_CATALOG_ENTRIES = 30;
 
+${restPushWorkerSource}
+
 self.addEventListener("install", (event) => {
   // Неатомарный precache: единичный сетевой сбой не срывает установку SW целиком.
   // skipWaiting() намеренно НЕ вызываем, чтобы открытые вкладки со старым JS не теряли свои ленивые чанки.
@@ -86,8 +89,14 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("message", (event) => {
+  const data = event.data;
+  if (!data || typeof data !== "object") return;
   // Обновление по кнопке: вкладка уже показала плашку, поэтому сразу активируем новую версию.
-  if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
+  if (data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+    return;
+  }
+  event.waitUntil(queueRest(() => restMessage(event, data)));
 });
 
 function withTimeout(promise, ms) {

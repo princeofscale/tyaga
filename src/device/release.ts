@@ -8,6 +8,12 @@ export type Release = {
   downloadUrl?: string;
 };
 
+export type InstallableRelease = Release & { sha256: string; downloadUrl: string };
+
+export function isInstallableRelease(release: Release | null): release is InstallableRelease {
+  return !!release?.sha256 && !!release.downloadUrl;
+}
+
 const SHA256_HEX = /^[a-f0-9]{64}$/;
 const RELEASE_MARKER = /<!--\s*tyaga-release:(\{[\s\S]*?\})\s*-->/;
 const VERSION_CODE_TEXT = /\bversionCode\s*[:=]\s*(\d+)\b/i;
@@ -125,6 +131,16 @@ export function parseGitHubRelease(value: unknown): Release | null {
     ...(sha256 ? { sha256 } : {}),
     downloadUrl: apk.url,
   };
+}
+
+export function latestInstallableGitHubRelease(value: unknown): InstallableRelease | null {
+  if (!Array.isArray(value)) return null;
+  let latest: InstallableRelease | null = null;
+  for (const payload of value) {
+    const release = parseGitHubRelease(payload);
+    if (isInstallableRelease(release) && (!latest || release.versionCode > latest.versionCode)) latest = release;
+  }
+  return latest;
 }
 
 /** The GitHub release only when it is newer than the installed build. */

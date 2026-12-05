@@ -1,8 +1,9 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { m } from "motion/react";
-import { Pause, Play, X } from "lucide-react";
+import { Bell, Pause, Play, X } from "lucide-react";
 import { audioHaptics } from "../../lib/audioHaptics";
 import type { Draft } from "../../lib/draft";
+import type { RestTimerState } from "../../services/RestTimerService";
 import { formatWorkoutClock } from "./formatWorkoutClock";
 
 /** Изолированный таймер отдыха внизу экрана — тикает только пока идёт отдых. */
@@ -12,6 +13,8 @@ export const WorkoutRestBar = memo(function WorkoutRestBar({
   restLabel,
   soundEnabled,
   reducedMotion,
+  notificationState,
+  onEnableNotifications,
   onShift,
   onTogglePause,
   onSkip,
@@ -22,12 +25,15 @@ export const WorkoutRestBar = memo(function WorkoutRestBar({
   restLabel?: string | null;
   soundEnabled: boolean;
   reducedMotion: boolean | null;
+  notificationState?: RestTimerState | null;
+  onEnableNotifications?: () => void;
   onShift: (seconds: number) => void;
   onTogglePause: (remaining: number) => void;
   onSkip: () => void;
   onAnnounce: (text: string) => void;
 }) {
   const [now, setNow] = useState(() => Date.now());
+  const [notifyBusy, setNotifyBusy] = useState(false);
   const announcedTimer = useRef<number | null>(null);
   const lastTickSecond = useRef<number | null>(null);
   const activeCountdown = draft.pausedRest === null && draft.restUntil !== null;
@@ -62,10 +68,10 @@ export const WorkoutRestBar = memo(function WorkoutRestBar({
     ) {
       announcedTimer.current = draft.restUntil;
       onAnnounce("Отдых завершён");
-      if (soundEnabled) audioHaptics.playTimerAlert();
+      if (soundEnabled && document.visibilityState === "visible") audioHaptics.playTimerAlert();
     } else if (remaining > 0) {
       onAnnounce("");
-      if (remaining <= 3 && soundEnabled && lastTickSecond.current !== remaining) {
+      if (remaining <= 3 && soundEnabled && document.visibilityState === "visible" && lastTickSecond.current !== remaining) {
         lastTickSecond.current = remaining;
         audioHaptics.playCountdownTick();
       }
@@ -133,6 +139,26 @@ export const WorkoutRestBar = memo(function WorkoutRestBar({
           <X size={20} />
         </button>
       </div>
+      {notificationState?.supported &&
+      !(notificationState.enabled && notificationState.permission) &&
+      onEnableNotifications ? (
+        <div className="rest-notify-strip">
+          <button
+            type="button"
+            className="rest-notify-cta"
+            disabled={notifyBusy}
+            onClick={() => {
+              setNotifyBusy(true);
+              Promise.resolve(onEnableNotifications()).finally(() => setNotifyBusy(false));
+            }}
+          >
+            <Bell size={14} aria-hidden="true" />
+            <span>
+              {notifyBusy ? "Подключаем уведомления…" : "Включить уведомление на телефон"}
+            </span>
+          </button>
+        </div>
+      ) : null}
     </m.section>
   );
 });

@@ -161,6 +161,16 @@ test("notification actions resume the matching draft only, retaining all logged 
   assert.deepEqual(next.workout, draft.workout);
   assert.equal(next.restFocus?.setId, action.setId);
 });
+
+test("a notification can't resurrect a cancelled timer or overwrite a newer set's rest", () => {
+  const draft = { ...newDraft(makeWorkout(["bench"], [], "UTC")), restUntil: 100 };
+  const action = { id: "old", type: "extend" as const, accountId: "owner", workoutId: draft.workout.id, until: 30_100, previousUntil: 100 };
+  const cancelled = { ...draft, restUntil: null };
+  assert.equal(RestTimerAction.apply(cancelled, "owner", action), cancelled);
+  const newer = { ...draft, restUntil: 200 };
+  assert.equal(RestTimerAction.apply(newer, "owner", action), newer);
+  assert.equal(RestTimerAction.apply(draft, "owner", { ...action, type: "open" })?.restUntil, 30_100);
+});
 test("rapid timer changes serialize an in-flight schedule and finish with cancellation", async () => {
   const commands: RestTimerCommand[] = [];
   let release: () => void = () => {};

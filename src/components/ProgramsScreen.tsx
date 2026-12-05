@@ -1308,7 +1308,6 @@ export default function ProgramsScreen(props: Props) {
                               spec.loadMode === "assisted_bodyweight" ? undefined : 0
                             }
                             zeroAsEmpty={spec.loadMode !== "assisted_bodyweight"}
-                            placeholder="0"
                             onValueChange={(next) =>
                               updateExercise(index, {
                                 sets: entry.sets.map((s) => ({
