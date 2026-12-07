@@ -328,7 +328,7 @@ export function LaidDupSchedule({
                               : "RIR 1–2";
                       const rowKey = `${week}:${r.id}`;
                       const isOpen = expandedKey === rowKey;
-                      const preview = isOpen ? LaidDupPlan.dayExercisesPreview(r, week, workouts, today, { accountId }) : [];
+                      const preview = isOpen ? LaidDupPlan.dayExercisesPreview(r, week, workouts, today, { accountId, cycle }) : [];
                       return (
                         <li key={r.id} className={isOpen ? "is-open" : undefined}>
                           <button

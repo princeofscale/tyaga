@@ -18,7 +18,6 @@ import {
   LAID_WEEKS,
   type LaidCalibrationGraduation,
 } from "../domain/LaidDupPlan";
-import { ProgressionEngine } from "../domain/ProgressionEngine";
 import type { EnergyStatus } from "../domain/LaidDupV3";
 import { DAY_NAMES } from "../domain/TrainingProgram";
 import { dateLabel } from "../lib/calendar";
@@ -51,8 +50,12 @@ type CardProps = {
   onUpgradeToV2?: () => void;
   /** В один клик обновить существующий цикл (v1 или v2) до 5-дневного «DUP v3 · Hypertrophy Max». */
   onUpgradeToV3?: () => void;
-  /** Текущий энергостатус (из Тяга v5) для демпфирования авторегуляции TM в v3. */
+  /** Текущий энергостатус (из Тяга v5) для демпфирования авторегуляции TM в v2/v3. */
   energyStatus?: EnergyStatus;
+  /** Активна ли ручная разгрузка в текущей дате (чтобы не дублировать detraining). */
+  manualDeload?: boolean;
+  /** Сдвинуть старт цикла после долгой паузы на целевую неделю. */
+  onRewindStart?: (newStartMonday: string, targetWeekNumber: number) => void;
   /** Применить автокоррекцию TM (DUP v2/v3) с текущей недели. */
   onApplyTmUpdates?: (updates: Array<{ lift: "squat" | "bench" | "deadlift" | "ohp"; toMax: number }>) => void;
   /** Удалить весь 6-дневный цикл разом. */
@@ -79,6 +82,8 @@ export function LaidDupCard({
   onUpgradeToV2,
   onUpgradeToV3,
   energyStatus,
+  manualDeload,
+  onRewindStart,
   onApplyTmUpdates,
   onDeleteCycle,
 }: CardProps) {
@@ -103,13 +108,11 @@ export function LaidDupCard({
   );
   const waveMeta = LaidDupPlan.WAVE_META[position.wave];
   const restDay = useMemo(() => LaidDupPlan.restWeekday(LaidDupPlan.slotsFromCycle(cycle)), [cycle]);
-  const v2Detrain = useMemo(() => {
+  const v2Return = useMemo(() => {
     if (first.version !== "v2" || isCurrentDeload || position.beforeStart || position.finished) return null;
-    const gapDays = LaidDupPlan.cycleGapDays(cycle, workouts, today);
-    if (gapDays < 7) return null;
-    const plan = ProgressionEngine.evaluateDetraining(gapDays);
-    return plan.active ? { gapDays, plan } : null;
-  }, [first.version, isCurrentDeload, position.beforeStart, position.finished, cycle, workouts, today]);
+    const state = LaidDupPlan.cycleReturnState(cycle, workouts, today, { manualDeload });
+    return state.plan.active || state.rewind ? state : null;
+  }, [first.version, isCurrentDeload, position.beforeStart, position.finished, cycle, workouts, today, manualDeload]);
 
   const statuses = useMemo(
     () => cycle.map((r) => LaidDupPlan.dayStatus(r, workouts, statusWeek, today)),
@@ -121,9 +124,13 @@ export function LaidDupCard({
   const expandedPreview = useMemo(
     () =>
       expandedRoutine
-        ? LaidDupPlan.dayExercisesPreview(expandedRoutine, statusWeek, workouts, today, { accountId })
+        ? LaidDupPlan.dayExercisesPreview(expandedRoutine, statusWeek, workouts, today, {
+            accountId,
+            cycle,
+            manualDeload,
+          })
         : [],
-    [expandedRoutine, statusWeek, workouts, today, accountId],
+    [expandedRoutine, statusWeek, workouts, today, accountId, cycle, manualDeload],
   );
 
   return (
@@ -270,12 +277,30 @@ export function LaidDupCard({
         </details>
       </div>
 
-      {v2Detrain ? (
+      {v2Return ? (
         <div className="laid-suggest" role="status">
           <p>
-            <b>{v2Detrain.plan.label}:</b> пауза {v2Detrain.gapDays} дн. — на старте следующей тренировки вес снизится на{" "}
-            {Math.round((1 - v2Detrain.plan.weightMultiplier) * 100)} %, объём мягче (RIR ≥ {v2Detrain.plan.rirFloor}), чтобы войти в ритм без травм.
+            {v2Return.plan.active ? (
+              <>
+                <b>{v2Return.plan.label}:</b> пауза {v2Return.plan.gapDays} дн. — на старте следующей тренировки вес мягче на{" "}
+                {Math.round((1 - v2Return.plan.weightMultiplier) * 100)} %, объём снижен (RIR ≥ {v2Return.plan.rirFloor}), чтобы войти в ритм без перегруза.
+              </>
+            ) : v2Return.rewind ? (
+              <>
+                <b>Долгий перерыв:</b> календарь уже на неделе {v2Return.rewind.fromRawWeek + 1} — можно вернуть план на неделю {v2Return.rewind.toRawWeek + 1}, чтобы не прыгать сразу на пик.
+              </>
+            ) : null}
           </p>
+          {v2Return.rewind && onRewindStart ? (
+            <button
+              type="button"
+              className="button secondary"
+              disabled={busy}
+              onClick={() => onRewindStart(v2Return.rewind!.newStartMonday, v2Return.rewind!.toRawWeek + 1)}
+            >
+              Сдвинуть старт на неделю {v2Return.rewind.toRawWeek + 1}
+            </button>
+          ) : null}
         </div>
       ) : null}
 

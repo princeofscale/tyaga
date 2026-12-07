@@ -77,6 +77,7 @@ import { ImportUndo, type ImportRecord } from "./domain/ImportUndo";
 import { ImportUndoMessage } from "./domain/ImportUndoMessage";
 import { GymInventoryStore } from "./domain/GymInventory";
 import { LaidDupPlan, type LaidAutoUpdate } from "./domain/LaidDupPlan";
+import { inferEnergyAndBodyweight } from "./domain/SmartCoach";
 import { LiveBroadcastPolicy, LiveStateBuilder } from "./domain/LiveSession";
 import { MuscleCoverage } from "./domain/MuscleCoverage";
 import { PendingWorkouts } from "./domain/PendingWorkouts";
@@ -486,11 +487,13 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     setDeload(deloadStore.read(today));
   });
 
+  const timeZone = settings.timeZone ?? browserTimeZone();
   const laidAutoBusy = useRef(false);
   useEffect(() => {
     if (loading || demo || offlineData || laidAutoBusy.current) return;
     const cycles = LaidDupPlan.cycles(product.routines);
     if (!cycles.length) return;
+    const { energyStatus } = inferEnergyAndBodyweight(account.id, today, timeZone);
     const due: { cycle: Routine[]; update: LaidAutoUpdate }[] = [];
     for (const cycle of cycles) {
       const p = cycle[0].periodization;
@@ -501,6 +504,8 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
       // которые приложение применит само (иначе автопересчёт молча занижал бы результат)
       const next = LaidDupPlan.autoMaxes(p, workouts, today, {
         minorMode: settings.minorMode,
+        energyStatus,
+        accountId: account.id,
       });
       if (next) due.push({ cycle, update: next });
     }
@@ -548,9 +553,8 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
         laidAutoBusy.current = false;
       }
     })();
-  }, [workouts, product.routines, loading, demo, offlineData, today, settings.minorMode]);
+  }, [workouts, product.routines, loading, demo, offlineData, today, settings.minorMode, account.id, timeZone]);
 
-  const timeZone = settings.timeZone ?? browserTimeZone();
   const programWorkout = useCallback(
     (routine: Routine, slot?: ScheduledTraining) => {
       const program = new TrainingProgram(routine);
@@ -568,6 +572,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
         program.start(base, timeZone, date, slot?.originalDate, {
           cycle: laidCycle,
           accountId: account.id,
+          manualDeload: !!deload && deload.until >= date,
         }),
         deload,
         program.isDeload(workouts, phaseDate) || !!laidPlan?.isDeload,

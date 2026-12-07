@@ -231,6 +231,22 @@ export function useLaidCycleActions({
     }
   }
 
+  async function rewindLaidCycleStart(cycle: Routine[], newStartMonday: string, targetWeekNumber: number) {
+    const updated = LaidDupPlan.rewindCycleStart(cycle, newStartMonday);
+    if (!updated.length) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      for (const r of updated) await onSave(r);
+      setNotice(`Старт цикла сдвинут после паузы: текущая неделя возвращена на неделю ${targetWeekNumber}.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Не удалось сдвинуть старт цикла");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return {
     saveLaidWeekdays,
     saveLaidSubstitutions,
@@ -240,5 +256,6 @@ export function useLaidCycleActions({
     upgradeLaidCycleToV2,
     upgradeLaidCycleToV3,
     toggleLaidDeloadWeek,
+    rewindLaidCycleStart,
   };
 }

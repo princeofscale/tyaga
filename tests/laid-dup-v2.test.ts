@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { GymInventoryStore } from "../src/domain/GymInventory";
 import { LaidDupPlan } from "../src/domain/LaidDupPlan";
 import { PeriodizationRules } from "../src/domain/PeriodizationRules";
+import { ProgressionEngine } from "../src/domain/ProgressionEngine";
 import { TrainingProgram } from "../src/domain/TrainingProgram";
+import { makeExerciseEntry } from "../src/lib/model";
 import { LAID_V2_STIMULUS } from "../src/domain/laidDupData";
 import { LaidDupCard } from "../src/components/LaidDupCard";
 import { LaidDupSchedule } from "../src/components/LaidDupScheduleModal";
@@ -180,12 +183,7 @@ function makeCompletedLiftWorkout(params: {
     notes: "",
     exercises: [
       {
-        exerciseId: params.exerciseId,
-        displayNameSnapshot: params.exerciseId,
-        catalogRevision: 1,
-        recordingSpecRevision: 1,
-        muscleMappingRevision: 1,
-        muscleModelRevision: 1,
+        ...makeExerciseEntry(params.exerciseId),
         sets: params.sets.map((s, idx) => ({
           id: `${params.id}-s${idx}`,
           weight: s.weight,
@@ -476,4 +474,261 @@ test("LaidDupCard, LaidDupSchedule, and LaidRoutineLine render DUP v2 calendar w
   );
   assert.match(lineHtml, /Неделя 2 из 10/);
   assert.match(lineHtml, /круг 2\/3/);
+});
+
+function withStorage(run: () => void) {
+  const orig = (globalThis as { localStorage?: unknown }).localStorage;
+  const map = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    get length() {
+      return map.size;
+    },
+    clear: () => map.clear(),
+    getItem: (k: string) => map.get(k) ?? null,
+    key: (i: number) => [...map.keys()][i] ?? null,
+    removeItem: (k: string) => {
+      map.delete(k);
+    },
+    setItem: (k: string, v: string) => {
+      map.set(k, String(v));
+    },
+  };
+  try {
+    run();
+  } finally {
+    (globalThis as { localStorage?: unknown }).localStorage = orig;
+  }
+}
+
+test("evaluateTmUpdate treats null RIR as neutral deltaRir = 0 across Wave 1 without false penalty", () => {
+  const holdDecision = ProgressionEngine.evaluateTmUpdate({
+    currentTM: 80,
+    targetReps: 5,
+    targetRIR: 2.5,
+    actualReps: 5,
+    actualRIR: null,
+    positiveStreak: 0,
+    negativeStreak: 0,
+  });
+  assert.equal(holdDecision.pDelta, 0);
+  assert.equal(holdDecision.status, "hold");
+  assert.equal(holdDecision.stateUpdated.negativeStreak, 0);
+});
+
+test("DUP v2 quantization invariants fix M regression (55 kg), avoid failure on 65 kg Wave 3 H, and honor microplates", () => {
+  // M stimulus at 55 kg TM: Wave 1 47.5x5 -> Wave 2 50x5 -> Wave 3 52.5x4 (no regression)
+  const smallMax = { squat: 65, bench: 55, deadlift: 70, ohp: 40 };
+  const mW1 = LaidDupPlan.day("legs2", 0, smallMax, { version: "v2", deloadWeeks: [6] });
+  const mW2 = LaidDupPlan.day("legs2", 3, smallMax, { version: "v2", deloadWeeks: [6] });
+  const mW3 = LaidDupPlan.day("legs2", 7, smallMax, { version: "v2", deloadWeeks: [6] });
+  assert.equal(mW1.heavy.weightKg <= mW2.heavy.weightKg, true);
+  assert.equal(mW2.heavy.weightKg <= mW3.heavy.weightKg, true);
+  assert.ok(mW2.heavy.weightKg >= 57.5);
+
+  const benchM1 = LaidDupPlan.day("push1", 1, smallMax, { version: "v2", deloadWeeks: [6] });
+  const benchM2 = LaidDupPlan.day("push1", 4, smallMax, { version: "v2", deloadWeeks: [6] });
+  const benchM3 = LaidDupPlan.day("push1", 8, smallMax, { version: "v2", deloadWeeks: [6] });
+  assert.equal(benchM1.heavy.weightKg, 47.5);
+  assert.equal(benchM1.heavy.reps, 5);
+  assert.equal(benchM2.heavy.weightKg, 50);
+  assert.equal(benchM2.heavy.reps, 5);
+  assert.equal(benchM3.heavy.weightKg, 52.5);
+  assert.equal(benchM3.heavy.reps, 4);
+
+  // H stimulus at 65 kg TM in Wave 3: 57.5x6 stays safe via step-up 60x5 (not failure 57.5x7)
+  const sqH1 = LaidDupPlan.day("legs1", 0, smallMax, { version: "v2", deloadWeeks: [6] });
+  const sqH2 = LaidDupPlan.day("legs1", 3, smallMax, { version: "v2", deloadWeeks: [6] });
+  const sqH3 = LaidDupPlan.day("legs1", 7, smallMax, { version: "v2", deloadWeeks: [6] });
+  assert.equal(sqH1.heavy.weightKg, 55);
+  assert.equal(sqH2.heavy.weightKg, 57.5);
+  assert.equal(sqH3.heavy.weightKg, 60);
+  assert.equal(sqH3.heavy.reps, 5);
+  assert.equal(sqH3.heavy.repBump, true);
+
+  // Pull 1 trap bar Wave 3 progresses work sets beyond Wave 2 instead of repeating flat %
+  const pullW2 = LaidDupPlan.day("pull1", 3, MAXES, { version: "v2", deloadWeeks: [6] });
+  const pullW3 = LaidDupPlan.day("pull1", 7, MAXES, { version: "v2", deloadWeeks: [6] });
+  assert.ok(pullW3.work.percent > pullW2.work.percent);
+
+  // Coarse inventory (minPlateKg = 2.5 -> 5 kg barbell steps) applies 5 kg increments when accountId is provided
+  withStorage(() => {
+    GymInventoryStore.save({ barWeightKg: 20, minPlateKg: 2.5 }, "coarse-acc");
+    const benchCoarse = LaidDupPlan.day("push1", 3, smallMax, { version: "v2", deloadWeeks: [6], accountId: "coarse-acc" });
+    assert.equal(benchCoarse.heavy.weightKg, 55); // 55 * 0.975 = 53.625 -> 55 kg on 5 kg steps
+  });
+});
+
+test("DUP v2 autoMaxes blocks upward TM bumps in caloric deficit and rejects typo >65% outliers", () => {
+  const cycle = LaidDupPlan.routines({
+    version: "v2",
+    maxes: { squat: 100, bench: 80, deadlift: 120, ohp: 60 },
+    extras: true,
+    light: true,
+    startMonday: "2026-11-30",
+  });
+  const push1 = cycle.find((r) => r.periodization!.day === "push1")!;
+  const p1W1 = LaidDupPlan.day("push1", 0, push1.periodization!.maxes, { version: "v2", deloadWeeks: [6] });
+  const p1W2 = LaidDupPlan.day("push1", 1, push1.periodization!.maxes, { version: "v2", deloadWeeks: [6] });
+  const easyBench = [
+    makeCompletedLiftWorkout({
+      id: "b-def-1",
+      date: "2026-12-01",
+      programDate: "2026-12-01",
+      routine: push1,
+      exerciseId: "bench",
+      sets: [{ weight: p1W1.heavy.weightKg, reps: p1W1.heavy.reps + 3, rir: 4 }],
+    }),
+    makeCompletedLiftWorkout({
+      id: "b-def-2",
+      date: "2026-12-08",
+      programDate: "2026-12-08",
+      routine: push1,
+      exerciseId: "bench",
+      sets: [{ weight: p1W2.heavy.weightKg, reps: p1W2.heavy.reps + 3, rir: 4 }],
+    }),
+  ];
+  assert.equal(
+    LaidDupPlan.tmAutoregSuggestions(push1.periodization!, easyBench, "2026-12-09", { energyStatus: "deficit" }).length,
+    0,
+  );
+  assert.ok(
+    LaidDupPlan.tmAutoregSuggestions(push1.periodization!, easyBench, "2026-12-09", { energyStatus: "optimal_surplus" }).length === 1,
+  );
+
+  // Obvious typo weight (> +65% above planned heavy weight) must not corrupt TM
+  const typoLog = [
+    makeCompletedLiftWorkout({
+      id: "b-typo",
+      date: "2026-12-01",
+      programDate: "2026-12-01",
+      routine: push1,
+      exerciseId: "bench",
+      sets: [{ weight: p1W1.heavy.weightKg * 2.5, reps: 3, rir: 2 }],
+    }),
+  ];
+  assert.equal(LaidDupPlan.tmAutoregSuggestions(push1.periodization!, typoLog, "2026-12-02").length, 0);
+});
+
+test("DUP v2 multi-session comeback ramp persists across rampSessions, syncs preview, respects manualDeload, and rewinds start", () => {
+  const cycle = LaidDupPlan.routines({
+    version: "v2",
+    maxes: { squat: 100, bench: 80, deadlift: 120, ohp: 50 },
+    extras: true,
+    light: true,
+    startMonday: "2026-11-16",
+  });
+  const legs1 = cycle.find((r) => r.periodization!.day === "legs1")!;
+  const stale = [
+    makeCompletedLiftWorkout({
+      id: "pause-1",
+      date: "2026-11-21",
+      routine: legs1,
+      exerciseId: "squat",
+      sets: [{ weight: 85, reps: 6, rir: 2 }],
+    }),
+  ];
+
+  // 16 days break -> rampSessions = 2; day 1 back (2026-12-07) gets 0.85 multiplier on BOTH start() and dayExercisesPreview()
+  const stateDay1 = LaidDupPlan.cycleReturnState(cycle, stale, "2026-12-07");
+  assert.equal(stateDay1.plan.active, true);
+  assert.equal(stateDay1.plan.weightMultiplier, 0.85);
+  assert.equal(stateDay1.sessionIndex, 1);
+  assert.ok(stateDay1.rewind !== null);
+  assert.equal(stateDay1.rewind!.toRawWeek, 1);
+
+  const previewDay1 = LaidDupPlan.dayExercisesPreview(legs1, 3, stale, "2026-12-07", { cycle });
+  const startedDay1 = new TrainingProgram(legs1).start(stale, "UTC", "2026-12-07", "2026-12-07", { cycle });
+  const squatStarted1 = startedDay1.exercises.find((e) => e.exerciseId === "squat")!;
+  assert.equal(previewDay1[0].weightSource, "deload");
+  assert.match(previewDay1[0].weightLabel, new RegExp(String(squatStarted1.sets[0].weight).replace(".", ",")));
+
+  // Log session 1 on 2026-12-07 -> next day (2026-12-08) must STILL be in ramp step 2/2 (0.925 multiplier) instead of snapping to 100%
+  const withSession1 = [
+    ...stale,
+    makeCompletedLiftWorkout({
+      id: "comeback-1",
+      date: "2026-12-07",
+      routine: legs1,
+      exerciseId: "squat",
+      sets: [{ weight: squatStarted1.sets[0].weight, reps: 6, rir: 3 }],
+    }),
+  ];
+  const stateDay2 = LaidDupPlan.cycleReturnState(cycle, withSession1, "2026-12-08");
+  assert.equal(stateDay2.plan.active, true);
+  assert.equal(stateDay2.plan.weightMultiplier, 0.925);
+  assert.equal(stateDay2.sessionIndex, 2);
+
+  // Manual deload suppresses comeback weight reduction
+  const suppressed = LaidDupPlan.cycleReturnState(cycle, stale, "2026-12-07", { manualDeload: true });
+  assert.equal(suppressed.plan.active, false);
+
+  // Rewind startMonday shifts schedule cleanly without losing routines
+  const rewound = LaidDupPlan.rewindCycleStart(cycle, stateDay1.rewind!.newStartMonday);
+  assert.equal(rewound[0].periodization!.startMonday, stateDay1.rewind!.newStartMonday);
+  assert.equal(LaidDupPlan.cycleState(rewound, stale, "2026-12-07").rawWeek, 1);
+});
+
+test("DUP v2 rescales wave aux incline-db weights via e1RM across 12->6->8 and applies DDP on Pull 2 / accessories", () => {
+  const cycle = LaidDupPlan.routines({
+    version: "v2",
+    maxes: { squat: 100, bench: 80, deadlift: 120, ohp: 60 },
+    extras: true,
+    light: true,
+    startMonday: "2026-11-30",
+  });
+  const push2 = cycle.find((r) => r.periodization!.day === "push2")!;
+  const pull2 = cycle.find((r) => r.periodization!.day === "pull2")!;
+
+  // Week 1 Push 2 incline-db: 3x12 @ 20 kg RIR 2; Week 2 shifts to S (6 reps) -> weight must scale UP via e1RM (~24 kg)
+  const week1Push2 = makeCompletedLiftWorkout({
+    id: "p2-incline-w1",
+    date: "2026-12-05",
+    programDate: "2026-12-05",
+    routine: push2,
+    exerciseId: "incline-db",
+    sets: [
+      { weight: 20, reps: 12, rir: 2 },
+      { weight: 20, reps: 12, rir: 2 },
+      { weight: 20, reps: 12, rir: 2 },
+    ],
+  });
+  const startedPush2W2 = new TrainingProgram(push2).start([week1Push2], "UTC", "2026-12-12", "2026-12-12", { cycle });
+  const inclineW2 = startedPush2W2.exercises.find((e) => e.exerciseId === "incline-db")!;
+  assert.equal(inclineW2.repMin, 6);
+  assert.ok(inclineW2.sets[0].weight > 20, `expected >20 kg for 6 reps, got ${inclineW2.sets[0].weight}`);
+
+  const previewPush2W2 = LaidDupPlan.dayExercisesPreview(push2, 1, [week1Push2], "2026-12-12", { cycle });
+  const inclinePreview = previewPush2W2.find((e) => e.exerciseId === "incline-db")!;
+  assert.match(inclinePreview.weightLabel, new RegExp(String(inclineW2.sets[0].weight).replace(".", ",")));
+
+  // Пользователь не делал 7-дневной паузы в цикле (была тренировка 2026-12-08), поэтому Pull 2 row-chest-supported
+  // после закрытия верхней границы 10 повт. при RIR 2 повышает вес через DDP (>60 кг)
+  const legs1 = cycle.find((r) => r.periodization!.day === "legs1")!;
+  const midCycleSession = makeCompletedLiftWorkout({
+    id: "mid-legs",
+    date: "2026-12-08",
+    programDate: "2026-12-08",
+    routine: legs1,
+    exerciseId: "squat",
+    sets: [{ weight: 85, reps: 6, rir: 2 }],
+  });
+  const week1Pull2 = makeCompletedLiftWorkout({
+    id: "pull2-row-w1",
+    date: "2026-12-06",
+    programDate: "2026-12-06",
+    routine: pull2,
+    exerciseId: "row-chest-supported",
+    sets: [
+      { weight: 60, reps: 10, rir: 2 },
+      { weight: 60, reps: 10, rir: 2 },
+      { weight: 60, reps: 10, rir: 2 },
+      { weight: 60, reps: 10, rir: 2 },
+    ],
+  });
+  const pull2History = [week1Pull2, midCycleSession];
+  const startedPull2W2 = new TrainingProgram(pull2).start(pull2History, "UTC", "2026-12-13", "2026-12-13", { cycle });
+  const rowW2 = startedPull2W2.exercises.find((e) => e.exerciseId === "row-chest-supported")!;
+  assert.equal(rowW2.sets[0].weight, 65);
+  const previewPull2W2 = LaidDupPlan.dayExercisesPreview(pull2, 1, pull2History, "2026-12-13", { cycle });
+  assert.match(previewPull2W2[0].weightLabel, /65/);
 });

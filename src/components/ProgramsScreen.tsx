@@ -25,9 +25,8 @@ import { ExerciseLibrary } from "./chunks";
 import { DeloadPlan, type DeloadPlanRecord } from "../domain/DeloadPlan";
 import { dateLabel } from "../lib/calendar";
 import { LaidDupPlan, type LaidVersion } from "../domain/LaidDupPlan";
+import { inferEnergyAndBodyweight } from "../domain/SmartCoach";
 import { useLaidCycleActions } from "../features/programs/useLaidCycleActions";
-import { AdaptiveNutritionEngine, NutritionStore } from "../domain/AdaptiveNutritionEngine";
-import { BodyweightTracker } from "../domain/BodyweightTracker";
 import type { EnergyStatus } from "../domain/LaidDupV3";
 import LaidDupModal from "./LaidDupModal";
 import { LaidDupCard, LaidDupSchedule, LaidSubstitutionsModal, LaidWeekScheduleModal } from "./LaidDupPanel";
@@ -254,42 +253,10 @@ export default function ProgramsScreen(props: Props) {
     focusCalendarAfterSave.current = true;
     setAdjustment(null);
   }
-  const liveEnergyStatus: EnergyStatus = useMemo(() => {
-    if (!props.accountId) return "unknown";
-    try {
-      const store = new NutritionStore(props.accountId);
-      const saved = store.readRaw(today);
-      const tracker = BodyweightTracker.fromSyncedCache(props.accountId, props.timeZone);
-      const entries = tracker.getEntries();
-      const stats = tracker.getStats();
-      if (saved && (saved.logs.length > 0 || entries.length > 0)) {
-        const eng = new AdaptiveNutritionEngine();
-        const tdee = eng.tdeeEstimator.estimateTdee(
-          { ...saved.profile, weightKg: stats?.currentKg ?? saved.profile.weightKg },
-          entries,
-          saved.logs,
-          saved.goalMode,
-          today,
-          saved.creatineStartDate,
-        );
-        const bridged = eng.energyBridge.deriveEnergyStatus(tdee, saved.lastEnergyStatus);
-        if (bridged.energyStatus !== "unknown") return bridged.energyStatus;
-      }
-      const verdict = tracker.getNeatVerdict(today);
-      if (verdict.ratePctPerWeek !== null) {
-        return verdict.ratePctPerWeek <= -0.20
-          ? "deficit"
-          : verdict.ratePctPerWeek < 0.12
-            ? "maintenance"
-            : verdict.ratePctPerWeek < 0.50
-              ? "optimal_surplus"
-              : "high_surplus";
-      }
-      return "unknown";
-    } catch {
-      return "unknown";
-    }
-  }, [props.accountId, props.timeZone, today]);
+  const liveEnergyStatus: EnergyStatus = useMemo(
+    () => inferEnergyAndBodyweight(props.accountId, today, props.timeZone).energyStatus,
+    [props.accountId, props.timeZone, today],
+  );
 
   async function deleteRoutinesBatch(routinesToDelete: Routine[]) {
     if (props.onDeleteMany) {
@@ -315,6 +282,7 @@ export default function ProgramsScreen(props: Props) {
     upgradeLaidCycleToV2,
     upgradeLaidCycleToV3,
     toggleLaidDeloadWeek,
+    rewindLaidCycleStart,
   } = useLaidCycleActions({
     workouts: props.workouts,
     today,
@@ -521,6 +489,8 @@ export default function ProgramsScreen(props: Props) {
               onUpgradeToV2={() => void upgradeLaidCycleToV2(cycle)}
               onUpgradeToV3={() => void upgradeLaidCycleToV3(cycle)}
               energyStatus={liveEnergyStatus}
+              manualDeload={!!props.deload && props.deload.until >= today}
+              onRewindStart={(newStart, targetWeek) => void rewindLaidCycleStart(cycle, newStart, targetWeek)}
               onApplyTmUpdates={(updates) => void applyTmAutoreg(cycle, updates)}
               onDeleteCycle={() => {
                 setError("");
@@ -773,7 +743,11 @@ export default function ProgramsScreen(props: Props) {
           props.timeZone,
           today,
           previewDate,
-          { ...(cycle ? { cycle } : {}), accountId: props.accountId },
+          {
+            ...(cycle ? { cycle } : {}),
+            accountId: props.accountId,
+            manualDeload: !!props.deload && props.deload.until >= previewDate,
+          },
         );
         return (
           <Modal
