@@ -493,12 +493,13 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     if (!cycles.length) return;
     const due: { cycle: Routine[]; update: LaidAutoUpdate }[] = [];
     for (const cycle of cycles) {
-      // Тихое автоповышение 1ПМ внутри цикла работает только при явном согласии (`autoEscalate: true`).
-      // По умолчанию на карточке цикла показывается подсказка с кнопкой «Пересчитать с недели X».
-      if (!cycle[0].periodization?.autoEscalate) continue;
+      const p = cycle[0].periodization;
+      // Тихое автоповышение 1ПМ внутри цикла работает при явном согласии (`autoEscalate: true`),
+      // а в DUP v2 автоадаптация ТМ включена по умолчанию (у подростков отключена внутри `autoMaxes`).
+      if (!p || (!p.autoEscalate && p.version !== "v2")) continue;
       // тот же расчёт, что и в подсказке на карточке: пользователь видит ровно те числа,
       // которые приложение применит само (иначе автопересчёт молча занижал бы результат)
-      const next = LaidDupPlan.autoMaxes(cycle[0].periodization, workouts, today, {
+      const next = LaidDupPlan.autoMaxes(p, workouts, today, {
         minorMode: settings.minorMode,
       });
       if (next) due.push({ cycle, update: next });
@@ -561,6 +562,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
         workouts: base,
         cycle: laidCycle,
         accountId: account.id,
+        today,
       });
       return DeloadPlan.workout(
         program.start(base, timeZone, date, slot?.originalDate, {

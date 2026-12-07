@@ -16,13 +16,14 @@ interface ProgramWeekProps {
   notice: string;
   headingRef: Ref<HTMLHeadingElement>;
   onAdjust: (routine: Routine, originalDate: string) => void;
-  onEdit: (routine: Routine) => void;
+  onEdit: (routine: Routine, date?: string) => void;
+  onPreviewDay?: (routine: Routine, date: string) => void;
   onStart: (routine: Routine, slot: ScheduledTraining) => void;
   onOpenWorkout?: (workout: Workout) => void;
 }
 
 export default function ProgramWeek({
-  routines, workouts, today, notice, headingRef, onAdjust, onEdit, onStart, onOpenWorkout,
+  routines, workouts, today, notice, headingRef, onAdjust, onEdit, onPreviewDay, onStart, onOpenWorkout,
 }: ProgramWeekProps) {
   const headingId = useId();
   const weekId = useId();
@@ -117,9 +118,16 @@ export default function ProgramWeek({
                     const startsToday = isToday && !done;
                     const laidCycle = LaidDupPlan.cycleOf(routines as Routine[], routine);
                     const laidSlotPlan = laidCycle.length
-                      ? LaidDupPlan.planFor(routine, originalDate, { workouts, cycle: laidCycle })
+                      ? LaidDupPlan.planFor(routine, originalDate, { workouts, cycle: laidCycle, today })
                       : null;
                     const isLaidDeload = !!laidSlotPlan?.isDeload;
+                    const laidVersion = laidSlotPlan?.version ?? routine.periodization?.version;
+                    const laidDeloadLabel =
+                      laidVersion === "v2"
+                        ? "Разгрузка · 75 % ТМ"
+                        : laidVersion === "v3"
+                          ? "Разгрузка · 80–82,5 % ТМ"
+                          : "Разгрузка · 55–65 %";
                     return (
                       <div className={`calendar-slot${done ? "" : " adjustable"}`} key={`${routine.id}:${originalDate}`}>
                         <button
@@ -129,7 +137,8 @@ export default function ProgramWeek({
                           onClick={() => {
                             if (done) onOpenWorkout?.(done);
                             else if (isToday) onStart(routine, slot);
-                            else onEdit(routine);
+                            else if (laidSlotPlan && onPreviewDay) onPreviewDay(routine, originalDate);
+                            else onEdit(routine, originalDate);
                           }}
                         >
                           <b>{startsToday ? <Play size={11} fill="currentColor" aria-hidden="true" /> : null}{routine.name}</b>
@@ -139,10 +148,14 @@ export default function ProgramWeek({
                               {done
                                 ? "Записано"
                                 : isLaidDeload
-                                  ? "Разгрузка · 55–65 %"
+                                  ? laidDeloadLabel
                                   : moved
-                                    ? `С ${dateLabel(originalDate)}`
-                                    : quantity(routine.exercises.length, "упражнение", "упражнения", "упражнений")}
+                                    ? laidSlotPlan
+                                      ? `С ${dateLabel(originalDate)} · ${LaidDupPlan.compactLine(laidSlotPlan)}`
+                                      : `С ${dateLabel(originalDate)}`
+                                    : laidSlotPlan
+                                      ? `Нед. ${Math.max(1, laidSlotPlan.position.raw + 1)} · В${laidSlotPlan.position.wave} · ${LaidDupPlan.compactLine(laidSlotPlan)}`
+                                      : quantity(routine.exercises.length, "упражнение", "упражнения", "упражнений")}
                             </span>
                           </small>
                         </button>

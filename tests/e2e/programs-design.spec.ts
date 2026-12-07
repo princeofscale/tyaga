@@ -112,7 +112,7 @@ test("mobile Programs reflows without small targets and skips motion when reques
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toBeHidden();
-  await page.locator(".starter-card").filter({ hasText: "Дэвид Лейд" }).click();
+  await page.locator(".starter-card").filter({ hasText: "Дэвид Лейд · DUP" }).click();
   await expect(page.getByRole("dialog")).toContainText("Дэвид Лейд");
   expect(fixture.errors).toEqual([]);
 });

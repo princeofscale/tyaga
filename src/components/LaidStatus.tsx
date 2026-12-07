@@ -32,13 +32,14 @@ export function LaidRoutineLine({
   if (!plan) return null;
   const p = routine.periodization!;
   const totalWeeks = LaidDupPlan.totalWeeks(p);
-  const status = LaidDupPlan.dayStatus(routine, workouts, plan.position.week, today);
+  const statusWeek = Math.max(0, Math.min(totalWeeks - 1, plan.position.raw));
+  const status = LaidDupPlan.dayStatus(routine, workouts, statusWeek, today);
   return (
     <div className="laid-routine-line">
       <p>
         {plan.position.beforeStart
           ? `Старт ${dateLabel(p.startMonday)}`
-          : LaidDupPlan.weekLabel(plan.position, { isDeload: plan.isDeload, totalWeeks })}
+          : LaidDupPlan.weekLabel(plan.position, { isDeload: plan.isDeload, totalWeeks, version: p.version })}
         {" · "}
         <LaidStatus status={status} />
       </p>

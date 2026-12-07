@@ -117,8 +117,12 @@ export default function LaidDupModal(props: Props) {
   const [midDeload, setMidDeload] = useState(() =>
     isV3 ? true : !!base?.deloadWeeks?.includes(6),
   );
-  const [rollingWeek, setRollingWeek] = useState(() => base?.weekMode === "rolling");
-  const [autoEscalate, setAutoEscalate] = useState(() => !props.minorMode && !!base?.autoEscalate);
+  const [rollingWeek, setRollingWeek] = useState(
+    () => base?.version !== "v2" && base?.weekMode === "rolling",
+  );
+  const [autoEscalate, setAutoEscalate] = useState(
+    () => !props.minorMode && (!!base?.autoEscalate || (props.initialVersion ?? base?.version) === "v2"),
+  );
   const avoidedIds = useMemo(
     () => (props.accountId ? new ExerciseAvoidStore(props.accountId).ids() : undefined),
     [props.accountId],
@@ -280,8 +284,8 @@ export default function LaidDupModal(props: Props) {
           substitutions: activeSubs,
           calibrationLifts,
           painFlags,
-          autoEscalate: !props.minorMode && autoEscalate,
-          weekMode: isV3 ? (rollingWeek ? "rolling" : "calendar") : isV2 ? "rolling" : rollingWeek ? "rolling" : "calendar",
+          autoEscalate: isV2 ? !props.minorMode : (!props.minorMode && autoEscalate),
+          weekMode: isV3 ? (rollingWeek ? "rolling" : "calendar") : isV2 ? "calendar" : rollingWeek ? "rolling" : "calendar",
           deloadWeeks: isV3 ? [LaidDupPlan.V3_DELOAD_WEEK] : isV2 ? [LaidDupPlan.V2_DELOAD_WEEK] : midDeload ? [6] : undefined,
         });
         if (replaceExisting && props.routines.length > 0 && props.onReplaceRoutines) {
@@ -333,10 +337,16 @@ export default function LaidDupModal(props: Props) {
             else if (midDeload) next.deloadWeeks = [6];
             else delete next.deloadWeeks;
           }
-          if (rollingWeek) next.weekMode = "rolling";
-          else delete next.weekMode;
-          if (!props.minorMode && autoEscalate) next.autoEscalate = true;
-          else delete next.autoEscalate;
+          if (cycleIsV2) {
+            delete next.weekMode;
+            if (!props.minorMode) next.autoEscalate = true;
+            else delete next.autoEscalate;
+          } else {
+            if (rollingWeek) next.weekMode = "rolling";
+            else delete next.weekMode;
+            if (!props.minorMode && autoEscalate) next.autoEscalate = true;
+            else delete next.autoEscalate;
+          }
           if (!nextCal) delete next.calibrationLifts;
           if (!nextPain) delete next.painFlags;
           await props.onSave({ ...r, periodization: next });
@@ -439,8 +449,11 @@ export default function LaidDupModal(props: Props) {
                 </span>
                 <span className="laid-pill">{isV3 ? "5 дней/нед · PPL+UL" : "6 дней/нед"}</span>
                 <span className="laid-pill">{isV3 ? "Dynamic Wave H/S + RIR Ramp" : "3 волны DUP"}</span>
-                {mode === "create" && rollingWeek && !isV3 ? (
+                {mode === "create" && rollingWeek && !isV3 && !isV2 ? (
                   <span className="laid-pill is-accent">Плавающая неделя</span>
+                ) : null}
+                {mode === "create" && isV2 && !props.minorMode ? (
+                  <span className="laid-pill is-accent">Автоадаптация ТМ</span>
                 ) : null}
                 {mode === "create" ? (
                   <span className="laid-pill">{volumeSummary.totalSets} подх./нед</span>
@@ -514,7 +527,8 @@ export default function LaidDupModal(props: Props) {
                               setExtras(true);
                               setLight(true);
                               setMidDeload(true);
-                              setRollingWeek(true);
+                              setRollingWeek(false);
+                              setAutoEscalate(!props.minorMode);
                             }
                           }}
                         >
@@ -546,7 +560,7 @@ export default function LaidDupModal(props: Props) {
                         </strong>
                         <small>
                           {v2On
-                            ? "Включены ритм 3+1+3, плавающая неделя, ТМ 90 %, −68 % нагрузки на поясницу, икры/пресс/задняя дельта и разгрузка на 7-й нед."
+                            ? "Включены календарные волны 3+1+3, ТМ 90 %, автоадаптация весов и мягкий возврат после паузы, −68 % нагрузки на поясницу, икры/пресс/задняя дельта и разгрузка на 7-й нед."
                             : "В один клик заменяет все настройки: −68 % на поясницу, закрытые икры/пресс/задняя дельта, без синглов 1ПМ, 57–65 мин."}
                         </small>
                       </div>
@@ -577,11 +591,13 @@ export default function LaidDupModal(props: Props) {
                               setExtras(true);
                               setLight(true);
                               setMidDeload(true);
-                              setRollingWeek(true);
+                              setRollingWeek(false);
+                              setAutoEscalate(!props.minorMode);
                             } else {
                               setLight(!!props.minorMode);
                               setMidDeload(false);
                               setRollingWeek(false);
+                              setAutoEscalate(false);
                             }
                           }}
                         >

@@ -25,7 +25,13 @@ export default function ProgramRoutineCard({ routine, workouts, timeZone, today,
   const reduceMotion = useReducedMotion();
   const program = new TrainingProgram(routine);
   const periodization = LaidDupPlan.periodizationOf(routine);
-  const laidLift = periodization && LaidDupPlan.liftExerciseId(LaidDupPlan.LIFT_OF[periodization.day], periodization.substitutions);
+  const laidLift =
+    periodization &&
+    LaidDupPlan.liftExerciseId(
+      LaidDupPlan.liftForDay(periodization.day, periodization.version),
+      periodization.substitutions,
+      periodization.version,
+    );
   const days = routine.days.length ? routine.days.map((day) => DAY_NAMES[day]).join(" · ") : "Без расписания";
   const remaining = routine.exercises.length - 4;
   return (

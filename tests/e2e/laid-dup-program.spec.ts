@@ -285,6 +285,43 @@ test("DUP v2: «Улучшить программу» доступна в окн
   await expect(d2.getByRole("button", { name: "Улучшить программу", exact: true })).toHaveCount(0);
 });
 
+test("DUP v2: не застревает на неделе 1 при пропусках и показывает будущие волны и веса при прокрутке календаря", async ({ page }) => {
+  test.setTimeout(90_000);
+  const v2Cycle = LaidDupPlan.routines({
+    version: "v2",
+    maxes: { squat: 65, bench: 55, deadlift: 70, ohp: 40 },
+    extras: true,
+    light: true,
+    startMonday: "2026-11-09",
+  }).map((r) => ({
+    ...r,
+    revision: 1,
+    // Эмулируем старую сохранённую запись пользователя в D1
+    periodization: { ...r.periodization!, weekMode: "rolling" as const },
+  }));
+  const legs1 = v2Cycle.find((r) => r.periodization!.day === "legs1")!;
+  await laidApp(page, {
+    routines: v2Cycle,
+    workouts: [{ ...doneWorkout(legs1.name, "2026-11-09", [["squat", 55, 6, 3]]), routineId: legs1.id }],
+  });
+  // Прошла 1-я неделя (часть тренировок пропущена), сейчас 2-я неделя: должно показывать Неделю 2 и круг 2/3
+  await setToday(page, "2026-11-17");
+  await openPrograms(page);
+  await expect(page.locator(".laid-week")).toContainText("Неделя 2 из 10");
+  await expect(page.locator(".laid-week")).toContainText("круг 2/3");
+
+  // Листаем календарь на 7 недель вперёд (к неделе 9 · Волна 3, 2027-01-04..2027-01-10)
+  const nextWeekBtn = page.getByRole("button", { name: "Следующая неделя плана", exact: true });
+  for (let i = 0; i < 7; i++) await nextWeekBtn.click();
+  const futurePush1 = page.locator('.program-day[data-date="2027-01-05"] .day-session');
+  await expect(futurePush1).toContainText("Нед. 9 · В3");
+  await futurePush1.click();
+  const preview = dialog(page);
+  await expect(preview).toContainText("Превью · Лейд · Жим 1");
+  await expect(preview).toContainText("Неделя 9 из 10");
+  await expect(preview).toContainText("волна 3");
+});
+
 // ───────────── R10-REQ03: тренировка по плану ─────────────
 test("R10-REQ03: критерий 3 — Ноги 1, Жим 1, Тяга 2 недели 1: тяжёлый подход и четыре рабочих; заметка недели; «добавлено» помечено", async ({ page }) => {
   test.setTimeout(120_000);

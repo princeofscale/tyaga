@@ -98,7 +98,7 @@ export function LaidDupSchedule({
             {position.beforeStart
               ? `Старт ${dateLabel(first.startMonday)} · неделя 1 из ${totalWeeks} · волна 1`
               : LaidDupPlan.weekLabel(position, { isDeload: isCurrentDeload, totalWeeks, version: first.version })}
-            {first.weekMode === "rolling" ? " · плавающая неделя" : ""}
+            {LaidDupPlan.usesRollingWeek(first) ? " · плавающая неделя" : ""}
           </p>
           <p className="laid-explain">{EXPLAIN.join(" ")}</p>
         </div>
@@ -124,7 +124,7 @@ export function LaidDupSchedule({
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.18, delay: reduced ? 0 : i * 0.025 }}
                 >
-                  <b>{LaidDupPlan.liftLabel(lift, subs)}</b>
+                  <b>{LaidDupPlan.liftLabel(lift, subs, first.version)}</b>
                   <span>
                     {liftMode === "calibration"
                       ? "Калибровка"
@@ -182,7 +182,7 @@ export function LaidDupSchedule({
             >
               <p>
                 <b>Можно обновить максимум:</b>{" "}
-                {suggestion.map((s) => `${LaidDupPlan.liftLabel(s.lift, subs)} ${LaidDupPlan.kg(s.from)} → ${LaidDupPlan.kg(s.to)} кг`).join("; ")}.
+                {suggestion.map((s) => `${LaidDupPlan.liftLabel(s.lift, subs, first.version)} ${LaidDupPlan.kg(s.from)} → ${LaidDupPlan.kg(s.to)} кг`).join("; ")}.
               </p>
               <button type="button" className="button secondary" disabled={busy} onClick={onRecalc}>
                 Пересчитать с недели {position.beforeStart ? 1 : position.week + 1}
@@ -286,7 +286,9 @@ export function LaidDupSchedule({
                       {isWeekDeload
                         ? first.version === "v3"
                           ? "80–82,5 % ТМ · RIR 4"
-                          : "55–65 % · RIR 3–4"
+                          : first.version === "v2"
+                            ? "75 % ТМ · RIR 4–5"
+                            : "55–65 % · RIR 3–4"
                         : waveMeta[wave].title}
                     </small>
                     {isCurrent && !position.beforeStart ? <span className="laid-now">сейчас</span> : null}

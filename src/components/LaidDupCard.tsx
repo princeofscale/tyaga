@@ -18,6 +18,7 @@ import {
   LAID_WEEKS,
   type LaidCalibrationGraduation,
 } from "../domain/LaidDupPlan";
+import { ProgressionEngine } from "../domain/ProgressionEngine";
 import type { EnergyStatus } from "../domain/LaidDupV3";
 import { DAY_NAMES } from "../domain/TrainingProgram";
 import { dateLabel } from "../lib/calendar";
@@ -102,6 +103,13 @@ export function LaidDupCard({
   );
   const waveMeta = LaidDupPlan.WAVE_META[position.wave];
   const restDay = useMemo(() => LaidDupPlan.restWeekday(LaidDupPlan.slotsFromCycle(cycle)), [cycle]);
+  const v2Detrain = useMemo(() => {
+    if (first.version !== "v2" || isCurrentDeload || position.beforeStart || position.finished) return null;
+    const gapDays = LaidDupPlan.cycleGapDays(cycle, workouts, today);
+    if (gapDays < 7) return null;
+    const plan = ProgressionEngine.evaluateDetraining(gapDays);
+    return plan.active ? { gapDays, plan } : null;
+  }, [first.version, isCurrentDeload, position.beforeStart, position.finished, cycle, workouts, today]);
 
   const statuses = useMemo(
     () => cycle.map((r) => LaidDupPlan.dayStatus(r, workouts, statusWeek, today)),
@@ -146,7 +154,7 @@ export function LaidDupCard({
             {position.beforeStart
               ? `Старт ${dateLabel(first.startMonday)} · неделя 1 из ${totalWeeks}${first.version === "v3" ? " · 5+1" : " · волна 1"}`
               : LaidDupPlan.weekLabel(position, { isDeload: isCurrentDeload, totalWeeks, version: first.version })}
-            {first.weekMode === "rolling" ? " · плавающая" : ""}
+            {LaidDupPlan.usesRollingWeek(first) ? " · плавающая" : ""}
           </p>
         </div>
         <span className={`laid-phase-badge${isCurrentDeload || position.finished ? " is-deload" : ""}`}>
@@ -261,6 +269,15 @@ export function LaidDupCard({
           </div>
         </details>
       </div>
+
+      {v2Detrain ? (
+        <div className="laid-suggest" role="status">
+          <p>
+            <b>{v2Detrain.plan.label}:</b> пауза {v2Detrain.gapDays} дн. — на старте следующей тренировки вес снизится на{" "}
+            {Math.round((1 - v2Detrain.plan.weightMultiplier) * 100)} %, объём мягче (RIR ≥ {v2Detrain.plan.rirFloor}), чтобы войти в ритм без травм.
+          </p>
+        </div>
+      ) : null}
 
       <div className="laid-card-maxes" aria-label="Рабочие максимумы цикла">
         {(["squat", "bench", "deadlift", "ohp"] as const).map((lift) => {

@@ -61,6 +61,7 @@ const laidCopyNotice = (week: number) => "Копия сохранена. Вес�
 
 export default function ProgramsScreen(props: Props) {
   const [editor, setEditor] = useState<Routine | null>(props.initial ?? null);
+  const [editorDate, setEditorDate] = useState<string | null>(null);
   const reduceMotion = useReducedMotion();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -99,7 +100,7 @@ export default function ProgramsScreen(props: Props) {
     index: number;
   } | null>(null);
   const [info, setInfo] = useState<Exercise | null>(null);
-  const [previewRoutine, setPreviewRoutine] = useState<Routine | null>(null);
+  const [previewTarget, setPreviewTarget] = useState<{ routine: Routine; date: string } | null>(null);
   const [previewMuscle, setPreviewMuscle] = useState<Muscle | null>(null);
   // R03-REQ03: закрытие редактора с несохранёнными правками спрашивает, а не стирает работу.
   const baseline = useRef<string | null>(null);
@@ -123,6 +124,7 @@ export default function ProgramsScreen(props: Props) {
   );
   const closeEditor = () => {
     setEditor(null);
+    setEditorDate(null);
     setAskClose(false);
     props.onInitialUsed?.();
   };
@@ -167,17 +169,20 @@ export default function ProgramsScreen(props: Props) {
       )
     : null;
   const laidEditedCycle = editor && laidEdited ? LaidDupPlan.cycleOf(props.routines, editor) : [];
+  const laidPlanDate = editorDate ?? today;
   const laidPlan =
     editor && laidEdited
-      ? LaidDupPlan.planFor(editor, today, {
+      ? LaidDupPlan.planFor(editor, laidPlanDate, {
           workouts: props.workouts,
           cycle: laidEditedCycle,
           accountId: props.accountId,
+          today,
         })
       : null;
-  const open = (routine: Routine) => {
+  const open = (routine: Routine, date?: string) => {
     setPendingNote("");
     setEditor(structuredClone(routine));
+    setEditorDate(date ?? null);
     setError("");
     setConflict(null);
     props.onInitialUsed?.();
@@ -189,7 +194,14 @@ export default function ProgramsScreen(props: Props) {
     try {
       TrainingProgram.validateRanges(editor);
       // Копия Лейда — обычная программа с весами плана на текущую неделю, а не недельным шаблоном при создании цикла.
-      const plan = asCopy ? LaidDupPlan.planFor(editor, today) : null;
+      const plan = asCopy
+        ? LaidDupPlan.planFor(editor, laidPlanDate, {
+            workouts: props.workouts,
+            cycle: laidEditedCycle,
+            accountId: props.accountId,
+            today,
+          })
+        : null;
       const copied = plan
         ? editor.exercises.map((e) => (e.exerciseId === plan.liftExerciseId ? { ...e, sets: LaidDupPlan.liftSets(plan) } : e))
         : editor.exercises;
@@ -306,6 +318,7 @@ export default function ProgramsScreen(props: Props) {
   } = useLaidCycleActions({
     workouts: props.workouts,
     today,
+    minorMode: props.minorMode,
     onSave: props.onSave,
     replaceRoutinesBatch,
     setBusy,
@@ -431,6 +444,10 @@ export default function ProgramsScreen(props: Props) {
         headingRef={calendarHeading}
         onAdjust={editOccurrence}
         onEdit={open}
+        onPreviewDay={(r, date) => {
+          setPreviewMuscle(null);
+          setPreviewTarget({ routine: r, date });
+        }}
         onStart={props.onStart}
         onOpenWorkout={props.onOpenWorkout}
       />
@@ -496,7 +513,7 @@ export default function ProgramsScreen(props: Props) {
               }}
               onPreviewDay={(r) => {
                 setPreviewMuscle(null);
-                setPreviewRoutine(r);
+                setPreviewTarget({ routine: r, date: today });
               }}
               onEditDay={(r) => open(r)}
               onGraduateCalibration={(grads, fromWeek) => void graduateLaidCalibration(cycle, grads, fromWeek)}
@@ -534,7 +551,7 @@ export default function ProgramsScreen(props: Props) {
                     }}
                     onPreview={() => {
                       setPreviewMuscle(null);
-                      setPreviewRoutine(r);
+                      setPreviewTarget({ routine: r, date: today });
                     }}
                     onCopy={() => {
                       open({
@@ -575,7 +592,7 @@ export default function ProgramsScreen(props: Props) {
                         }}
                         onCopy={() => {
                           const cycle = LaidDupPlan.cycleOf(props.routines, r);
-                          const plan = LaidDupPlan.planFor(r, today, { workouts: props.workouts, cycle });
+                          const plan = LaidDupPlan.planFor(r, today, { workouts: props.workouts, cycle, today });
                           open({
                             ...r,
                             exercises: plan
@@ -738,31 +755,56 @@ export default function ProgramsScreen(props: Props) {
           onClose={() => setSubsEditor(null)}
         />
       ) : null}
-      {previewRoutine ? (() => {
+      {previewTarget ? (() => {
+        const { routine: previewRoutine, date: previewDate } = previewTarget;
         const cycle = LaidDupPlan.periodizationOf(previewRoutine)
           ? LaidDupPlan.cycleOf(props.routines, previewRoutine)
           : undefined;
+        const previewLaidPlan = cycle
+          ? LaidDupPlan.planFor(previewRoutine, previewDate, {
+              workouts: props.workouts,
+              cycle,
+              accountId: props.accountId,
+              today,
+            })
+          : null;
         const planned = new TrainingProgram(previewRoutine).start(
           props.workouts,
           props.timeZone,
           today,
-          undefined,
+          previewDate,
           { ...(cycle ? { cycle } : {}), accountId: props.accountId },
         );
         return (
           <Modal
-            title={`Превью · ${previewRoutine.name}`}
+            title={
+              previewDate !== today
+                ? `Превью · ${previewRoutine.name} (${dateLabel(previewDate)})`
+                : `Превью · ${previewRoutine.name}`
+            }
             wide
             onClose={() => {
-              setPreviewRoutine(null);
+              setPreviewTarget(null);
               setPreviewMuscle(null);
             }}
           >
             <div className="program-preview-modal">
+              {previewLaidPlan && previewRoutine.periodization ? (
+                <p className="progression-note">
+                  {previewLaidPlan.position.beforeStart
+                    ? `Старт ${dateLabel(previewRoutine.periodization.startMonday)}`
+                    : LaidDupPlan.weekLabel(previewLaidPlan.position, {
+                        isDeload: previewLaidPlan.isDeload,
+                        totalWeeks: LaidDupPlan.totalWeeks(previewRoutine.periodization),
+                        version: previewRoutine.periodization.version,
+                      })}{" "}
+                  · {LaidDupPlan.line(previewLaidPlan)}
+                </p>
+              ) : null}
               <WorkoutPreviewCard
                 planned={planned}
                 history={props.workouts}
-                today={today}
+                today={previewDate}
                 timeZone={props.timeZone}
                 accountId={props.accountId}
                 selectedMuscle={previewMuscle}
@@ -797,14 +839,30 @@ export default function ProgramsScreen(props: Props) {
               <div className="program-preview-actions">
                 <button
                   type="button"
+                  className="button secondary"
+                  onClick={() => {
+                    const target = previewRoutine;
+                    setPreviewTarget(null);
+                    setPreviewMuscle(null);
+                    open(target, previewDate);
+                  }}
+                >
+                  Изменить программу
+                </button>
+                <button
+                  type="button"
                   className="button primary"
                   onClick={() => {
                     const target = previewRoutine;
-                    setPreviewRoutine(null);
+                    setPreviewTarget(null);
                     setPreviewMuscle(null);
-                    const slot = TrainingCalendar.onDate([target], today).find(
-                      (item) => !TrainingCalendar.completed(item, props.workouts),
-                    );
+                    const slot =
+                      TrainingCalendar.onDate([target], previewDate).find(
+                        (item) => !TrainingCalendar.completed(item, props.workouts),
+                      ) ??
+                      (previewDate !== today
+                        ? { routine: target, date: previewDate, originalDate: previewDate }
+                        : undefined);
                     props.onStart(target, slot);
                   }}
                 >
@@ -1035,7 +1093,13 @@ export default function ProgramsScreen(props: Props) {
                       {laidLift === entry.exerciseId ? (
                         <p className="laid-editor-note" data-testid="laid-editor-note">
                           Схема Лейда: веса и подходы считаются по неделе цикла; меняются максимумы и дни.
-                          {laidPlan ? <span> Сейчас: {LaidDupPlan.line(laidPlan)}.</span> : null}
+                          {laidPlan ? (
+                            <span>
+                              {" "}
+                              {editorDate && editorDate !== today ? `План на ${dateLabel(editorDate)}` : "Сейчас"}:{" "}
+                              {LaidDupPlan.line(laidPlan)}.
+                            </span>
+                          ) : null}
                         </p>
                       ) : null}
                       <div className="routine-fields" hidden={laidLift === entry.exerciseId} aria-hidden={laidLift === entry.exerciseId ? true : undefined}>

@@ -11,6 +11,7 @@ import type { LaidMaxes, Routine, Workout } from "../../lib/types";
 type UseLaidCycleActionsOptions = {
   workouts: Workout[];
   today: string;
+  minorMode?: boolean;
   onSave: (routine: Routine) => Promise<Routine>;
   replaceRoutinesBatch: (toDelete: Routine[], toCreate: Routine[]) => Promise<void>;
   setBusy: (busy: boolean) => void;
@@ -25,6 +26,7 @@ type UseLaidCycleActionsOptions = {
 export function useLaidCycleActions({
   workouts,
   today,
+  minorMode,
   onSave,
   replaceRoutinesBatch,
   setBusy,
@@ -177,10 +179,10 @@ export function useLaidCycleActions({
     setBusy(true);
     setError("");
     try {
-      const upgraded = LaidDupPlan.upgradeCycleToV2(cycle);
+      const upgraded = LaidDupPlan.upgradeCycleToV2(cycle, { minorMode });
       for (const r of upgraded) await onSave(r);
       setNotice(
-        "Цикл обновлён до «Умного DUP v2»: ритм 3+1+3, −68 % на поясницу, закрыты икры/пресс/задняя дельта и разгрузка на 7-й неделе.",
+        "Цикл обновлён до «Умного DUP v2»: календарные волны (3+1+3), автоадаптация ТМ, −68 % на поясницу, икры/пресс/задняя дельта и разгрузка на 7-й неделе.",
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось улучшить цикл");
