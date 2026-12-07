@@ -291,6 +291,7 @@ export interface AppModalsProps {
   onAddExercise: (id: string) => void;
   onCreateProgramFromWorkout: (routine: Routine) => void;
   onExportHistory: () => Promise<void>;
+  onExportCsv: () => Promise<void>;
   onExportDraft: () => void;
   onReload: () => Promise<void>;
   onImportCompleteState: (record: ImportRecord | null, noopKind: "import" | "restore" | null, runs: { last: { runId: string; at: string; total: number; activeCount: number } | null; pending: { runId: string; total: number } | null }) => void;
@@ -350,6 +351,7 @@ export function AppModals({
   onAddExercise,
   onCreateProgramFromWorkout,
   onExportHistory,
+  onExportCsv,
   onExportDraft,
   onReload,
   onImportCompleteState,
@@ -646,6 +648,10 @@ export function AppModals({
               <Download size={18} />
               Скачать полную копию
             </button>
+            <button className="button secondary" onClick={() => void onExportCsv()}>
+              <Download size={18} />
+              Скачать журнал в CSV
+            </button>
             <button className="button secondary" onClick={() => setModal("restore")}>
               Восстановить из файла
             </button>
@@ -805,22 +811,25 @@ export function AppModals({
         </Modal>
       ) : null}
 
-      {exerciseDetail ? (
-        <Modal
-          title={exerciseById(exerciseDetail)!.name}
-          onClose={() => setExerciseDetail(null)}
-        >
-          <ExerciseInfo
-            exercise={exerciseById(exerciseDetail)!}
-            disabled={!!draft?.workout.exercises.some((e) => e.exerciseId === exerciseDetail)}
-            onAdd={() => {
-              onAddExercise(exerciseDetail);
-              setExerciseDetail(null);
-              onNavigate("workout");
-            }}
-          />
-        </Modal>
-      ) : null}
+      {(() => {
+        const detailExercise = exerciseDetail ? exerciseById(exerciseDetail) : null;
+        return detailExercise ? (
+          <Modal
+            title={detailExercise.name}
+            onClose={() => setExerciseDetail(null)}
+          >
+            <ExerciseInfo
+              exercise={detailExercise}
+              disabled={!!draft?.workout.exercises.some((e) => e.exerciseId === detailExercise.id)}
+              onAdd={() => {
+                onAddExercise(detailExercise.id);
+                setExerciseDetail(null);
+                onNavigate("workout");
+              }}
+            />
+          </Modal>
+        ) : null;
+      })()}
 
       {modal === "profile" ? (
         <Modal title="Мой профиль" onClose={() => setModal(null)}>

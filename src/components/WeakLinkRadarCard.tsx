@@ -114,6 +114,7 @@ function RadarSvg({
 type Props = {
   accountId?: string;
   workouts: Workout[];
+  today?: string;
   timeZone?: string;
   bodyMassKg?: number | null;
   onOpenExerciseDetail?: (exerciseId: string) => void;
@@ -125,6 +126,7 @@ type Props = {
 export default function WeakLinkRadarCard({
   accountId,
   workouts,
+  today,
   timeZone,
   bodyMassKg,
   onOpenExerciseDetail,
@@ -141,10 +143,11 @@ export default function WeakLinkRadarCard({
     () =>
       new WeakLinkAnalyzer(workouts, {
         timeZone,
+        today,
         bodyMassKg,
         longLevers: profile.longLevers,
       }).build(),
-    [workouts, timeZone, bodyMassKg, profile.longLevers],
+    [workouts, timeZone, today, bodyMassKg, profile.longLevers],
   );
 
   const defaultAxis: BalanceAxisId =

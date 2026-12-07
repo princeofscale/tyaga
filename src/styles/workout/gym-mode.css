@@ -413,9 +413,12 @@
   }
   .workout-screen .gym-smart-warmup-btn {
     align-self: flex-start;
+    max-inline-size: 100%;
     min-height: 36px;
     padding: 6px 12px;
     font-size: 0.78rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .workout-screen .gym-pill-kind {
     display: inline-grid;

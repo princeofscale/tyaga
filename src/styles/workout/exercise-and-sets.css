@@ -643,6 +643,8 @@
     background: var(--surface);
   }
   .workout-screen .set-row.row-active {
+    border-block-start: 0;
+    border-inline: 0;
     border-block-end-color: var(--accent-line);
     background: var(--surface-2);
   }
@@ -723,8 +725,11 @@
       width: 100%;
     }
     .workout-screen .rir-quick-group {
-      grid-template-columns: 26px repeat(5, minmax(44px, 1fr));
+      grid-template-columns: repeat(5, minmax(44px, 1fr));
       width: 100%;
+    }
+    .workout-screen .rir-quick-group .steppers-label {
+      grid-column: 1 / -1;
     }
     .workout-screen .stepper-weights-group .steppers-label {
       position: absolute;

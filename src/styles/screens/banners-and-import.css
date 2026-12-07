@@ -1391,6 +1391,7 @@
     .in-workout .page-content {
           padding-top: var(--sat);
           padding-bottom: calc(24px + var(--sab));
+          padding-inline: max(18px, env(safe-area-inset-left, 0px)) max(18px, env(safe-area-inset-right, 0px));
         }
     .toast {
           bottom: calc(var(--tabbar) + var(--sab) + 72px);
@@ -1632,5 +1633,13 @@
       font-size: 0.875rem;
       line-height: 1.4;
       color: var(--text-soft);
+    }
+  .update-banner b {
+      display: block;
+      color: var(--text);
+    }
+  .update-banner .button {
+      min-height: 40px;
+      padding: 0 16px;
     }
 }

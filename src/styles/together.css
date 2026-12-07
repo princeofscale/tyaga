@@ -1,14 +1,5 @@
 @layer tokens, base, layout, components, screens, utilities;
 @layer screens {
-  @media (max-width: 640px) {
-    .workout-screen .live-strip {
-      grid-column: 1 / -1;
-      grid-row: 3;
-    }
-    .workout-screen .workout-bar:has(.live-strip) .workout-session-progress {
-      grid-row: 5;
-    }
-  }
   .room-badge, .room-badge-row {
     display: contents;
   }

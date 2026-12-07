@@ -111,12 +111,12 @@ export default function HypertrophyAuditCard({
         : "is-alert";
 
   return (
-    <section className="tel-card ha-card" aria-label="Аудит гипертрофии и SFR">
+    <section className="tel-card ha-card" aria-label="Аудит гипертрофии">
       <div className="ha-head">
         <div className="ha-title-group">
           <span className="tel-eyebrow-pill">
             <Layers size={14} aria-hidden="true" />
-            Ядро v3 · Регионы и SFR
+            Регионы мышц и эффективность
           </span>
           <h2>Аудит гипертрофии</h2>
         </div>
@@ -125,7 +125,7 @@ export default function HypertrophyAuditCard({
           {profile.longLevers ? (
             <span className="wl-meta-chip is-biomech">
               <Sparkles size={12} aria-hidden="true" />
-              SFR рычагов
+              Учёт рычагов
             </span>
           ) : null}
           {hasRoutines ? (
@@ -157,7 +157,7 @@ export default function HypertrophyAuditCard({
           <span>
             {effectiveSource === "week"
               ? "За последние 7 дней нет завершённых рабочих подходов. Запиши тренировку или переключись на «План»."
-              : "Добавь упражнения в программу — аудит сразу проверит 18 регионов и SFR."}
+              : "Добавь упражнения в программу — аудит проверит покрытие 18 регионов и нагрузку на суставы."}
           </span>
         </div>
       ) : (
@@ -196,7 +196,7 @@ export default function HypertrophyAuditCard({
 
               <div className="ha-sub-row">
                 <div className="ha-sub-meta">
-                  <span>Средний SFR</span>
+                  <span>Эффективность стимула</span>
                   <b>{fmt(report.averageSfr)} / 10</b>
                 </div>
                 <div className="ha-bar" aria-hidden="true">
@@ -206,7 +206,7 @@ export default function HypertrophyAuditCard({
 
               <div className="ha-sub-row">
                 <div className="ha-sub-meta">
-                  <span>Защита суставов (JointGuard)</span>
+                  <span>Безопасность суставов</span>
                   <b>{fmt(report.jointSafetyScore)}%</b>
                 </div>
                 <div className="ha-bar is-safety" aria-hidden="true">

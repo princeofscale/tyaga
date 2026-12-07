@@ -87,6 +87,7 @@ export default function SmartCoachPanel({
   timeZone,
   now,
   accountId,
+  bodyMassKg,
   deload,
 }: {
   workouts: Workout[];
@@ -95,18 +96,34 @@ export default function SmartCoachPanel({
   timeZone?: string;
   now?: Date;
   accountId?: string;
+  bodyMassKg?: number | null;
   deload?: DeloadPlanRecord | null;
 }) {
   const reduced = useReducedMotion();
   const [filter, setFilter] = useState<"all" | CoachInsightCategory>("all");
   const liveNow = useLiveClock();
   const effectiveNow = now ?? (localDate(liveNow, timeZone) === today ? liveNow : undefined);
-  const storeRev = useStorageRevision(["tyaga:biomechanics-profile-change", "tyaga:joint-pain-change"]);
+  const storeRev = useStorageRevision([
+    "tyaga:biomechanics-profile-change",
+    "tyaga:joint-pain-change",
+    "tyaga:nutrition-change",
+    "tyaga:avoid-exercises-change",
+    "tyaga:gym-inventory-change",
+  ]);
 
   const report = useMemo(() => {
     void storeRev;
-    return SmartCoach.analyze(workouts, routines, today, timeZone, effectiveNow, accountId, deload);
-  }, [workouts, routines, today, timeZone, effectiveNow, accountId, deload, storeRev]);
+    return SmartCoach.analyze(
+      workouts,
+      routines,
+      today,
+      timeZone,
+      effectiveNow,
+      accountId,
+      deload,
+      bodyMassKg && bodyMassKg > 0 ? { currentBodyweightKg: bodyMassKg } : undefined,
+    );
+  }, [workouts, routines, today, timeZone, effectiveNow, accountId, bodyMassKg, deload, storeRev]);
 
   const v2 = report.v2;
   const axialPct = Math.min(130, Math.round(v2.deload.axialUtilization * 100));
@@ -323,9 +340,9 @@ export default function SmartCoachPanel({
           <h3>Динамика силы (последние 3 нед. vs ранее)</h3>
           <div className="coach-trends-list">
             {report.liftTrends.slice(0, 6).map((t) => (
-              <div key={t.exerciseId} className="coach-trend-row">
+              <div key={t.key} className="coach-trend-row">
                 <div className="coach-trend-name">
-                  <b>{t.name}</b>
+                  <b>{t.name}{t.context ? ` · ${t.context}` : ""}</b>
                   <small>
                     e1RM: {fmt(t.priorE1rm)} → {fmt(t.recentE1rm)} кг · {t.sessionsCount} тр. ·{" "}
                     {t.confidence === "high"

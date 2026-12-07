@@ -68,9 +68,10 @@ test("Supplements page and Smart AI Coach work smoothly on desktop and mobile wi
   await page.getByRole("navigation", { name: "Основная навигация" }).getByRole("button", { name: "Сегодня", exact: true }).click();
   await expect(page.locator(".today-smart-card")).toHaveCount(2);
 
-  // 2. Open Smart AI Coach v2 inside Progress -> Обзор (merged tab)
+  // 2. Open the optional report inside Progress → Обзор.
   await page.getByRole("navigation", { name: "Основная навигация" }).getByRole("button", { name: "Прогресс", exact: true }).click();
   await expect(page.getByRole("tab", { name: "Обзор", exact: true })).toHaveAttribute("aria-selected", "true");
+  await page.getByText("Дополнительный анализ", { exact: true }).click();
   await expect(page.locator(".coach-v2-hero")).toBeVisible();
   await expect(page.locator(".coach-v2-hero")).toContainText(/Контроль усталости|Нужна разгрузка|Готов к прогрессу|Режим разгрузки/i);
   await expect(page.locator(".coach-ewma-bars")).toBeVisible();

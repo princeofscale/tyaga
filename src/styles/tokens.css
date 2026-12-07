@@ -20,6 +20,10 @@
     --text-soft: #c9d0e0;
     --muted: #8892aa;
     --faint: #58627a;
+    --bg-card: var(--surface);
+    --bg-soft: var(--surface-2);
+    --ink: var(--text);
+    --ink-soft: var(--text-soft);
     --line-soft: rgba(255, 255, 255, 0.06);
     --line: rgba(255, 255, 255, 0.11);
     --line-strong: rgba(255, 255, 255, 0.19);
@@ -112,4 +116,16 @@
   to {
     transform: scaleX(0);
   }
+}
+
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
 }

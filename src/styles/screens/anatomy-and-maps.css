@@ -366,9 +366,10 @@
   }
   .map-toolbar {
       display: flex;
+      flex-wrap: wrap;
       justify-content: center;
       align-items: center;
-      gap: 12px;
+      gap: 8px 12px;
       color: var(--faint);
     }
   .map-toolbar .map-view-control {

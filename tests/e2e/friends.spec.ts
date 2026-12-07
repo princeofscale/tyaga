@@ -123,6 +123,15 @@ async function fixture(
     }
     if (path === "/api/challenges" && method === "GET")
       return json({ accountId: profile.id, challenges: [] });
+    if (path === "/api/preferences") {
+      return method === "PUT"
+        ? json({
+            accountId: profile.id,
+            preferences: request.postDataJSON()?.preferences ?? null,
+            updatedAt: Date.now(),
+          })
+        : json({ accountId: profile.id, preferences: null, updatedAt: null });
+    }
     if (path === "/api/friends" && method === "GET")
       return failReads
         ? json({ error: "Нет связи. Попробуй ещё раз." }, 503)

@@ -51,6 +51,32 @@ async function preview(page: Page) {
       return json({ profile: { ...PROFILE, ...request.postDataJSON() } });
     if (path === "/api/settings" && method === "PUT") return json({ settings: DEFAULT_SETTINGS });
     if (path === "/api/machines" || path.startsWith("/api/machines/")) return json({ machines: [] });
+    if (path === "/api/preferences") {
+      return method === "PUT"
+        ? json({
+            accountId: PROFILE.id,
+            preferences: request.postDataJSON()?.preferences ?? null,
+            updatedAt: Date.now(),
+          })
+        : json({ accountId: PROFILE.id, preferences: null, updatedAt: null });
+    }
+    if (path === "/api/nutrition") {
+      return method === "PUT"
+        ? json({
+            accountId: PROFILE.id,
+            state: request.postDataJSON()?.state ?? null,
+            updatedAt: Date.now(),
+          })
+        : json({ accountId: PROFILE.id, state: null, updatedAt: null });
+    }
+    if (path === "/api/nutrition/checkins") {
+      return method === "POST"
+        ? json({
+            accountId: PROFILE.id,
+            checkin: request.postDataJSON()?.checkin ?? null,
+          })
+        : json({ accountId: PROFILE.id, checkins: [] });
+    }
     unexpected.push(method + " " + path);
     return json({ error: "no fixture" }, 503);
   });

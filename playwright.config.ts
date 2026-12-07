@@ -1,6 +1,7 @@
 import { defineConfig } from "@playwright/test";
 
 const visualMode = process.env.TYAGA_PLAYWRIGHT_MODE === "visual";
+const visualSpecs = ["**/design.spec.ts", "**/visual-extra.spec.ts"];
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -34,13 +35,13 @@ export default defineConfig({
     ? [
         {
           name: "visual",
-          testMatch: /(design|visual-extra)\.spec\.ts/,
+          testMatch: visualSpecs,
         },
       ]
     : [
         {
           name: "app",
-          testIgnore: /(design|visual-extra)\.spec\.ts/,
+          testIgnore: visualSpecs,
         },
       ],
   webServer: visualMode

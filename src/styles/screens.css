@@ -1,6 +1,6 @@
 @layer tokens, base, layout, components, screens, utilities;
 @import "./screens/core-screens.css";
-@import "./screens/tools-modals.css";
+@import "./screens/calculators-and-tools.css";
 @import "./screens/dashboard-shell.css";
-@import "./screens/history-library.css";
+@import "./screens/history-list.css";
 @import "./screens/features-v3.css";

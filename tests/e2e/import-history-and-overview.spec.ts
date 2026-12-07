@@ -209,8 +209,9 @@ test("R05-REQ05: «Обзор» — «6 месяцев», «Год», «Всё»
 
   await period.getByRole("button", { name: "6 месяцев", exact: true }).click();
   await expect(page.locator(".overview-period")).toContainText("За 6 месяцев: 10 мая 2026 — 10 нояб. 2026");
+  const trainingCount = page.getByRole("region", { name: "Сводка прогресса" }).getByRole("definition").first();
   const inSix = count((s) => s.date >= "2026-05-10");
-  await expect(page.locator(".progress-metric").first()).toContainText(String(inSix));
+  await expect(trainingCount).toHaveText(String(inSix));
 
   await period.getByRole("button", { name: "Год", exact: true }).click();
   await expect(page.locator(".overview-period")).toContainText("За год: 10 нояб. 2025 — 10 нояб. 2026");
@@ -225,11 +226,11 @@ test("R05-REQ05: «Обзор» — «6 месяцев», «Год», «Всё»
   expect(axis).toMatch(/июл|июн/);
   await expect(chart.locator(".weekly-trend-years")).toContainText("2025");
   await expect(chart.locator(".weekly-trend-years")).toContainText("2026");
-  await expect(page.locator(".progress-metric").first()).toContainText(String(count((s) => s.date >= "2025-11-10")));
+  await expect(trainingCount).toHaveText(String(count((s) => s.date >= "2025-11-10")));
 
   await period.getByRole("button", { name: "Всё", exact: true }).click();
   await expect(page.locator(".overview-period")).toContainText("За всё время");
-  await expect(page.locator(".progress-metric").first()).toContainText("240");
+  await expect(trainingCount).toHaveText("240");
   expect(await overflow(page)).toBeLessThanOrEqual(0);
   await page.setViewportSize({ width: 360, height: 800 });
   expect(await overflow(page)).toBeLessThanOrEqual(0);
@@ -263,20 +264,20 @@ test("R05-REQ02: «Мышцы» говорят «не учтено», «Мои»
   for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Предыдущая неделя", exact: true }).click();
   const note = page.locator(".zones-unmarked").first();
   await expect(note).toContainText("Не учтено: 3 упражнения, 9 подходов");
-  const core = page.locator(".muscle-row", { hasText: "Пресс" });
-  await expect(core.locator("b")).toContainText("0");
-  expect(await core.locator("b").innerText()).toMatch(/^0\s*\/\s*6/);
+  const core = page.locator(".mv-row-card", { hasText: "Пресс" });
+  await expect(core.locator(".mv-row-nums b")).toContainText("0");
+  expect(await core.locator(".mv-row-nums").innerText()).toMatch(/^0\s*\/\s*цель\s*8/);
 
   // Переход к разметке: «Мои» сразу в режиме разметки.
   await note.getByRole("button", { name: "Разметить", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Упражнения", exact: true })).toBeVisible();
   const panel = page.getByRole("region", { name: "Массовая разметка" });
   await expect(panel).toBeVisible();
-  await expect(page.locator(".bulk-head")).toContainText("Без разметки мышц: 3 из 3");
+  await expect(panel.getByRole("button", { name: "Без разметки (3)", exact: true })).toBeVisible();
   // Выбираем два на пресс (не все три) и назначаем группу за одно действие.
   await page.getByLabel("Выбрать Cable Crunch", { exact: true }).check();
   await page.getByLabel("Выбрать Ab Twist", { exact: true }).check();
-  await expect(panel).toContainText("Выбрано 2");
+  await expect(panel).toContainText("Выбрано: 2");
   await panel.getByRole("button", { name: "Группа мышц", exact: false }).first().click();
   await page.getByRole("option", { name: "Пресс", exact: true }).click();
   await panel.getByRole("button", { name: "Назначить группу", exact: true }).click();
@@ -284,14 +285,14 @@ test("R05-REQ02: «Мышцы» говорят «не учтено», «Мои»
   expect(app.customPuts).toHaveLength(2);
   // Происхождение импорта и название остались.
   expect(app.customs.filter((e) => e.custom?.declaredZones.includes("core" as never)).map((e) => e.custom?.origin)).toEqual(["strong", "strong"]);
-  await expect(page.locator(".bulk-head")).toContainText("Без разметки мышц: 1 из 3");
+  await expect(panel.getByRole("button", { name: "Без разметки (1)", exact: true })).toBeVisible();
 
   // Третье — «это то же, что…» упражнение каталога (мышцы берутся оттуда, история остаётся при нём).
   await page.getByLabel("Выбрать Strange Row", { exact: true }).check();
-  await panel.getByRole("button", { name: "Это то же, что…", exact: false }).first().click();
+  await panel.getByRole("button", { name: "Аналог из каталога", exact: false }).first().click();
   await page.getByRole("listbox").last().getByRole("searchbox").or(page.getByLabel("Поиск в списке")).first().fill("Тяга горизонтального");
   await page.getByRole("option", { name: "Тяга горизонтального блока", exact: true }).click();
-  await panel.getByRole("button", { name: "Назначить упражнение каталога", exact: true }).click();
+  await panel.getByRole("button", { name: "Привязать", exact: true }).click();
   await expect(panel.locator(".bulk-result")).toContainText("Размечено 1 из 1");
   expect(app.customs.find((e) => e.name === "Strange Row")!.custom?.basedOnExerciseId).toBe("row");
 
@@ -301,7 +302,7 @@ test("R05-REQ02: «Мышцы» говорят «не учтено», «Мои»
   // Выбранная неделя (19–25 окт.) сохраняется: возвращаться по неделям заново не нужно.
   await expect(page.locator(".week-selector")).toContainText("19 окт");
   await expect(page.locator(".zones-unmarked")).toHaveCount(0);
-  expect(await page.locator(".muscle-row", { hasText: "Пресс" }).locator("b").innerText()).toMatch(/^6\s*\/\s*6/);
+  expect(await page.locator(".mv-row-card", { hasText: "Пресс" }).locator(".mv-row-nums").innerText()).toMatch(/^6\s*\/\s*цель\s*8/);
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 });
 
@@ -405,7 +406,7 @@ test("QA-R05-01/06/07/08: «Активных недель» = 53 − «Пуст�
   }
   // Карточка не текущего года: «15 нояб. 2025» с точкой, без ISO.
   await search.fill("15 нояб 2025");
-  await expect(page.locator(".session-date").first()).toHaveText(/^15\s*нояб\.\s*2025$/);
+  await expect(page.locator(".session-date").first().locator("b, span, .session-year")).toHaveText(["15", "нояб.", "2025"]);
   expect(await page.locator("main").innerText()).not.toMatch(/\d{4}-\d{2}-\d{2}/);
 });
 
@@ -445,14 +446,14 @@ test("QA-R05-03/04: упражнение каталога без мышц раз
   await expect(panel).toBeVisible();
   // «Разметить» ведёт и к упражнению каталога без мышц.
   const gaps = page.getByRole("region", { name: "Из каталога без мышц" });
-  await expect(gaps).toContainText("Из каталога без мышц · 1");
+  await expect(gaps).toContainText("Из каталога без разметки (1)");
   await expect(gaps).toContainText("Тяга Т-грифа — вариант");
 
-  // QA-R05-04: «Выбрать без разметки» не берёт размеченное, замена — только с подтверждением.
-  await panel.getByRole("button", { name: /^Выбрать без разметки/ }).click();
-  await expect(panel).toContainText("Выбрано 2");
+  // QA-R05-04: «Без разметки» не берёт размеченное, замена — только с подтверждением.
+  await panel.getByRole("button", { name: /^Без разметки \(/ }).click();
+  await expect(panel).toContainText("Выбрано: 2");
   await page.getByLabel("Выбрать Dip Mine", { exact: true }).check();
-  await expect(panel).toContainText("Выбрано 3");
+  await expect(panel).toContainText("Выбрано: 3");
   await panel.getByRole("button", { name: "Группа мышц", exact: false }).first().click();
   await page.getByRole("option", { name: "Пресс", exact: true }).click();
   await panel.getByRole("button", { name: "Назначить группу", exact: true }).click();

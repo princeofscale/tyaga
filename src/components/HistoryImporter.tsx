@@ -1,5 +1,9 @@
 import { useBodyweight } from "../state/bodyweightStore";
 import { JournalBackup, type ProfileBackup } from "../domain/JournalBackup";
+import { NutritionStore } from "../domain/AdaptiveNutritionEngine";
+import { UserPreferences } from "../domain/UserPreferences";
+import { NutritionSync } from "../services/NutritionSync";
+import { PreferencesSync } from "../services/PreferencesSync";
 import type { ThemeId } from "../lib/theme";
 import { useMemo, useRef, useState } from "react";
 import { FileUp, Import, ShieldCheck } from "lucide-react";
@@ -73,6 +77,10 @@ export default function HistoryImporter({
     [weightEach, setWeightEach] = useState<"yes" | "no">("yes"),
     [replaceImported, setReplaceImported] = useState(true),
     [restoreExtras, setRestoreExtras] = useState(true),
+    [restoreNutrition, setRestoreNutrition] = useState(true),
+    [replaceNutrition, setReplaceNutrition] = useState(false),
+    [restorePreferences, setRestorePreferences] = useState(true),
+    [replacePreferences, setReplacePreferences] = useState(false),
     [restoreSettings, setRestoreSettings] = useState(false);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -185,6 +193,25 @@ export default function HistoryImporter({
     const m = JournalBackup.merge(journal.tracker.getEntries(), preview.extras.bodyweight.entries);
     return { added: m.added, same: m.same, differs: m.conflictDates.length };
   }, [preview, journal]);
+  const nutritionPlan = useMemo(() => {
+    const incoming = preview?.extras?.nutrition;
+    if (!incoming) return null;
+    const store = new NutritionStore(journal.ownerAccountId);
+    const current = store.readRaw(localDate(new Date(), timeZone));
+    const m = JournalBackup.mergeNutrition(current, incoming, false);
+    return {
+      added: m.added,
+      same: m.same,
+      differs: m.conflictDates.length,
+      profileNew: current === null,
+    };
+  }, [preview, journal, timeZone]);
+  const prefsPlan = useMemo(() => {
+    const incoming = preview?.extras?.preferences;
+    if (!incoming) return null;
+    const current = UserPreferences.readLocal(journal.ownerAccountId);
+    return JournalBackup.mergePreferences(current, incoming, false);
+  }, [preview, journal]);
   const plan = useMemo(() => {
     if (!preview || preview.format !== "tyaga" || !existing) return null;
     const workouts = RestorePlan.workouts(preview.workouts, existing.workouts);
@@ -255,6 +282,34 @@ export default function HistoryImporter({
             )
           : null;
       if (restored) void journal.sync();
+      const nutritionRestored = (() => {
+        const incoming = prepared.extras?.nutrition;
+        if (!restoreNutrition || !incoming) return null;
+        const nStore = new NutritionStore(journal.ownerAccountId);
+        const current = nStore.readRaw(localDate(new Date(), timeZone));
+        const merged = JournalBackup.mergeNutrition(current, incoming, replaceNutrition);
+        const changed = merged.profileUpdated || merged.added > 0 || (replaceNutrition && merged.conflictDates.length > 0);
+        if (changed) {
+          nStore.save(merged.state);
+          void new NutritionSync(journal.ownerAccountId).push(merged.state);
+        }
+        return { ...merged, changed };
+      })();
+      const prefsRestored = (() => {
+        const incoming = prepared.extras?.preferences;
+        if (!restorePreferences || !incoming) return null;
+        const current = UserPreferences.readLocal(journal.ownerAccountId);
+        const merged = JournalBackup.mergePreferences(current, incoming, replacePreferences);
+        const changed =
+          merged.notesAdded > 0 ||
+          merged.supplementsAdded > 0 ||
+          merged.settingsChanged;
+        if (changed) {
+          UserPreferences.writeLocal(journal.ownerAccountId, merged.merged);
+          void new PreferencesSync(journal.ownerAccountId).push(merged.merged);
+        }
+        return { ...merged, changed };
+      })();
       await onComplete({
         ...(restoreProfile && prepared.extras?.profile
           ? { profile: prepared.extras.profile }
@@ -281,12 +336,27 @@ export default function HistoryImporter({
           `${label}: добавлено ${added}` + (t ? `, уже есть ${t.same}, отличаются ${t.differs}` : "");
         const lines = [tally("Тренировки", added, plan?.workouts)];
         if (restored) lines.push(`Вес: добавлено ${restored.added}${restored.conflictDates.length ? (replaceWeight ? `, заменено ${restored.conflictDates.length}` : `, отличаются ${restored.conflictDates.length}, остались твои`) : ""}`);
+        if (nutritionRestored) {
+          lines.push(
+            `Питание: добавлено ${nutritionRestored.added}${nutritionRestored.profileUpdated ? ", настройки обновлены" : ""}${nutritionRestored.conflictDates.length ? (replaceNutrition ? `, заменено ${nutritionRestored.conflictDates.length}` : `, отличаются ${nutritionRestored.conflictDates.length}, остались твои`) : ""}`,
+          );
+        }
+        if (prefsRestored) {
+          lines.push(
+            `Настройки зала и добавки: заметок +${prefsRestored.notesAdded}, добавок +${prefsRestored.supplementsAdded}${prefsRestored.settingsChanged ? ", параметры обновлены" : ""}`,
+          );
+        }
         if (restoreExtras && plan) {
           if (plan.routines.total) lines.push(tally("Программы", plan.routines.added, plan.routines));
           if (plan.customs.total) lines.push(tally("Свои упражнения", plan.customs.added, plan.customs));
           if (plan.favorites.total) lines.push(tally("Избранное", plan.favorites.added, plan.favorites));
         }
-        const anything = added > 0 || (restored?.added ?? 0) > 0 || (restoreExtras && plan && (plan.routines.added + plan.customs.added + plan.favorites.added) > 0);
+        const anything =
+          added > 0 ||
+          (restored?.added ?? 0) > 0 ||
+          Boolean(nutritionRestored?.changed) ||
+          Boolean(prefsRestored?.changed) ||
+          (restoreExtras && plan && (plan.routines.added + plan.customs.added + plan.favorites.added) > 0);
         setFinished([anything ? "Восстановление завершено." : `Ничего не добавлено: ${plan?.nothing ? plan.nothing.replace("Ничего нового: ", "") : "всё из копии уже в аккаунте"}.`, ...lines]);
       }
     } catch (e) {
@@ -883,6 +953,68 @@ export default function HistoryImporter({
                   />
                   Восстановить ориентиры и настройки из файла
                 </label>
+              ) : null}
+              {preview.extras.nutrition ? (
+                <section className="backup-weight-preview" aria-label="Питание в резервной копии">
+                  <h3>Питание и дневник: {preview.extras.nutrition.logs.length}</h3>
+                  {nutritionPlan ? (
+                    <p className="tiny">
+                      {nutritionPlan.profileNew ? "Новый профиль · " : ""}
+                      {RestorePlan.words({ total: preview.extras.nutrition.logs.length, ...nutritionPlan })}
+                    </p>
+                  ) : null}
+                  <label className="check-label">
+                    <input
+                      type="checkbox"
+                      disabled={busy}
+                      checked={restoreNutrition}
+                      onChange={(e) => setRestoreNutrition(e.target.checked)}
+                    />
+                    Восстановить настройки питания и дневник калорий
+                  </label>
+                  {restoreNutrition ? (
+                    <label className="check-label">
+                      <input
+                        type="checkbox"
+                        disabled={busy}
+                        checked={replaceNutrition}
+                        onChange={(e) => setReplaceNutrition(e.target.checked)}
+                      />
+                      При различиях использовать настройки и записи из файла
+                    </label>
+                  ) : null}
+                </section>
+              ) : null}
+              {preview.extras.preferences ? (
+                <section className="backup-weight-preview" aria-label="Заметки, добавки и настройки зала в копии">
+                  <h3>Заметки, добавки и инвентарь</h3>
+                  {prefsPlan ? (
+                    <p className="tiny">
+                      Новых заметок: {prefsPlan.notesAdded} · новых добавок: {prefsPlan.supplementsAdded}
+                      {prefsPlan.conflicts ? ` · отличаются: ${prefsPlan.conflicts}` : ""}
+                    </p>
+                  ) : null}
+                  <label className="check-label">
+                    <input
+                      type="checkbox"
+                      disabled={busy}
+                      checked={restorePreferences}
+                      onChange={(e) => setRestorePreferences(e.target.checked)}
+                    />
+                    Восстановить заметки к упражнениям, добавки и инвентарь
+                  </label>
+                  {restorePreferences ? (
+                    <label className="check-label">
+                      <input
+                        type="checkbox"
+                        disabled={busy}
+                        checked={replacePreferences}
+                        onChange={(e) => setReplacePreferences(e.target.checked)}
+                      />
+                      При различиях перезаписать заметки и инвентарь из файла
+                    </label>
+                  ) : null}
+                </section>
               ) : null}
             </div>
           ) : null}

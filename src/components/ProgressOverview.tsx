@@ -1,8 +1,6 @@
-import { useMemo, useState } from "react";
-import { m, useReducedMotion } from "motion/react";
-import { Activity, Dumbbell, Flame, Layers, TrendingUp } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ProgressOverview as Overview, OVERVIEW_PERIODS, type OverviewPeriod } from "../domain/ProgressOverview";
-import { PersonalRecordsCalculator } from "../domain/PersonalRecords";
+import { browserTimeZone } from "../lib/calendar";
 import { StrengthTotal } from "../domain/StrengthTotal";
 import { DAY_NAMES } from "../domain/TrainingProgram";
 import { DateText } from "../domain/DateText";
@@ -12,78 +10,109 @@ import StrengthTotalCard from "./StrengthTotalCard";
 import StrengthForecastCard from "./StrengthForecastCard";
 import WeakLinkRadarCard from "./WeakLinkRadarCard";
 import HypertrophyAuditCard from "./HypertrophyAuditCard";
-import { quantityWord } from "../lib/quantity";
+import { quantity } from "../lib/quantity";
 import type { Workout, Settings, Routine } from "../lib/model";
-import "../styles/progress.css";
+
+function AnalysisSection({
+  title,
+  hint,
+  initiallyOpen = false,
+  children,
+}: {
+  title: string;
+  hint?: string;
+  initiallyOpen?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(initiallyOpen);
+  const summary = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (!initiallyOpen) return;
+    setOpen(true);
+    const id = requestAnimationFrame(() => {
+      summary.current?.focus({ preventScroll: true });
+      summary.current?.scrollIntoView({ block: "start" });
+    });
+    return () => cancelAnimationFrame(id);
+  }, [initiallyOpen]);
+
+  return (
+    <details className="progress-disclosure" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary ref={summary}>
+        {hint ? (
+          <>
+            <span>{title}</span>
+            <small>{hint}</small>
+          </>
+        ) : (
+          title
+        )}
+      </summary>
+      {open ? <div className="tel-panel progress-analysis-body">{children}</div> : null}
+    </details>
+  );
+}
+
+const percent = (value: number) => (value > 0 ? "+" : "") + value + "%";
+const signedInt = (value: number) => (value > 0 ? `+${value}` : `${value}`);
 
 export default function ProgressOverview({
   accountId,
   workouts,
-  routines = [],
+  routines,
   today,
   settings,
   bodyMassKg,
   onStrength,
   onOpenExerciseDetail,
+  openAnalysis,
+  coach,
 }: {
-  accountId?: string;
+  accountId: string;
   workouts: Workout[];
-  routines?: Routine[];
-  today?: string;
+  routines: Routine[];
+  today: string;
   settings: Settings;
-  bodyMassKg?: number | null;
+  bodyMassKg: number | null;
   onStrength: (key: string) => void;
-  onOpenExerciseDetail?: (exerciseId: string) => void;
+  onOpenExerciseDetail: (exerciseId: string) => void;
+  openAnalysis: boolean;
+  coach: ReactNode;
 }) {
   const [period, setPeriod] = useState<OverviewPeriod>("4w");
-  const reduced = useReducedMotion();
-  const zone = settings.timeZone ?? "UTC";
-  const days = useMemo(() => Overview.days(period, workouts, zone), [period, workouts, zone]);
-  const data = useMemo(() => Overview.calculate(workouts, days, zone), [workouts, days, zone]);
-  const long = days > 84;
-  const buckets = useMemo(
-    () => (long ? Overview.weekly(data.current, data.start, data.end, zone) : []),
-    [long, data, zone],
-  );
-  const totalSummary = useMemo(
-    () => StrengthTotal.fromWorkouts(workouts, zone, bodyMassKg),
-    [workouts, zone, bodyMassKg],
-  );
-  const pulse = useMemo(() => StrengthTotal.weekdayPulse(data.current, zone), [data, zone]);
-  const streak = useMemo(
-    () => new PersonalRecordsCalculator(workouts).calculateStreak(zone),
-    [workouts, zone],
-  );
-  const label = OVERVIEW_PERIODS.find((p) => p.id === period)!.label.toLowerCase();
+  const [compareOpen, setCompareOpen] = useState(false);
+  const zone = settings.timeZone ?? browserTimeZone();
+  const summary = useMemo(() => {
+    const now = new Date();
+    const days = Overview.days(period, workouts, zone, now, today);
+    const data = Overview.calculate(workouts, days, zone, now, today);
+    const buckets = data.workouts ? Overview.weekly(data.current, data.start, data.end, zone, now) : [];
+    const pulse = StrengthTotal.weekdayPulse(data.current, zone, now);
+    return { data, buckets, pulse };
+  }, [period, workouts, zone, today]);
+  const { data, buckets, pulse } = summary;
+  const total = useMemo(() => StrengthTotal.fromWorkouts(workouts, zone, bodyMassKg), [workouts, zone, bodyMassKg]);
+  const selectedPeriod = OVERVIEW_PERIODS.find((p) => p.id === period)!;
+  const periodLabel = period === "all" ? "За всё время" : "За " + selectedPeriod.label.toLowerCase();
 
   return (
     <div className="progress-overview tel-panel">
-      {/* Hero-блок в стиле ИИ-анализа */}
-      <m.section
-        className="tel-hero is-single"
-        aria-label="Сводка прогресса"
-        initial={reduced ? false : { opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-      >
-        <div className="tel-card-head">
-          <div style={{ display: "grid", gap: 6 }}>
-            <span className="tel-eyebrow-pill">
-              <Activity size={14} aria-hidden="true" />
-              Сводка · {period === "all" ? "всё время" : label}
-            </span>
-            <h2 style={{ margin: 0, fontSize: "clamp(1.3rem, 1rem + 1vw, 1.7rem)" }}>
-              <time dateTime={data.start}>{DateText.day(data.start)}</time> —{" "}
+      <section className="tel-card progress-summary" aria-label="Сводка прогресса">
+        <header className="progress-summary-head">
+          <div>
+            <h2>Сводка за период</h2>
+            <p className="overview-period progress-caption">
+              {periodLabel}: <time dateTime={data.start}>{DateText.day(data.start)}</time> —{" "}
               <time dateTime={data.end}>{DateText.day(data.end)}</time>
-            </h2>
+            </p>
           </div>
-
-          <div className="tel-pill-row" role="group" aria-label="Период прогресса">
+          <div className="tel-pill-row is-wrap" role="group" aria-label="Период прогресса">
             {OVERVIEW_PERIODS.map((p) => (
               <button
                 key={p.id}
                 type="button"
-                className={`tel-pill-btn${p.id === period ? " active" : ""}`}
+                className="tel-pill-btn"
                 aria-pressed={p.id === period}
                 onClick={() => setPeriod(p.id)}
               >
@@ -91,167 +120,162 @@ export default function ProgressOverview({
               </button>
             ))}
           </div>
-        </div>
+        </header>
 
-        {data.bestGrowth && long ? (
-          <div className="coach-next-chip">
-            <TrendingUp size={15} aria-hidden="true" />
-            <b>Лидер роста:</b>
-            <span>{data.bestGrowth.name}</span>
-            <span className="coach-rir-badge">
-              {data.bestGrowth.percent > 0 ? "+" : ""}
-              {data.bestGrowth.percent}%
-            </span>
-          </div>
-        ) : null}
-      </m.section>
-
-      {/* 4 карточки телеметрии (как в ИИ-анализе) */}
-      <section className="tel-metric-grid" aria-label="Ключевые показатели">
-        <m.article
-          className="tel-metric-card"
-          initial={reduced ? false : { opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2 }}
-        >
-          <span className="tel-metric-label">
-            <Dumbbell size={13} aria-hidden="true" />
-            Тренировки
-          </span>
-          <b className="tel-metric-val">{data.workouts}</b>
-          <span className="tel-metric-sub">
-            Недель с залом: {data.activeWeeks} из {data.totalWeeks}
-          </span>
-        </m.article>
-
-        <m.article
-          className={`tel-metric-card${data.strengthChange !== null && data.strengthChange > 0 ? " is-accent" : ""}`}
-          initial={reduced ? false : { opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2, delay: reduced ? 0 : 0.04 }}
-        >
-          <span className="tel-metric-label">
-            <TrendingUp size={13} aria-hidden="true" />
-            Сила (e1RM)
-          </span>
-          <b className="tel-metric-val">
-            {data.strengthChange === null
-              ? "—"
-              : `${data.strengthChange > 0 ? "+" : ""}${data.strengthChange}%`}
-          </b>
-          <span className="tel-metric-sub">
-            {data.comparedLifts
-              ? `${data.comparedLifts} ${quantityWord(data.comparedLifts, "движение", "движения", "движений")}`
-              : "Нужно больше данных"}
-          </span>
-        </m.article>
-
-        <m.article
-          className="tel-metric-card"
-          initial={reduced ? false : { opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2, delay: reduced ? 0 : 0.08 }}
-        >
-          <span className="tel-metric-label">
-            <Layers size={13} aria-hidden="true" />
-            Рабочие подходы
-          </span>
-          <b className="tel-metric-val">{data.sets}</b>
-          <span className="tel-metric-sub" title={data.volumeKg > 0 ? undefined : VolumeLabel.reason(data.volumeOmitted)}>
-            {VolumeLabel.overview(data.volumeKg, data.volumeOmitted)}
-            {data.workloadChange !== null
-              ? ` · ${data.workloadChange > 0 ? "+" : ""}${data.workloadChange}%`
-              : ""}
-          </span>
-        </m.article>
-
-        <m.article
-          className="tel-metric-card"
-          initial={reduced ? false : { opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2, delay: reduced ? 0 : 0.12 }}
-        >
-          <span className="tel-metric-label">
-            <Flame size={13} aria-hidden="true" />
-            Серия недель
-          </span>
-          <b className="tel-metric-val">
-            {streak.currentWeekStreak} <small>нед.</small>
-          </b>
-          <span className="tel-metric-sub">Рекорд: {streak.bestWeekStreak} нед.</span>
-        </m.article>
-      </section>
-
-      <StrengthTotalCard
-        summary={totalSummary}
-        bodyMassKg={bodyMassKg}
-        onOpenLift={onStrength}
-      />
-
-      <StrengthForecastCard
-        accountId={accountId}
-        workouts={workouts}
-        timeZone={zone}
-        bodyMassKg={bodyMassKg}
-        onOpenLift={onStrength}
-      />
-
-      <WeakLinkRadarCard
-        accountId={accountId}
-        workouts={workouts}
-        timeZone={zone}
-        bodyMassKg={bodyMassKg}
-        onOpenExerciseDetail={onOpenExerciseDetail}
-      />
-
-      <HypertrophyAuditCard
-        accountId={accountId}
-        workouts={workouts}
-        routines={routines}
-        today={today}
-        timeZone={zone}
-        bodyMassKg={bodyMassKg}
-        onOpenExerciseDetail={onOpenExerciseDetail}
-      />
-
-      <section className="pulse-strip" aria-label="Дни тренировок">
-        <div className="pulse-streak">
-          <div className="pulse-streak-icon" aria-hidden="true">
-            <Flame size={20} />
-          </div>
-          <div className="pulse-streak-copy">
-            <strong>Ритм недели</strong>
-            <span>Чаще всего тренируешься по выбранным дням</span>
-          </div>
-        </div>
-        <div className="pulse-days" aria-label="Распределение тренировок по дням недели">
-          {DAY_NAMES.map((day, idx) => {
-            const count = pulse.counts[idx];
-            const ratio = pulse.max > 0 ? count / pulse.max : 0;
-            const isPeak = pulse.peakWeekday === idx && count > 0;
-            return (
-              <div
-                key={day}
-                className={`pulse-day${isPeak ? " is-peak" : ""}${count === 0 ? " is-empty" : ""}`}
-                title={`${day}: ${count}`}
-              >
-                <div className="pulse-day-track" aria-hidden="true">
-                  <m.span
-                    className="pulse-day-bar"
-                    style={{ height: `${count > 0 ? Math.max(18, Math.round(ratio * 100)) : 12}%` }}
-                    initial={reduced ? false : { scaleY: 0 }}
-                    animate={{ scaleY: 1 }}
-                    transition={{ duration: reduced ? 0 : 0.32, delay: reduced ? 0 : idx * 0.025 }}
-                  />
+        {data.workouts ? (
+          <dl className="progress-metrics">
+            <div>
+              <dt>Тренировки</dt>
+              <dd>{data.workouts}</dd>
+              <dd className="progress-caption">Активных недель: {data.activeWeeks} из {data.totalWeeks}</dd>
+            </div>
+            <div>
+              <dt>Рабочие подходы</dt>
+              <dd>{data.sets}</dd>
+              {data.workloadChange !== null ? (
+                <dd className="progress-caption">{percent(data.workloadChange)} к прошлому периоду</dd>
+              ) : null}
+            </div>
+            <div>
+              <dt>Тоннаж</dt>
+              <dd>{VolumeLabel.short(data.volumeKg)}</dd>
+              <dd className="progress-caption">
+                {VolumeLabel.overviewCaption(data.volumeKg, data.volumeUnknown)}
+              </dd>
+            </div>
+            <div>
+              <dt>Изменение 1ПМ</dt>
+              <dd>{data.strengthChange === null ? "—" : percent(data.strengthChange)}</dd>
+              <dd className="progress-caption">
+                {data.comparedLifts
+                  ? "Оценка к прошлому периоду · " + quantity(data.comparedLifts, "упражнение", "упражнения", "упражнений")
+                  : period === "all"
+                    ? "За весь журнал"
+                    : "Нет сопоставимых записей"}
+              </dd>
+            </div>
+          </dl>
+        ) : <p className="progress-caption">За этот период нет рабочих подходов.</p>}
+        {period !== "all" && (data.workouts > 0 || data.previousWorkouts > 0) ? (
+          <details
+            className="progress-disclosure progress-period-compare"
+            open={compareOpen}
+            onToggle={(event) => setCompareOpen(event.currentTarget.open)}
+          >
+            <summary>Сравнить с прошлым периодом</summary>
+            {compareOpen ? (
+              <div className="progress-compare-body">
+                <p className="progress-caption">
+                  Текущий: {DateText.day(data.start)} — {DateText.day(data.end)} · Прошлый:{" "}
+                  {DateText.day(data.previousStart)} — {DateText.day(data.previousEnd)}
+                </p>
+                <div className="progress-compare-table" role="table" aria-label="Сравнение периодов">
+                  <div className="progress-compare-row is-head" role="row">
+                    <span role="columnheader">Показатель</span>
+                    <span role="columnheader">Текущий</span>
+                    <span role="columnheader">Прошлый</span>
+                    <span role="columnheader">Дельта</span>
+                  </div>
+                  <div className="progress-compare-row" role="row">
+                    <span role="rowheader">Тренировки</span>
+                    <span role="cell">{data.workouts}</span>
+                    <span role="cell">{data.previousWorkouts}</span>
+                    <span role="cell">{signedInt(data.workouts - data.previousWorkouts)}</span>
+                  </div>
+                  <div className="progress-compare-row" role="row">
+                    <span role="rowheader">Подходы</span>
+                    <span role="cell">{data.sets}</span>
+                    <span role="cell">{data.previousSets}</span>
+                    <span role="cell">
+                      {data.workloadChange !== null ? percent(data.workloadChange) : "—"}
+                    </span>
+                  </div>
+                  <div className="progress-compare-row" role="row">
+                    <span role="rowheader">Тоннаж</span>
+                    <span role="cell">{VolumeLabel.short(data.volumeKg)}</span>
+                    <span role="cell">{VolumeLabel.short(data.previousVolumeKg)}</span>
+                    <span role="cell">
+                      {data.volumeChange !== null ? percent(data.volumeChange) : "—"}
+                    </span>
+                  </div>
+                  <div className="progress-compare-row" role="row">
+                    <span role="rowheader">1ПМ</span>
+                    <span role="cell">{data.comparedLifts ? `${data.comparedLifts} упр.` : "—"}</span>
+                    <span role="cell">—</span>
+                    <span role="cell">
+                      {data.strengthChange !== null ? percent(data.strengthChange) : "—"}
+                    </span>
+                  </div>
                 </div>
-                <span>{day}</span>
               </div>
-            );
-          })}
-        </div>
+            ) : null}
+          </details>
+        ) : null}
       </section>
 
-      {long ? <WeeklyTrendChart buckets={buckets} /> : null}
+      {buckets.length ? (
+        <>
+          <WeeklyTrendChart buckets={buckets} />
+          <section className="pulse-strip" aria-label="Дни тренировок">
+            <h2>По дням недели</h2>
+            <dl className="pulse-days">
+              {DAY_NAMES.map((day, index) => {
+                const count = pulse.counts[index];
+                return (
+                  <div className="pulse-day" key={day}>
+                    <dt>{day}</dt>
+                    <dd>
+                      {count}
+                      <span className="pulse-day-track" aria-hidden="true">
+                        <span className="pulse-day-bar" style={{ height: `${count ? (count / pulse.max) * 100 : 0}%` }} />
+                      </span>
+                    </dd>
+                  </div>
+                );
+              })}
+            </dl>
+          </section>
+        </>
+      ) : null}
+
+      <StrengthTotalCard summary={total} bodyMassKg={bodyMassKg} onOpenLift={onStrength} />
+
+      <section className="progress-analysis-accordion" aria-label="Дополнительный анализ">
+        <AnalysisSection title="Дополнительный анализ" initiallyOpen={openAnalysis}>
+          {coach}
+        </AnalysisSection>
+        <AnalysisSection title="Разряд DOTS и прогноз целей" hint="Присед, жим, тяга">
+          <StrengthForecastCard
+            accountId={accountId}
+            workouts={workouts}
+            today={today}
+            timeZone={zone}
+            bodyMassKg={bodyMassKg}
+            onOpenLift={onStrength}
+          />
+        </AnalysisSection>
+        <AnalysisSection title="Пропорции силы и слабые звенья" hint="6 осей баланса">
+          <WeakLinkRadarCard
+            accountId={accountId}
+            workouts={workouts}
+            today={today}
+            timeZone={zone}
+            bodyMassKg={bodyMassKg}
+            onOpenExerciseDetail={onOpenExerciseDetail}
+          />
+        </AnalysisSection>
+        <AnalysisSection title="Аудит гипертрофии" hint="Регионы мышц и безопасность">
+          <HypertrophyAuditCard
+            accountId={accountId}
+            workouts={workouts}
+            routines={routines}
+            today={today}
+            timeZone={zone}
+            bodyMassKg={bodyMassKg}
+            onOpenExerciseDetail={onOpenExerciseDetail}
+          />
+        </AnalysisSection>
+      </section>
     </div>
   );
 }

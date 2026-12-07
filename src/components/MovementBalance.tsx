@@ -2,10 +2,18 @@ import { useMemo } from "react";
 import { PersonalRecordsCalculator } from "../domain/PersonalRecords";
 import type { Workout } from "../lib/model";
 
-export default function MovementBalance({ workouts }: { workouts: Workout[] }) {
+export default function MovementBalance({
+  workouts,
+  timeZone,
+  options,
+}: {
+  workouts: Workout[];
+  timeZone?: string;
+  options?: { maxRir?: number };
+}) {
   const r = useMemo(
-    () => new PersonalRecordsCalculator(workouts).calculateRatios(),
-    [workouts],
+    () => new PersonalRecordsCalculator(workouts).calculateRatios(timeZone, options),
+    [workouts, timeZone, options],
   );
   const ppTotal = r.pushSets + r.pullSets;
   const ulTotal = r.upperSets + r.lowerSets;
@@ -22,11 +30,11 @@ export default function MovementBalance({ workouts }: { workouts: Workout[] }) {
             </strong>
           </div>
           <div className="balance-meter-bar" aria-hidden="true">
-            {(!ppTotal || r.pushSets > 0) ? (
-              <span className="balance-meter-a" style={{ flexGrow: ppTotal ? r.pushSets : 1 }} />
+            {ppTotal > 0 && r.pushSets > 0 ? (
+              <span className="balance-meter-a" style={{ flexGrow: r.pushSets }} />
             ) : null}
-            {(!ppTotal || r.pullSets > 0) ? (
-              <span className="balance-meter-b" style={{ flexGrow: ppTotal ? r.pullSets : 1 }} />
+            {ppTotal > 0 && r.pullSets > 0 ? (
+              <span className="balance-meter-b" style={{ flexGrow: r.pullSets }} />
             ) : null}
           </div>
         </div>
@@ -38,11 +46,11 @@ export default function MovementBalance({ workouts }: { workouts: Workout[] }) {
             </strong>
           </div>
           <div className="balance-meter-bar" aria-hidden="true">
-            {(!ulTotal || r.upperSets > 0) ? (
-              <span className="balance-meter-a" style={{ flexGrow: ulTotal ? r.upperSets : 1 }} />
+            {ulTotal > 0 && r.upperSets > 0 ? (
+              <span className="balance-meter-a" style={{ flexGrow: r.upperSets }} />
             ) : null}
-            {(!ulTotal || r.lowerSets > 0) ? (
-              <span className="balance-meter-b" style={{ flexGrow: ulTotal ? r.lowerSets : 1 }} />
+            {ulTotal > 0 && r.lowerSets > 0 ? (
+              <span className="balance-meter-b" style={{ flexGrow: r.lowerSets }} />
             ) : null}
           </div>
         </div>

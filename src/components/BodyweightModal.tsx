@@ -34,6 +34,7 @@ import { saveFile } from "../lib/saveFile";
 import { cloudState, syncCloud } from "../device/cloudSync";
 import ProgressChart from "./ProgressChart";
 import { AdaptiveNutritionPanel } from "./AdaptiveNutritionPanel";
+import { BodyMeasurementsCard } from "./BodyMeasurementsCard";
 import "../styles/progress.css";
 import { DateText } from "../domain/DateText";
 
@@ -41,9 +42,11 @@ import { DateText } from "../domain/DateText";
 export function BodyweightModal({
   accountId,
   timeZone = browserTimeZone(),
+  today: todayProp,
 }: {
   accountId: string;
   timeZone?: string;
+  today?: string;
   onClose?: () => void;
 }) {
   const journal = useBodyweight();
@@ -56,7 +59,7 @@ export function BodyweightModal({
   const [weight, setWeight] = useState(
     () => (entries.at(-1) ? DecimalInput.format(entries.at(-1)!.weightKg, 1) : ""),
   );
-  const today = localDate(new Date(), timeZone);
+  const today = todayProp ?? localDate(new Date(), timeZone);
   const [date, setDate] = useState(today);
   const [note, setNote] = useState("");
   const [goalInput, setGoalInput] = useState(
@@ -73,7 +76,7 @@ export function BodyweightModal({
   useEffect(() => {
     const latest = journal.tracker.getEntries();
     setWeight(latest.at(-1) ? DecimalInput.format(latest.at(-1)!.weightKg, 1) : "");
-    setDate(localDate(new Date(), timeZone));
+    setDate(today);
     setNote("");
     setGoalInput(
       journal.tracker.getGoal().targetWeightKg !== undefined &&
@@ -85,7 +88,7 @@ export function BodyweightModal({
     setDeleting(null);
     setError(journal.tracker.storageIssue());
     setNotice("");
-  }, [journal, timeZone]);
+  }, [journal, today]);
 
   const reload = useCallback(() => {
     setEntries(tracker.getEntries());
@@ -110,11 +113,6 @@ export function BodyweightModal({
     void entries;
     return tracker.getWeeklyRate();
   }, [entries, tracker]);
-  const neatVerdict = useMemo(() => {
-    void entries;
-    void goal;
-    return tracker.getNeatVerdict(today);
-  }, [entries, goal, tracker, today]);
   const trend = useMemo(() => {
     void entries;
     return tracker.getTrend();
@@ -361,13 +359,18 @@ export function BodyweightModal({
         <article className="tel-metric-card is-accent">
           <span className="tel-metric-label">
             <Scale size={13} aria-hidden="true" />
-            Текущий вес
+            Диапазон
           </span>
           <b className="tel-metric-val">
-            {stats ? fmt(stats.currentKg) : "—"} {stats ? <small>кг</small> : null}
+            {stats
+              ? entries.length > 1
+                ? `${fmt(stats.minKg)}–${fmt(stats.maxKg)}`
+                : fmt(stats.currentKg)
+              : "—"}{" "}
+            {stats ? <small>кг</small> : null}
           </b>
           <span className="tel-metric-sub">
-            {stats ? `Мин ${fmt(stats.minKg)} · Макс ${fmt(stats.maxKg)} кг` : "Нет замеров"}
+            {entries.length ? quantity(entries.length, "замер", "замера", "замеров") : "Нет замеров"}
           </span>
         </article>
 
@@ -408,20 +411,6 @@ export function BodyweightModal({
             {rate.label === "Мало данных" ? "От 3 замеров за 7 дней" : rate.label}
           </span>
         </article>
-      </section>
-
-      <section
-        className={`bw-neat-card status-${neatVerdict.status}`}
-        aria-label="Анти-NEAT оценка темпа за 14 дней"
-      >
-        <div className="bw-neat-head">
-          <span className="bw-neat-badge">{neatVerdict.badge}</span>
-          {neatVerdict.kcalDeltaHint ? (
-            <span className="bw-neat-kcal">{neatVerdict.kcalDeltaHint}</span>
-          ) : null}
-        </div>
-        <strong className="bw-neat-title">{neatVerdict.headline}</strong>
-        <p className="bw-neat-detail">{neatVerdict.detail}</p>
       </section>
 
       <AdaptiveNutritionPanel
@@ -607,6 +596,7 @@ export function BodyweightModal({
           </button>
         )}
       </section>
+      <BodyMeasurementsCard accountId={accountId} today={today} />
     </m.div>
   );
 }

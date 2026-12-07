@@ -102,7 +102,7 @@ export default function HistoryList({
     [found],
   );
   const active = HistoryFilter.isActive(query) || range;
-  const [visibleMonths, setVisibleMonths] = useState(12);
+  const [visibleMonths, setVisibleMonths] = useState(13);
   const visibleGroups = useMemo(
     () => (active || exact ? groups : groups.slice(0, visibleMonths)),
     [active, exact, groups, visibleMonths],

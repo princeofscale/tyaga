@@ -3,6 +3,8 @@ import { Flame, Layers3, CheckCircle2, Trophy, Share2, Check, Sparkles, Camera, 
 import { DeloadEngine } from "../domain/DeloadEngine";
 import { MuscleReadiness } from "../domain/MuscleReadiness";
 import { BiomechanicsProfileStore } from "../domain/BiomechanicsProfile";
+import { DateText } from "../domain/DateText";
+import { SessionComparison } from "../domain/SessionComparison";
 import { SessionReport } from "../domain/SessionReport";
 import { fmt, type Workout, type Settings } from "../lib/model";
 import type { AccountProfile } from "../lib/account";
@@ -26,6 +28,10 @@ export default function SessionInsights({
   const [showStoryModal, setShowStoryModal] = useState(false);
   const bioRev = useStorageRevision(["tyaga:biomechanics-profile-change"]);
   const report = new SessionReport(workout, settings), sets = report.sets, volume = report.volume;
+  const comparison = useMemo(
+    () => SessionComparison.compare(workout, allWorkouts, settings.timeZone),
+    [workout, allWorkouts, settings.timeZone],
+  );
 
   const recoveryImpact = useMemo(() => {
     void bioRev;
@@ -208,6 +214,39 @@ export default function SessionInsights({
           </p>
         ) : null}
       </div>
+
+      {comparison ? (
+        <section className="session-compare" aria-label="Сравнение с прошлой тренировкой">
+          <div className="session-compare-head">
+            <strong>Сегодня vs {DateText.day(comparison.previousDate)}</strong>
+            <span className="session-compare-summary">
+              {comparison.setsDelta !== 0
+                ? `${comparison.setsDelta > 0 ? "+" : ""}${comparison.setsDelta} подх.`
+                : "подходы без изменений"}
+              {comparison.volumeDeltaPct !== null
+                ? ` · тоннаж ${comparison.volumeDeltaPct > 0 ? "+" : ""}${comparison.volumeDeltaPct}%`
+                : ""}
+            </span>
+          </div>
+          <ul className="session-compare-list">
+            {comparison.exercises.map((ex) => (
+              <li key={ex.key} className="session-compare-row">
+                <span className="session-compare-name">{ex.name}</span>
+                <span className="session-compare-vals">
+                  <span>
+                    {ex.previousLabel} → <b>{ex.currentLabel}</b>
+                  </span>
+                  {ex.deltaLabel ? (
+                    <em className={`session-compare-delta${ex.improved ? " is-up" : " is-down"}`}>
+                      {ex.deltaLabel}
+                    </em>
+                  ) : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       {volume.all.invalidSets > 0 && <p role="status">Исключено повреждённых подходов: {volume.all.invalidSets}. Проверь значения в журнале.</p>}
       {/* R06-REQ05: итог не вытесняет список — мышцы, тренажёры и пояснения про разминку раскрываются по касанию. */}

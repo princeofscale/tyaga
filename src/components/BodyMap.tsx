@@ -1,5 +1,5 @@
 import type { AnalysisOptions } from "../domain/TrainingAnalytics";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { m } from "motion/react";
 import { RotateCw, Layers } from "lucide-react";
 import { quantity } from "../lib/quantity";
@@ -38,6 +38,7 @@ export default function BodyMap({
   const [side, setSide] = useState<"both" | "front" | "back">("both");
   const [hovered, setHovered] = useState<AnatomyPart | null>(null);
   const [showSubheads, setShowSubheads] = useState(true);
+  const clipBase = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const presenter = useMemo(
     () => new AnatomyPresenter(loads, workouts, options),
     [loads, workouts, options],
@@ -114,7 +115,17 @@ export default function BodyMap({
             <Layers size={14} />
             <span>Пучки</span>
           </button>
-          <RotateCw size={15} aria-hidden="true" />
+          <button
+            type="button"
+            className="icon-button map-rotate-btn"
+            aria-label="Сменить вид карты"
+            title="Переключить вид (оба / спереди / сзади)"
+            onClick={() =>
+              setSide((s) => (s === "both" ? "front" : s === "front" ? "back" : "both"))
+            }
+          >
+            <RotateCw size={15} aria-hidden="true" />
+          </button>
         </div>
       ) : null}
 
@@ -137,44 +148,50 @@ export default function BodyMap({
                 }
               >
                 <defs>
-                  {/* Front Chest Clips */}
-                  <clipPath id="clip-front-chest-upper">
-                    <polygon points="220,300 500,300 500,358 362,352 220,358" />
-                  </clipPath>
-                  <clipPath id="clip-front-chest-mid">
-                    <polygon points="220,358 362,352 500,358 500,398 362,402 220,398" />
-                  </clipPath>
-                  <clipPath id="clip-front-chest-lower">
-                    <polygon points="220,398 362,402 500,398 500,460 220,460" />
-                  </clipPath>
+                  {view === "front" ? (
+                    <>
+                      {/* Front Chest Clips */}
+                      <clipPath id={`${clipBase}-clip-front-chest-upper`}>
+                        <polygon points="220,300 500,300 500,358 362,352 220,358" />
+                      </clipPath>
+                      <clipPath id={`${clipBase}-clip-front-chest-mid`}>
+                        <polygon points="220,358 362,352 500,358 500,398 362,402 220,398" />
+                      </clipPath>
+                      <clipPath id={`${clipBase}-clip-front-chest-lower`}>
+                        <polygon points="220,398 362,402 500,398 500,460 220,460" />
+                      </clipPath>
 
-                  {/* Front Deltoid Clips */}
-                  <clipPath id="clip-front-delt-ant-left">
-                    <polygon points="244,280 290,280 290,410 236,410" />
-                  </clipPath>
-                  <clipPath id="clip-front-delt-mid-left">
-                    <polygon points="180,280 244,280 236,410 180,410" />
-                  </clipPath>
-                  <clipPath id="clip-front-delt-ant-right">
-                    <polygon points="440,280 488,280 496,410 440,410" />
-                  </clipPath>
-                  <clipPath id="clip-front-delt-mid-right">
-                    <polygon points="488,280 560,280 560,410 496,410" />
-                  </clipPath>
-
-                  {/* Back Deltoid Clips */}
-                  <clipPath id="clip-back-delt-post-left">
-                    <polygon points="948,290 995,290 995,410 940,410" />
-                  </clipPath>
-                  <clipPath id="clip-back-delt-mid-left">
-                    <polygon points="900,290 948,290 940,410 900,410" />
-                  </clipPath>
-                  <clipPath id="clip-back-delt-post-right">
-                    <polygon points="1170,290 1218,290 1226,410 1170,410" />
-                  </clipPath>
-                  <clipPath id="clip-back-delt-mid-right">
-                    <polygon points="1218,290 1270,290 1270,410 1226,410" />
-                  </clipPath>
+                      {/* Front Deltoid Clips */}
+                      <clipPath id={`${clipBase}-clip-front-delt-ant-left`}>
+                        <polygon points="244,280 290,280 290,410 236,410" />
+                      </clipPath>
+                      <clipPath id={`${clipBase}-clip-front-delt-mid-left`}>
+                        <polygon points="180,280 244,280 236,410 180,410" />
+                      </clipPath>
+                      <clipPath id={`${clipBase}-clip-front-delt-ant-right`}>
+                        <polygon points="440,280 488,280 496,410 440,410" />
+                      </clipPath>
+                      <clipPath id={`${clipBase}-clip-front-delt-mid-right`}>
+                        <polygon points="488,280 560,280 560,410 496,410" />
+                      </clipPath>
+                    </>
+                  ) : (
+                    <>
+                      {/* Back Deltoid Clips */}
+                      <clipPath id={`${clipBase}-clip-back-delt-post-left`}>
+                        <polygon points="948,290 995,290 995,410 940,410" />
+                      </clipPath>
+                      <clipPath id={`${clipBase}-clip-back-delt-mid-left`}>
+                        <polygon points="900,290 948,290 940,410 900,410" />
+                      </clipPath>
+                      <clipPath id={`${clipBase}-clip-back-delt-post-right`}>
+                        <polygon points="1170,290 1218,290 1226,410 1170,410" />
+                      </clipPath>
+                      <clipPath id={`${clipBase}-clip-back-delt-mid-right`}>
+                        <polygon points="1218,290 1270,290 1270,410 1226,410" />
+                      </clipPath>
+                    </>
+                  )}
                 </defs>
 
                 <path
@@ -259,7 +276,7 @@ export default function BodyMap({
                         <g className="subdivided-chest">
                           {/* Upper Chest (Ключичная часть) */}
                           <g
-                            clipPath="url(#clip-front-chest-upper)"
+                            clipPath={`url(#${clipBase}-clip-front-chest-upper)`}
                             fill={getPartFill(partUpperChest, fill)}
                             className={`muscle-subhead ${selectedPart === "chest-upper" ? "subhead-selected" : ""}`}
                             onMouseEnter={(e) => {
@@ -280,7 +297,7 @@ export default function BodyMap({
 
                           {/* Mid Chest (Грудинная часть) */}
                           <g
-                            clipPath="url(#clip-front-chest-mid)"
+                            clipPath={`url(#${clipBase}-clip-front-chest-mid)`}
                             fill={getPartFill(partMidChest, fill)}
                             className={`muscle-subhead ${selectedPart === "chest-mid" ? "subhead-selected" : ""}`}
                             onMouseEnter={(e) => {
@@ -301,7 +318,7 @@ export default function BodyMap({
 
                           {/* Lower Chest (Брюшная часть) */}
                           <g
-                            clipPath="url(#clip-front-chest-lower)"
+                            clipPath={`url(#${clipBase}-clip-front-chest-lower)`}
                             fill={getPartFill(partLowerChest, fill)}
                             className={`muscle-subhead ${selectedPart === "chest-lower" ? "subhead-selected" : ""}`}
                             onMouseEnter={(e) => {
@@ -342,7 +359,7 @@ export default function BodyMap({
                         <g className="subdivided-front-delts">
                           {/* Anterior Deltoids (Left & Right) */}
                           <g
-                            clipPath="url(#clip-front-delt-ant-left)"
+                            clipPath={`url(#${clipBase}-clip-front-delt-ant-left)`}
                             fill={getPartFill(partAntDelt, fill)}
                             className={`muscle-subhead ${selectedPart === "deltoid-anterior" ? "subhead-selected" : ""}`}
                             onMouseEnter={(e) => {
@@ -361,7 +378,7 @@ export default function BodyMap({
                             ))}
                           </g>
                           <g
-                            clipPath="url(#clip-front-delt-ant-right)"
+                            clipPath={`url(#${clipBase}-clip-front-delt-ant-right)`}
                             fill={getPartFill(partAntDelt, fill)}
                             className={`muscle-subhead ${selectedPart === "deltoid-anterior" ? "subhead-selected" : ""}`}
                             onMouseEnter={(e) => {
@@ -382,7 +399,7 @@ export default function BodyMap({
 
                           {/* Middle Deltoids Front (Left & Right) */}
                           <g
-                            clipPath="url(#clip-front-delt-mid-left)"
+                            clipPath={`url(#${clipBase}-clip-front-delt-mid-left)`}
                             fill={getPartFill(partMidDeltFront, fill)}
                             className={`muscle-subhead ${selectedPart === "deltoid-middle" ? "subhead-selected" : ""}`}
                             onMouseEnter={(e) => {
@@ -401,7 +418,7 @@ export default function BodyMap({
                             ))}
                           </g>
                           <g
-                            clipPath="url(#clip-front-delt-mid-right)"
+                            clipPath={`url(#${clipBase}-clip-front-delt-mid-right)`}
                             fill={getPartFill(partMidDeltFront, fill)}
                             className={`muscle-subhead ${selectedPart === "deltoid-middle" ? "subhead-selected" : ""}`}
                             onMouseEnter={(e) => {
@@ -442,7 +459,7 @@ export default function BodyMap({
                         <g className="subdivided-back-delts">
                           {/* Posterior Deltoids (Left & Right) */}
                           <g
-                            clipPath="url(#clip-back-delt-post-left)"
+                            clipPath={`url(#${clipBase}-clip-back-delt-post-left)`}
                             fill={getPartFill(partPostDelt, fill)}
                             className={`muscle-subhead ${selectedPart === "deltoid-posterior" ? "subhead-selected" : ""}`}
                             onMouseEnter={(e) => {
@@ -461,7 +478,7 @@ export default function BodyMap({
                             ))}
                           </g>
                           <g
-                            clipPath="url(#clip-back-delt-post-right)"
+                            clipPath={`url(#${clipBase}-clip-back-delt-post-right)`}
                             fill={getPartFill(partPostDelt, fill)}
                             className={`muscle-subhead ${selectedPart === "deltoid-posterior" ? "subhead-selected" : ""}`}
                             onMouseEnter={(e) => {
@@ -482,7 +499,7 @@ export default function BodyMap({
 
                           {/* Middle Deltoids Back (Left & Right) */}
                           <g
-                            clipPath="url(#clip-back-delt-mid-left)"
+                            clipPath={`url(#${clipBase}-clip-back-delt-mid-left)`}
                             fill={getPartFill(partMidDeltBack, fill)}
                             className={`muscle-subhead ${selectedPart === "deltoid-middle" ? "subhead-selected" : ""}`}
                             onMouseEnter={(e) => {
@@ -501,7 +518,7 @@ export default function BodyMap({
                             ))}
                           </g>
                           <g
-                            clipPath="url(#clip-back-delt-mid-right)"
+                            clipPath={`url(#${clipBase}-clip-back-delt-mid-right)`}
                             fill={getPartFill(partMidDeltBack, fill)}
                             className={`muscle-subhead ${selectedPart === "deltoid-middle" ? "subhead-selected" : ""}`}
                             onMouseEnter={(e) => {

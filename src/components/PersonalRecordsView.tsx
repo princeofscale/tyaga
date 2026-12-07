@@ -5,7 +5,7 @@ import { PersonalRecordsCalculator } from "../domain/PersonalRecords";
 import { addCalendarDays, localDate } from "../lib/calendar";
 import { dateLabel, fmt, type Settings, type Workout } from "../lib/model";
 
-type FilterCategory = "big5" | "all" | "chest" | "back" | "legs" | "shoulders" | "arms";
+type FilterCategory = "big5" | "all" | "chest" | "back" | "legs" | "shoulders" | "arms" | "core";
 type SortMode = "e1rm" | "weight" | "recent";
 
 const FILTERS: ReadonlyArray<{ id: FilterCategory; label: string }> = [
@@ -16,6 +16,7 @@ const FILTERS: ReadonlyArray<{ id: FilterCategory; label: string }> = [
   { id: "legs", label: "Ноги" },
   { id: "shoulders", label: "Плечи" },
   { id: "arms", label: "Руки" },
+  { id: "core", label: "Пресс" },
 ];
 
 function isBigMovement(id: string, name: string): boolean {
@@ -45,10 +46,12 @@ function isBigMovement(id: string, name: string): boolean {
 export default function PersonalRecordsView({
   workouts: history,
   settings,
+  today,
   onOpenExerciseStrength,
 }: {
   workouts: Workout[];
   settings: Settings;
+  today?: string;
   onOpenExerciseStrength?: (key: string) => void;
 }) {
   const [category, setCategory] = useState<FilterCategory>("big5");
@@ -66,8 +69,8 @@ export default function PersonalRecordsView({
   );
 
   const recentCutoff = useMemo(
-    () => addCalendarDays(localDate(new Date(), settings.timeZone), -30),
-    [settings.timeZone],
+    () => addCalendarDays(today ?? localDate(new Date(), settings.timeZone), -30),
+    [today, settings.timeZone],
   );
 
   const stats = useMemo(() => {
@@ -93,10 +96,23 @@ export default function PersonalRecordsView({
       if (category === "arms") {
         return p.category.some((m) => ["biceps", "triceps"].includes(m));
       }
+      if (category === "core") return p.category.includes("core");
       return true;
     });
 
+    const unitGroup = (p: (typeof list)[number]) =>
+      p.unit === "кг" ? (p.lowerIsBetter ? 1 : 0) : 2;
+
     const sorted = [...list];
+    const compareWeight = (a: (typeof list)[number], b: (typeof list)[number]) => {
+      const ga = unitGroup(a);
+      const gb = unitGroup(b);
+      if (ga !== gb) return ga - gb;
+      if (a.lowerIsBetter && b.lowerIsBetter) {
+        return a.bestWeight.weight - b.bestWeight.weight || b.bestWeight.reps - a.bestWeight.reps;
+      }
+      return b.bestWeight.weight - a.bestWeight.weight || b.bestWeight.reps - a.bestWeight.reps;
+    };
     sorted.sort((a, b) => {
       if (sortBy === "recent") {
         const da = Math.max(
@@ -110,12 +126,9 @@ export default function PersonalRecordsView({
         return db - da || (b.bestE1rm?.e1rm ?? 0) - (a.bestE1rm?.e1rm ?? 0);
       }
       if (sortBy === "weight") {
-        return b.bestWeight.weight - a.bestWeight.weight || b.bestWeight.reps - a.bestWeight.reps;
+        return compareWeight(a, b);
       }
-      return (
-        (b.bestE1rm?.e1rm ?? 0) - (a.bestE1rm?.e1rm ?? 0) ||
-        b.bestWeight.weight - a.bestWeight.weight
-      );
+      return (b.bestE1rm?.e1rm ?? 0) - (a.bestE1rm?.e1rm ?? 0) || compareWeight(a, b);
     });
     return sorted;
   }, [prs, category, sortBy, query]);
@@ -263,7 +276,7 @@ export default function PersonalRecordsView({
                     ) : null}
 
                     <div className={`pr-v2-metric${!pr.bestE1rm ? " is-primary" : ""}`}>
-                      <span className="pr-v2-metric-label">Макс. подход</span>
+                      <span className="pr-v2-metric-label">{pr.lowerIsBetter ? "Мин. помощь" : "Макс. подход"}</span>
                       <strong>
                         {fmt(pr.bestWeight.weight)}{" "}
                         <small>
@@ -278,14 +291,28 @@ export default function PersonalRecordsView({
             })}
           </div>
         </div>
+      ) : prs.length > 0 ? (
+        <section className="tel-card pr-v2-empty">
+          <Trophy size={28} aria-hidden="true" />
+          <h3>По текущему фильтру ничего не найдено</h3>
+          <p>Попробуй сбросить поиск или переключиться на все упражнения.</p>
+          <button
+            type="button"
+            className="tel-pill-btn"
+            onClick={() => {
+              setCategory("all");
+              setQuery("");
+            }}
+          >
+            Показать все
+          </button>
+        </section>
       ) : (
         <section className="tel-card pr-v2-empty">
           <Trophy size={28} aria-hidden="true" />
           <h3>Рекордов пока нет</h3>
           <p>
-            {query
-              ? "По этому запросу ничего не найдено — попробуй сбросить поиск или выбрать вкладку «Все»."
-              : "Запиши рабочие подходы с весом, чтобы здесь появились точные рекорды и расчётный 1ПМ."}
+            Запиши рабочие подходы с весом, чтобы здесь появились точные рекорды и расчётный 1ПМ.
           </p>
         </section>
       )}

@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { ChevronRight, Clock3, Trophy } from "lucide-react";
+import { ChevronRight, Clock3, RotateCcw, Trophy } from "lucide-react";
 import { m } from "motion/react";
 import { DateText } from "../domain/DateText";
 import { HistoryInsights } from "../domain/HistoryInsights";
@@ -24,6 +24,7 @@ type Props = {
   /** Общий вход экрана: уважает «уменьшить движение». */
   enter: (delay: number) => Record<string, unknown>;
   onOpen: (workout: Workout) => void;
+  onRepeat?: (workout: Workout) => void;
 };
 
 /** Строка тренировки в списках «Последние» и «История». */
@@ -36,11 +37,12 @@ const SessionCard = memo(function SessionCard({
   records = [],
   enter,
   onOpen,
+  onRepeat,
 }: Props) {
   const tonnage = volumeSummary([w], "all");
   const caption = VolumeLabel.caption(tonnage.total, tonnage.omittedSets);
   const names = w.exercises.map((e) => entryName(e));
-  return (
+  const mainButton = (
     <m.button
       type="button"
       data-testid="session-item"
@@ -95,6 +97,22 @@ const SessionCard = memo(function SessionCard({
       </div>
       <ChevronRight size={17} className="muted session-chevron" aria-hidden="true" />
     </m.button>
+  );
+  if (!onRepeat) return mainButton;
+  return (
+    <div className="session-item-row">
+      {mainButton}
+      <button
+        type="button"
+        className="session-repeat-btn"
+        aria-label={`Повторить тренировку ${w.name}`}
+        title="Повторить тренировку"
+        onClick={() => onRepeat(w)}
+      >
+        <RotateCcw size={15} aria-hidden="true" />
+        <span className="session-repeat-label">Повторить</span>
+      </button>
+    </div>
   );
 });
 

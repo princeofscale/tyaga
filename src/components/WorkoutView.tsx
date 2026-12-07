@@ -8,13 +8,11 @@ import { WorkoutFlow, type WorkoutSetPosition } from "../domain/WorkoutFlow";
 import { SetPropagation, type SetFollowers } from "../domain/SetPropagation";
 import { WorkoutDiscard } from "../domain/WorkoutDiscard";
 import { ExerciseNotesStore } from "../domain/ExerciseNotesStore";
-import { ExerciseHistoryLookup } from "../domain/ExerciseHistoryLookup";
 import { ExerciseCardSummary } from "../domain/ExerciseCardSummary";
-import { DateText } from "../domain/DateText";
 import { selectOnFocus } from "../lib/numberField";
 import { ClearableNumberInput } from "./ClearableNumberInput";
-import { ExerciseLibrary, PlateCalculator } from "./chunks";
-import { Fragment, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ExerciseLibrary } from "./chunks";
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { m, useReducedMotion } from "motion/react";
 import {
   Plus,
@@ -26,7 +24,6 @@ import {
   X,
   Dumbbell,
   Flame,
-  RotateCcw,
   TrendingUp,
   Zap,
   ArrowLeftRight,
@@ -41,6 +38,7 @@ import {
   ChevronDown,
   ChevronUp,
   BookmarkPlus,
+  RotateCcw,
 } from "lucide-react";
 import { BiomechanicsProfileStore } from "../domain/BiomechanicsProfile";
 import { GymInventoryStore } from "../domain/GymInventory";
@@ -57,9 +55,7 @@ import { SmartRestPlanner } from "../domain/SmartRestPlanner";
 import { PlateApplication } from "../domain/PlateApplication";
 import { LaidDupPlan } from "../domain/LaidDupPlan";
 import { roundPlate } from "../domain/LaidDupV3";
-import ExerciseSwapModal from "./ExerciseSwapModal";
 import { useLiveRoom } from "../lib/liveRoomContext";
-import Modal from "./Modal";
 import { audioHaptics } from "../lib/audioHaptics";
 import type { Exercise, Routine } from "../lib/types";
 import { detectExerciseEquipment } from "../domain/ExerciseAlternatives";
@@ -98,7 +94,17 @@ import WorkoutGym from "./WorkoutGym";
 import WorkoutPhaseBanner from "./WorkoutPhaseBanner";
 import { WorkoutAutoDuration } from "./workout/WorkoutLiveClock";
 import { WorkoutHeader } from "./workout/WorkoutHeader";
+import { WorkoutModals } from "./workout/WorkoutModals";
 import { WorkoutUndoDock } from "./workout/WorkoutUndoDock";
+import {
+  GYM_MODE_KEY,
+  gymSelectionKey,
+  previousLabel,
+  readWakeLock,
+  savedGymMode,
+  wrapSafe,
+  writeWakeLock,
+} from "./workout/workoutViewHelpers";
 import { useStorageRevision } from "../lib/useNow";
 
 type Props = {
@@ -134,28 +140,10 @@ type Props = {
   /** Сохранить текущую тренировку как шаблон программы в 1 тап. */
   onSaveAsTemplate?: (workout: Workout) => Promise<void> | void;
 };
-const GYM_MODE_KEY = "tyaga_workout_view_mode";
-const gymSelectionKey = (workoutId: string) => `${GYM_MODE_KEY}:set:${workoutId}`;
-const savedGymMode = () => {
-  try { return localStorage.getItem(GYM_MODE_KEY) === "gym"; }
-  catch { return false; }
-};
 const setCheckFeedback = {
   idle: { pathLength: 1 },
   complete: { pathLength: [0, 1] },
 };
-/** "80 × 8" for the set at the same position (working or warm-up) last time. */
-function previousLabel(entry: WorkoutExercise, previous?: SetEntry) {
-  if (!previous) return "—";
-  const spec = exerciseForEntry(entry)!.recording;
-  if (spec.type === "duration") return `${previous.durationSeconds ?? 0} с`;
-  if (spec.loadMode === "bodyweight") return `× ${previous.reps}`;
-  if (spec.loadMode === "assisted_bodyweight")
-    return `${fmt(previous.assistanceKg ?? 0)} × ${previous.reps}`;
-  return `${fmt(previous.weight)} × ${previous.reps}`;
-}
-/** Узкая ячейка переносит «100 × 8» на две строки перед «×», а не обрезает многоточием. */
-const wrapSafe = (label: string) => label.replace(" × ", " ×\u00a0");
 
 export default function WorkoutView({
   focusRequest, notificationError, readOnly = false,
@@ -180,13 +168,7 @@ export default function WorkoutView({
   routines,
   onSaveAsTemplate,
 }: Props) {
-  const [keepAwake, setKeepAwake] = useState(() => {
-    try {
-      return localStorage.getItem("tyaga-wake-lock") === "1";
-    } catch {
-      return false;
-    }
-  });
+  const [keepAwake, setKeepAwake] = useState(readWakeLock);
   const wakeLock = useWakeLock(keepAwake && !readOnly && !!draft);
   const avoidStore = useMemo(() => new ExerciseAvoidStore(accountId), [accountId]);
   const [avoidedIds, setAvoidedIds] = useState<Set<string>>(() => avoidStore.ids());
@@ -486,18 +468,33 @@ export default function WorkoutView({
     const dock = dockRef.current;
     if (!screen || !bar || !pin || !dock) return;
 
+    let cancelled = false;
     const measure = () => {
-      bar.style.setProperty("--bar-collapse", `${pin.offsetTop}px`);
+      const collapse = Math.max(
+        0,
+        Math.round(pin.getBoundingClientRect().top - bar.getBoundingClientRect().top),
+      );
+      bar.style.setProperty("--bar-collapse", `${collapse}px`);
       screen.style.setProperty("--workout-header-space", `${pin.offsetHeight + 12}px`);
       screen.style.setProperty("--workout-dock-space", `${dock.offsetHeight + 12}px`);
     };
     measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(bar);
-    observer.observe(pin);
-    observer.observe(dock);
-    return () => observer.disconnect();
+    window.addEventListener("resize", measure);
+    void document.fonts?.ready.then(() => {
+      if (!cancelled) measure();
+    });
+    const observer =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    if (observer) {
+      observer.observe(bar);
+      observer.observe(pin);
+      observer.observe(dock);
+    }
+    return () => {
+      cancelled = true;
+      window.removeEventListener("resize", measure);
+      observer?.disconnect();
+    };
   }, [hasDraft]);
   if (!draft)
     return (
@@ -1406,11 +1403,7 @@ export default function WorkoutView({
         onToggleWakeLock={() =>
           setKeepAwake((v) => {
             const next = !v;
-            try {
-              localStorage.setItem("tyaga-wake-lock", next ? "1" : "0");
-            } catch {
-              /* ignore */
-            }
+            writeWakeLock(next);
             return next;
           })
         }
@@ -2588,234 +2581,34 @@ export default function WorkoutView({
         {announcement}
       </span>
 
-      {!readOnly && plateCalcTarget && (
-        <Modal title="Калькулятор блинов" onClose={() => setPlateCalcTarget(null)} wide>
-          <Suspense fallback={<div className="empty">Загружаем…</div>}>
-            <PlateCalculator
-              initialWeight={plateCalcTarget.weight}
-              onClose={() => setPlateCalcTarget(null)}
-              applyScope={PlateApplication.scope(w.exercises[plateCalcTarget.ei]?.sets ?? [], plateCalcTarget.weight)}
-              onApplyWeight={(appliedWeight) => {
-                const targetEi = plateCalcTarget.ei;
-                setWorkout({
-                  ...w,
-                  exercises: w.exercises.map((e, i) =>
-                    i === targetEi ? { ...e, sets: PlateApplication.apply(e.sets, plateCalcTarget.weight, appliedWeight) } : e,
-                  ),
-                });
-              }}
-            />
-          </Suspense>
-        </Modal>
-      )}
-
-      {!readOnly && swapTarget && (
-        <ExerciseSwapModal
-          currentExercise={swapTarget.exercise}
-          workouts={history}
-          today={w.date}
-          avoidedIds={avoidedIds}
-          excludeIds={w.exercises.filter((_, i) => i !== swapTarget.ei).map((e) => e.exerciseId)}
-          showScopePicker
-          defaultScope="today"
-          onClose={() => setSwapTarget(null)}
-          onSwap={() => {}}
-          onSwapWithScope={(newEx, scope, avoidReason) => {
-            const targetEi = swapTarget.ei;
-            const target = w.exercises[targetEi];
-            const oldExerciseId = target.exerciseId;
-            const oldEx = exerciseForEntry(target);
-            const oldSpec = oldEx?.recording;
-            const renamed: WorkoutExercise = {
-              ...target,
-              exerciseId: newEx.id,
-              displayNameSnapshot: newEx.name,
-              catalogRevision: newEx.catalogRevision,
-              recordingSpecRevision: newEx.catalogRevision,
-              muscleMappingRevision: newEx.catalogRevision,
-              ...(newEx.source || newEx.custom ? { externalDefinition: newEx } : { externalDefinition: undefined }),
-            };
-            // R08-REQ01: при другом правиле веса числа и ✓ старого упражнения не переходят; берём «Прошлое» нового.
-            const find = (pool: Workout[]) => lastEntry(pool, { ...renamed, sets: [] }, workoutId, w.date, { timeZone: settings.timeZone });
-            const last = DeloadEngine.isDeloadName(w.name) ? find(history) : (find(DeloadEngine.regular(history)) ?? find(history));
-            const previousWorking = last?.sets.filter((s) => s.done && !s.warmup) ?? [];
-            const swapped = ExerciseSwap.sets(target.sets, oldSpec?.loadMode, oldSpec?.type, newEx, previousWorking, oldEx);
-            // Если правило веса совпало, но пользователь ещё не вводил вес (все рабочие подходы с 0 кг и не отмечены),
-            // подставляем знакомый рабочий вес нового тренажёра/упражнения из истории.
-            const unstarted =
-              swapped.carried &&
-              previousWorking.length > 0 &&
-              target.sets.every((s) => s.warmup || (!s.done && s.weight === 0));
-            const finalSets = unstarted
-              ? target.sets.map((s) => {
-                  if (s.warmup) return s;
-                  const idx = ExecutionIdentity.setIndex(target, s);
-                  const prior = PreviousSets.pick(previousWorking, idx);
-                  return prior
-                    ? {
-                        ...s,
-                        ...PreviousSets.patch(prior, {
-                          timed: newEx.recording.type === "duration",
-                          assistance: newEx.recording.loadMode === "assisted_bodyweight",
-                        }),
-                      }
-                    : s;
-                })
-              : swapped.sets;
-            setWorkout({
-              ...w,
-              exercises: w.exercises.map((e, i) =>
-                i === targetEi ? { ...ExerciseSwap.entry(renamed, swapped.carried), sets: finalSets } : e,
-              ),
-            });
-            if (scope === "avoid") {
-              avoidStore.add(oldExerciseId, avoidReason ?? "pain");
-              setAvoidedIds(avoidStore.ids());
-            }
-            if ((scope === "block" || scope === "program" || scope === "avoid") && w.routineId && onSwapInProgram) {
-              onSwapInProgram(w.routineId, oldExerciseId, newEx, scope, avoidReason);
-            } else if (!swapped.carried) {
-              onToast?.(
-                scope === "avoid"
-                  ? "Заменено и скрыто из рекомендаций (до пересмотра)"
-                  : "Заменено: вес и отметки не перенесены — другое упражнение",
-              );
-            } else if (scope === "avoid") {
-              onToast?.("Заменено: прежнее упражнение скрыто из рекомендаций");
-            }
-            setSwapTarget(null);
-          }}
-        />
-      )}
-
-      {historyTarget ? (() => {
-        const entry = historyTarget.entry;
-        const targetEx = exerciseForEntry(entry);
-        const sessions = ExerciseHistoryLookup.sessions(history, entry, {
-          excludeWorkoutId: w.id,
-          timeZone: settings.timeZone,
-          limit: 6,
-        });
-        const modalPinnedNote = (() => {
-          void notesRevision;
-          return ExerciseNotesStore.get(entry.exerciseId, accountId, entry.machineInstanceId);
-        })();
-        return (
-          <Modal
-            title={`История · ${entryName(entry)}`}
-            onClose={() => setHistoryTarget(null)}
-            wide
-          >
-            <div className="wv-history-sheet">
-              {modalPinnedNote ? (
-                <div className="exercise-pinned-note is-static">
-                  <Pin size={13} aria-hidden="true" />
-                  <span>{modalPinnedNote}</span>
-                </div>
-              ) : null}
-              {!sessions.length ? (
-                <p className="empty">По этому упражнению ещё нет выполненных тренировок в журнале.</p>
-              ) : (
-                <ul className="wv-history-list">
-                  {sessions.map((session) => (
-                    <li key={`${session.workoutId}-${session.date}`} className="wv-history-item">
-                      <div className="wv-history-head">
-                        <div>
-                          <strong>{DateText.day(session.date)}</strong>
-                          <span className="wv-history-workout"> · {session.workoutName}</span>
-                          {session.isDeload ? <span className="wv-history-tag is-deload">Разгрузка</span> : null}
-                          {session.machineLabel ? <span className="wv-history-tag">{session.machineLabel}</span> : null}
-                        </div>
-                        <div className="wv-history-metrics">
-                          {session.bestE1rm !== null ? <span>1ПМ ≈ {fmt(session.bestE1rm)} кг</span> : null}
-                          {session.tonnage > 0 ? <span>Тоннаж {fmt(Math.round(session.tonnage))} кг</span> : null}
-                        </div>
-                      </div>
-                      <div className="wv-history-sets">
-                        {session.warmupCount > 0 ? (
-                          <span className="wv-history-set is-warmup">Разминка × {session.warmupCount}</span>
-                        ) : null}
-                        {session.workingSets.map((item, idx) => (
-                          <span key={item.set.id || idx} className="wv-history-set">
-                            {item.kind === "dropset" ? <b>D</b> : item.kind === "myorep" ? <b>M</b> : null}
-                            <span>{item.label}</span>
-                            {item.rir !== null ? <small>RIR {item.rir}</small> : null}
-                          </span>
-                        ))}
-                      </div>
-                      {session.workoutNotes.trim() ? (
-                        <p className="wv-history-note">{session.workoutNotes.trim()}</p>
-                      ) : null}
-                      {!readOnly && session.workingSets.length > 0 && targetEx ? (
-                        <button
-                          type="button"
-                          className="button secondary wv-history-apply"
-                          onClick={() => {
-                            const sourceSets = session.workingSets.map((s) => s.set);
-                            const timedEx = targetEx.recording.type === "duration";
-                            const assistEx = targetEx.recording.loadMode === "assisted_bodyweight";
-                            const nextSets = w.exercises[historyTarget.ei]?.sets.map((s) => {
-                              if (s.warmup || s.done) return s;
-                              const idx = ExecutionIdentity.setIndex(entry, s);
-                              const prior = PreviousSets.pick(sourceSets, idx);
-                              return prior ? { ...s, ...PreviousSets.patch(prior, { timed: timedEx, assistance: assistEx }) } : s;
-                            });
-                            if (nextSets) {
-                              patchExercise(historyTarget.ei, { sets: nextSets });
-                              onToast?.(`Подставили веса от ${DateText.day(session.date)}`);
-                            }
-                            setHistoryTarget(null);
-                          }}
-                        >
-                          <RotateCcw size={14} aria-hidden="true" />
-                          <span>Подставить эти веса</span>
-                        </button>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </Modal>
-        );
-      })() : null}
-
-      {!readOnly && showCancelConfirm && (
-        <Modal
-          title={draft.editing ? "Отменить изменения?" : "Отменить тренировку?"}
-          onClose={() => setShowCancelConfirm(false)}
-        >
-          <div className="cancel-workout-dialog">
-            <div className="cancel-warning-badge">
-              <Trash2 size={28} className="text-danger" />
-            </div>
-            <p className="cancel-dialog-text">
-              {draft.editing
-                ? "Сохранённая тренировка останется в истории. Изменения в черновике будут потеряны."
-                : "Выполненные подходы не попадут в историю. Черновик удалится с этого устройства."}
-            </p>
-            <div className="cancel-dialog-buttons">
-              <button
-                type="button"
-                className="button danger-btn full-width"
-                onClick={() => {
-                  setShowCancelConfirm(false);
-                  onDiscard();
-                }}
-              >
-                {draft.editing ? "Да, отменить изменения" : "Да, отменить тренировку"}
-              </button>
-              <button
-                type="button"
-                className="button secondary full-width"
-                onClick={() => setShowCancelConfirm(false)}
-              >
-                Продолжить
-              </button>
-            </div>
-          </div>
-        </Modal>
-      )}
+      <WorkoutModals
+        readOnly={readOnly}
+        draft={draft}
+        workout={w}
+        workoutId={workoutId}
+        settings={settings}
+        history={history}
+        accountId={accountId}
+        avoidedIds={avoidedIds}
+        notesRevision={notesRevision}
+        plateCalcTarget={plateCalcTarget}
+        swapTarget={swapTarget}
+        historyTarget={historyTarget}
+        showCancelConfirm={showCancelConfirm}
+        onClosePlateCalc={() => setPlateCalcTarget(null)}
+        onCloseSwap={() => setSwapTarget(null)}
+        onCloseHistory={() => setHistoryTarget(null)}
+        onCloseCancelConfirm={() => setShowCancelConfirm(false)}
+        onSetWorkout={setWorkout}
+        onPatchExercise={patchExercise}
+        onAvoidExercise={(oldExerciseId, reason) => {
+          avoidStore.add(oldExerciseId, reason);
+          setAvoidedIds(avoidStore.ids());
+        }}
+        onSwapInProgram={onSwapInProgram}
+        onDiscard={onDiscard}
+        onToast={onToast}
+      />
     </div>
   );
 }

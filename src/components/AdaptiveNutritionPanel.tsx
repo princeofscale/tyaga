@@ -1,11 +1,13 @@
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   Activity,
   AlertTriangle,
   BatteryCharging,
+  BookmarkCheck,
   Check,
   Flame,
   Plus,
+  RefreshCw,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
@@ -23,6 +25,7 @@ import {
   type FfmFormula,
   type GoalMode,
   type NeatLevel,
+  type NutritionCheckinRecord,
   type NutritionState,
   type TrainingLevel,
 } from "../domain/AdaptiveNutritionEngine";
@@ -30,6 +33,7 @@ import { BiomechanicsProfileStore } from "../domain/BiomechanicsProfile";
 import { DateText } from "../domain/DateText";
 import { isCalendarDate } from "../lib/calendar";
 import { fmt } from "../lib/model";
+import { NutritionSync, type NutritionSyncStatus } from "../services/NutritionSync";
 
 const GOAL_META: Array<{ id: GoalMode; label: string; short: string }> = [
   { id: "lean_bulk", label: "Сухой набор", short: "+0,15…0,4%/нед" },
@@ -57,12 +61,12 @@ const ENERGY_STATUS_LABEL: Record<EnergyStatus, string> = {
 
 const TDEE_STATUS_LABEL: Record<string, string> = {
   cold_start_no_weights: "Ждём замеры",
-  cold_start: "Стартовый приор",
-  calibrating: "Калибровка Калмана",
+  cold_start: "Стартовая оценка",
+  calibrating: "Уточняем расход",
   converged: "Откалибровано",
   holding_low_adherence: "Заморожен (<10/14)",
-  lite_trend_only: "Lite · тренд веса",
-  lite_insufficient_weighins: "Lite · мало замеров",
+  lite_trend_only: "По тренду веса",
+  lite_insufficient_weighins: "Мало замеров",
 };
 
 const DIET_BREAK_TEXT: Record<string, string> = {
@@ -86,11 +90,15 @@ export function AdaptiveNutritionPanel({
   currentWeightKg,
 }: AdaptiveNutritionPanelProps) {
   const store = useMemo(() => new NutritionStore(accountId), [accountId]);
+  const syncer = useMemo(() => new NutritionSync(accountId), [accountId]);
   const engine = useMemo(() => new AdaptiveNutritionEngine(), []);
 
   const [state, setState] = useState<NutritionState>(() =>
     store.read(today, currentWeightKg ?? 80, BiomechanicsProfileStore.read(undefined, accountId).longLevers),
   );
+  const [syncStatus, setSyncStatus] = useState<NutritionSyncStatus>("local");
+  const [checkins, setCheckins] = useState<NutritionCheckinRecord[]>(() => syncer.readLocalCheckins());
+  const [savingCheckin, setSavingCheckin] = useState(false);
   const [selectedDay, setSelectedDay] = useState<DupDayType>("legs");
   const [logDate, setLogDate] = useState(today);
   const [caloriesInput, setCaloriesInput] = useState("");
@@ -110,9 +118,14 @@ export function AdaptiveNutritionPanel({
 
   const idPrefix = useId();
   const caloriesRef = useRef<HTMLInputElement>(null);
+  const currentWeightRef = useRef(currentWeightKg);
+  currentWeightRef.current = currentWeightKg;
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const mountedRef = useRef(true);
+  const syncReqRef = useRef(0);
 
-  useEffect(() => {
-    const next = store.read(today, currentWeightKg ?? 80, BiomechanicsProfileStore.read(undefined, accountId).longLevers);
+  const applySyncedState = useCallback((next: NutritionState) => {
     setState(next);
     setAgeDraft(String(next.profile.ageYears));
     setHeightDraft(String(next.profile.heightCm));
@@ -121,8 +134,70 @@ export function AdaptiveNutritionPanel({
         ? String(next.profile.bodyFatPct)
         : "",
     );
+  }, []);
+
+  const pushState = useCallback(
+    (next: NutritionState) => {
+      const seq = ++syncReqRef.current;
+      setSyncStatus("syncing");
+      void syncer.push(next).then((res) => {
+        if (!mountedRef.current || syncReqRef.current !== seq) return;
+        setSyncStatus(res.ok ? "synced" : "local");
+      });
+    },
+    [syncer],
+  );
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const next = store.read(
+      today,
+      currentWeightRef.current ?? 80,
+      BiomechanicsProfileStore.read(undefined, accountId).longLevers,
+    );
+    applySyncedState(next);
     setLogDate(today);
-  }, [store, accountId, today, currentWeightKg]);
+  }, [store, accountId, today, applySyncedState]);
+
+  useEffect(() => {
+    let active = true;
+    const seq = ++syncReqRef.current;
+    setSyncStatus("syncing");
+    void syncer.pull(store, today).then((res) => {
+      if (!active || !mountedRef.current || syncReqRef.current !== seq) return;
+      setSyncStatus(res.status);
+      if (res.state) applySyncedState(res.state);
+    });
+    void syncer.listCheckins().then((list) => {
+      if (!active || !mountedRef.current) return;
+      setCheckins(list);
+    });
+    return () => {
+      active = false;
+    };
+  }, [syncer, store, today, applySyncedState]);
+
+  useEffect(() => {
+    const syncLevers = () => {
+      const bioLongLevers = BiomechanicsProfileStore.read(undefined, accountId).longLevers;
+      const cur = stateRef.current;
+      if (Boolean(cur.profile.longLevers) === bioLongLevers) return;
+      const next = store.save({
+        ...cur,
+        profile: { ...cur.profile, longLevers: bioLongLevers },
+      });
+      setState(next);
+      pushState(next);
+    };
+    window.addEventListener("tyaga:biomechanics-profile-change", syncLevers);
+    return () => window.removeEventListener("tyaga:biomechanics-profile-change", syncLevers);
+  }, [accountId, store, pushState]);
 
   const effectiveProfile = useMemo(
     () => ({
@@ -187,11 +262,15 @@ export function AdaptiveNutritionPanel({
     const cfg = PHASE_CONFIG[state.goalMode];
     const level = effectiveProfile.trainingLevel ?? "intermediate";
     const rate = cfg.ratePctByLevel[level];
-    const rawDelta = ((rate / 100) * cycle.tdee.trendWeightKg * cfg.kcalPerKg) / 7;
+    let rawDelta = ((rate / 100) * cycle.tdee.trendWeightKg * cfg.kcalPerKg) / 7;
+    if (state.goalMode === "recomp") {
+      const bfCut = effectiveProfile.sex === "male" ? 16.0 : 25.0;
+      rawDelta = cycle.tdee.prior.estimatedBfPct > bfCut ? -150 : 0;
+    }
     const clampedDelta = Math.max(cfg.deltaBounds[0], Math.min(cfg.deltaBounds[1], rawDelta));
     const est = Math.round((cycle.tdee.priorTdeeKcal + clampedDelta) / 10) * 10;
     return Math.max(cycle.checkIn.safetyFloorKcal, est);
-  }, [cycle, state.goalMode, effectiveProfile.trainingLevel]);
+  }, [cycle, state.goalMode, effectiveProfile.trainingLevel, effectiveProfile.sex]);
 
   const dupPlan = useMemo(() => {
     const days: DupDayType[] = ["legs", "push", "pull", "rest", "deload"];
@@ -223,8 +302,70 @@ export function AdaptiveNutritionPanel({
   const creatineOffsetKg = latestTrendPt?.creatineOffsetKg ?? 0;
 
   const updateState = (patch: Partial<NutritionState>) => {
-    const next = store.save({ ...state, ...patch });
+    const next = store.save({ ...stateRef.current, ...patch });
     setState(next);
+    pushState(next);
+  };
+
+  const handleManualSync = () => {
+    const seq = ++syncReqRef.current;
+    setSyncStatus("syncing");
+    const localRaw = store.readRaw(today);
+    if (syncer.hasPending() && localRaw) {
+      void syncer.push(localRaw).then((res) => {
+        if (!mountedRef.current || syncReqRef.current !== seq) return;
+        setSyncStatus(res.ok ? "synced" : "local");
+      });
+      return;
+    }
+    void syncer.pull(store, today).then((res) => {
+      if (!mountedRef.current || syncReqRef.current !== seq) return;
+      setSyncStatus(res.status);
+      if (res.state) applySyncedState(res.state);
+    });
+    void syncer.listCheckins().then((list) => {
+      if (!mountedRef.current) return;
+      setCheckins(list);
+    });
+  };
+
+  const handleSaveCheckin = () => {
+    if (savingCheckin) return;
+    setSavingCheckin(true);
+    const snapshot: NutritionCheckinRecord = {
+      checkinDate: today,
+      engineMode: cycle.tdee.mode,
+      tdeeStatus: cycle.tdee.status,
+      goalMode: stateRef.current.goalMode,
+      priorTdeeKcal: cycle.tdee.priorTdeeKcal,
+      adaptiveTdeeKcal: cycle.tdee.adaptiveTdeeKcal,
+      uncertaintySdKcal: cycle.tdee.uncertaintySdKcal ?? null,
+      confidence: cycle.tdee.confidence,
+      trendWeightKg: cycle.tdee.trendWeightKg,
+      ratePctPerWeek: cycle.tdee.ratePctPerWeek,
+      nextTargetKcal: cycle.checkIn.nextTargetKcal,
+      kcalDeltaHint: cycle.checkIn.kcalDeltaHint ?? null,
+      safetyFloorKcal: cycle.checkIn.safetyFloorKcal,
+      safetyFloorHit: cycle.checkIn.safetyFloorHit,
+      achievedEaKcalPerKgFfm: cycle.checkIn.achievedEaKcalPerKgFfm ?? null,
+      neatPlateauDetected: cycle.checkIn.neatPlateauDetected,
+      dietBreakRecommended: cycle.checkIn.dietBreakRecommended,
+      dietBreakReason: cycle.checkIn.dietBreakReason,
+      energyStatus: cycle.energyBridge.energyStatus,
+      capacityMultiplier: cycle.energyBridge.capacityMultiplier,
+      adjustmentReason: cycle.checkIn.adjustmentReason,
+    };
+    const savedState = store.save(stateRef.current);
+    void syncer.saveCheckin(snapshot, savedState).then((res) => {
+      if (!mountedRef.current) return;
+      setCheckins(res.checkins);
+      setSavingCheckin(false);
+      setFormNotice(
+        res.ok
+          ? `Снимок расчёта за ${DateText.day(today)} сохранён`
+          : `Снимок расчёта за ${DateText.day(today)} сохранён на устройстве`,
+      );
+    });
   };
 
   const updateProfile = (patch: Partial<NutritionState["profile"]>) => {
@@ -267,26 +408,37 @@ export function AdaptiveNutritionPanel({
       return;
     }
     const kcal = Math.round(Number(caloriesInput.trim().replace(",", ".")));
-    const proteinVal = proteinInput.trim()
-      ? Math.round(Number(proteinInput.trim().replace(",", ".")))
-      : undefined;
+    const trimmedProtein = proteinInput.trim();
+    let proteinVal: number | undefined;
+    if (trimmedProtein) {
+      const parsedProtein = Number(trimmedProtein.replace(",", "."));
+      if (!Number.isFinite(parsedProtein) || parsedProtein < 0 || parsedProtein > 600) {
+        setFormError("Укажи белок от 0 до 600 г.");
+        setFormNotice("");
+        return;
+      }
+      proteinVal = Math.round(parsedProtein);
+    }
 
-    const formEl = e.currentTarget as HTMLFormElement;
-    const next = store.upsertLog(state, {
+    const next = store.upsertLog(stateRef.current, {
       date: logDate,
       caloriesKcal: kcal,
-      proteinG: proteinVal !== undefined && Number.isFinite(proteinVal) ? proteinVal : undefined,
+      proteinG: proteinVal,
       dayType: logDayType,
       partialLog,
     });
     setState(next);
+    pushState(next);
     setCaloriesInput("");
     setProteinInput("");
     setPartialLog(false);
     setCaloriesTouched(false);
     setFormError("");
-    setFormNotice(`День ${DateText.day(logDate)} сохранён (${kcal} ккал)`);
-    formEl.reset();
+    setFormNotice(
+      kcal < 800 && !partialLog
+        ? `День ${DateText.day(logDate)} сохранён (${kcal} ккал) — если это не вся еда за день, отметь «Неполный день», чтобы не занизить расчёт расхода.`
+        : `День ${DateText.day(logDate)} сохранён (${kcal} ккал)`,
+    );
   };
 
   const caloriesInvalid = caloriesTouched && Boolean(formError);
@@ -306,34 +458,56 @@ export function AdaptiveNutritionPanel({
   );
 
   return (
-    <section className="nut-shell" aria-label="Адаптивное питание и TDEE Тяга v5">
+    <section className="nut-shell" aria-label="Расчёт калорий и питания">
       {/* Main Telemetry Card */}
       <article className="nut-card nut-hero-card">
         <header className="nut-card-head">
           <div className="nut-head-left">
             <span className="tel-eyebrow-pill">
               <Flame size={13} aria-hidden="true" />
-              Адаптивный TDEE · v5
+              Расчёт калорий и расхода
             </span>
             <span className={`nut-mode-badge mode-${cycle.tdee.mode}`}>
-              {cycle.tdee.mode === "pro" ? "PRO · Калман" : "LITE · Тренд"}
+              {cycle.tdee.mode === "pro" ? "Точный расчёт" : "Оценка по весу"}
             </span>
           </div>
-          <span className="nut-status-pill">{TDEE_STATUS_LABEL[cycle.tdee.status] ?? cycle.tdee.status}</span>
+          <div className="nut-head-right">
+            <button
+              type="button"
+              className="nut-sync-btn"
+              aria-label="Синхронизировать питание с облаком"
+              disabled={syncStatus === "syncing"}
+              onClick={handleManualSync}
+            >
+              <RefreshCw
+                size={13}
+                aria-hidden="true"
+                className={syncStatus === "syncing" ? "nut-spin" : undefined}
+              />
+              <span>
+                {syncStatus === "syncing"
+                  ? "Синхронизация…"
+                  : syncStatus === "synced"
+                    ? "Синхронизировано"
+                    : "На устройстве"}
+              </span>
+            </button>
+            <span className="nut-status-pill">{TDEE_STATUS_LABEL[cycle.tdee.status] ?? cycle.tdee.status}</span>
+          </div>
         </header>
 
         <div className="nut-kpi-grid">
           <div className="nut-kpi is-primary">
             <span className="nut-kpi-label">
-              {cycle.tdee.mode === "pro" ? "Адаптивный TDEE" : "Расчётный TDEE"}
+              {cycle.tdee.mode === "pro" ? "Суточный расход" : "Расчётный расход"}
             </span>
             <strong className="nut-kpi-val">
               {cycle.tdee.adaptiveTdeeKcal} <small>ккал</small>
             </strong>
             <span className="nut-kpi-sub">
               {cycle.tdee.mode === "pro"
-                ? `Уверенность ${Math.round(cycle.tdee.confidence * 100)}% · SD ±${cycle.tdee.uncertaintySdKcal ?? 0}`
-                : `Приор ${cycle.tdee.prior.bmrMethod === "katch_mcardle" ? "Katch" : "Mifflin"} · FFM ${fmt(cycle.tdee.prior.ffmKg)} кг`}
+                ? `Точность ${Math.round(cycle.tdee.confidence * 100)}% · ±${cycle.tdee.uncertaintySdKcal ?? 0} ккал`
+                : `Стартовая оценка · безжировая масса ${fmt(cycle.tdee.prior.ffmKg)} кг`}
             </span>
           </div>
 
@@ -356,7 +530,7 @@ export function AdaptiveNutritionPanel({
               )}
             </strong>
             <span className="nut-kpi-sub">
-              Пол RED-S: ≥ {cycle.checkIn.safetyFloorKcal} ккал (EA 30+)
+              Нижний предел безопасности: ≥ {cycle.checkIn.safetyFloorKcal} ккал
             </span>
           </div>
 
@@ -376,14 +550,13 @@ export function AdaptiveNutritionPanel({
           <div className={`nut-kpi nut-bridge-kpi status-${cycle.energyBridge.energyStatus}`}>
             <span className="nut-kpi-label">
               <BatteryCharging size={12} aria-hidden="true" />
-              Мост → Deload v2
+              Влияние на восстановление
             </span>
             <strong className="nut-kpi-val">
               {ENERGY_STATUS_LABEL[cycle.energyBridge.energyStatus]}
             </strong>
             <span className="nut-kpi-sub">
-              Ёмкость ×{cycle.energyBridge.capacityMultiplier.toFixed(2)}
-              {cycle.energyBridge.hysteresisHeld ? " · гистерезис" : ""}
+              Запас восстановления ×{cycle.energyBridge.capacityMultiplier.toFixed(2)}
             </span>
           </div>
         </div>
@@ -399,13 +572,13 @@ export function AdaptiveNutritionPanel({
           </div>
         ) : null}
 
-        {/* RED-S / NEAT / Diet Break / Low Adherence Alerts */}
+        {/* Safety floor / NEAT / Diet Break / Low Adherence Alerts */}
         {cycle.checkIn.safetyFloorHit ? (
           <div className="nut-banner is-warn" role="alert">
             <ShieldCheck size={16} aria-hidden="true" />
             <span>
-              <b>Пол безопасности RED-S (EA ≥ 30):</b> бюджет зафиксирован на{" "}
-              {cycle.checkIn.safetyFloorKcal} ккал/сут (EA {cycle.checkIn.achievedEaKcalPerKgFfm} ккал/кг FFM).
+              <b>Нижний предел безопасности:</b> бюджет зафиксирован на{" "}
+              {cycle.checkIn.safetyFloorKcal} ккал/сут.
             </span>
           </div>
         ) : null}
@@ -414,8 +587,8 @@ export function AdaptiveNutritionPanel({
           <div className="nut-banner is-accent" role="status">
             <Zap size={16} aria-hidden="true" />
             <span>
-              <b>NEAT-плато ({effectiveProfile.longLevers ? "длинные рычаги" : "высокий расход"}):</b>{" "}
-              TDEE вырос на +{cycle.checkIn.tdeeDriftPct ?? 0} %, добавлен буст +{cycle.checkIn.rateCorrectionKcal} ккал.
+              <b>Рост бытового расхода ({effectiveProfile.longLevers ? "длинные рычаги" : "высокий расход"}):</b>{" "}
+              расход вырос на +{cycle.checkIn.tdeeDriftPct ?? 0} %, добавлено +{cycle.checkIn.rateCorrectionKcal} ккал.
             </span>
           </div>
         ) : null}
@@ -424,7 +597,7 @@ export function AdaptiveNutritionPanel({
           <div className="nut-banner is-warn" role="alert">
             <AlertTriangle size={16} aria-hidden="true" />
             <span>
-              <b>Рекомендован Diet Break (1–2 нед.):</b>{" "}
+              <b>Рекомендована пауза на поддержании (1–2 нед.):</b>{" "}
               {cycle.checkIn.dietBreakReason ? DIET_BREAK_TEXT[cycle.checkIn.dietBreakReason] : ""}{" "}
               Подними калории до {cycle.checkIn.dietBreakTargetKcal ?? cycle.tdee.adaptiveTdeeKcal} ккал за счёт углеводов.
             </span>
@@ -491,11 +664,11 @@ export function AdaptiveNutritionPanel({
       <article className="nut-card">
         <header className="nut-card-head">
           <div>
-            <h3 className="nut-section-title">Циклирование БЖУ · David Laid DUP v2</h3>
+            <h3 className="nut-section-title">Распределение БЖУ по дням</h3>
             <p className="nut-section-sub">
               {cycle.tdee.mode === "pro"
                 ? `Среднее за 4 дня: ${fourDayMean} ккал (точно = бюджету)`
-                : `Ориентир по приору (${fourDayMean} ккал/сут) · запиши калории для калибровки`}
+                : `Ориентир по оценке (${fourDayMean} ккал/сут) · запиши калории для калибровки`}
             </p>
           </div>
           <div className="nut-check-inline">
@@ -509,7 +682,7 @@ export function AdaptiveNutritionPanel({
           </div>
         </header>
 
-        <div className="nut-day-tabs" role="tablist" aria-label="День сплита DUP v2">
+        <div className="nut-day-tabs" role="tablist" aria-label="Тип тренировочного дня">
           {dupPlan.map((plan) => {
             const active = plan.dayType === selectedDay;
             return (
@@ -583,7 +756,6 @@ export function AdaptiveNutritionPanel({
                 enterKeyHint="done"
                 autoComplete="off"
                 required
-                pattern="\d{1,5}"
                 placeholder={String(activeMacro.targetKcal)}
                 value={caloriesInput}
                 aria-invalid={caloriesInvalid ? "true" : "false"}
@@ -618,7 +790,10 @@ export function AdaptiveNutritionPanel({
                 autoComplete="off"
                 placeholder={String(activeMacro.proteinG)}
                 value={proteinInput}
-                onChange={(e) => setProteinInput(e.target.value)}
+                onChange={(e) => {
+                  setProteinInput(e.target.value);
+                  if (formError) setFormError("");
+                }}
               />
             </div>
 
@@ -700,12 +875,121 @@ export function AdaptiveNutritionPanel({
                       type="button"
                       className="icon-button"
                       aria-label={`Удалить запись питания за ${DateText.day(log.date)}`}
-                      onClick={() => setState(store.removeLog(state, log.date))}
+                      onClick={() => {
+                        const next = store.removeLog(stateRef.current, log.date);
+                        setState(next);
+                        pushState(next);
+                      }}
                     >
                       <Trash2 size={14} aria-hidden="true" />
                     </button>
                   </div>
                 ))}
+            </div>
+          </details>
+        ) : null}
+
+        <div className="nut-checkin-bar">
+          <button
+            type="button"
+            className="button secondary"
+            disabled={savingCheckin}
+            onClick={handleSaveCheckin}
+          >
+            <BookmarkCheck size={15} aria-hidden="true" />
+            {savingCheckin ? "Сохраняем…" : "Сохранить снимок расчёта"}
+          </button>
+          <span className="nut-checkin-hint">
+            Фиксирует текущий расход и тренд веса для сравнения по неделям.
+          </span>
+        </div>
+
+        {checkins.length > 0 ? (
+          <details className="nut-details">
+            <summary className="nut-details-summary">
+              История перерасчётов ({checkins.length})
+            </summary>
+            {checkins.length >= 2
+              ? (() => {
+                  const ordered = [...checkins].sort((a, b) =>
+                    a.checkinDate.localeCompare(b.checkinDate),
+                  );
+                  const tdees = ordered.map((c) => c.adaptiveTdeeKcal);
+                  const minT = Math.min(...tdees);
+                  const maxT = Math.max(...tdees);
+                  const span = Math.max(100, maxT - minT);
+                  const w = 300;
+                  const h = 92;
+                  const padX = 14;
+                  const padY = 14;
+                  const pts = ordered.map((c, idx) => {
+                    const x = padX + (idx / (ordered.length - 1)) * (w - padX * 2);
+                    const y =
+                      maxT === minT
+                        ? h / 2
+                        : padY + (1 - (c.adaptiveTdeeKcal - minT) / span) * (h - padY * 2);
+                    return {
+                      x: Math.round(x * 10) / 10,
+                      y: Math.round(y * 10) / 10,
+                      c,
+                    };
+                  });
+                  const first = ordered[0];
+                  const last = ordered[ordered.length - 1];
+                  const delta = last.adaptiveTdeeKcal - first.adaptiveTdeeKcal;
+                  const deltaLabel =
+                    delta === 0 ? "без сдвига" : `${delta > 0 ? "+" : ""}${delta} ккал`;
+                  return (
+                    <figure className="nut-checkin-chart">
+                      <svg
+                        className="nut-checkin-svg"
+                        viewBox={`0 0 ${w} ${h}`}
+                        role="img"
+                        aria-label={`Динамика расчётного расхода: от ${first.adaptiveTdeeKcal} до ${last.adaptiveTdeeKcal} ккал (${deltaLabel})`}
+                      >
+                        <polyline
+                          className="nut-checkin-line"
+                          fill="none"
+                          points={pts.map((p) => `${p.x},${p.y}`).join(" ")}
+                        />
+                        {pts.map((p) => (
+                          <circle
+                            key={p.c.checkinDate}
+                            className="nut-checkin-dot"
+                            cx={p.x}
+                            cy={p.y}
+                            r={3.5}
+                          />
+                        ))}
+                      </svg>
+                      <figcaption className="nut-checkin-caption">
+                        <span>
+                          {DateText.day(first.checkinDate)} — {DateText.day(last.checkinDate)}
+                        </span>
+                        <b>
+                          {first.adaptiveTdeeKcal} → {last.adaptiveTdeeKcal} ккал ({deltaLabel})
+                        </b>
+                      </figcaption>
+                    </figure>
+                  );
+                })()
+              : null}
+            <div className="nut-logs-list">
+              {checkins.map((c) => (
+                <div key={c.checkinDate} className="nut-log-row">
+                  <div>
+                    <b>{c.adaptiveTdeeKcal} ккал</b>
+                    <span>
+                      {" "}
+                      · вес {fmt(c.trendWeightKg)} кг ·{" "}
+                      {c.ratePctPerWeek > 0 ? "+" : ""}
+                      {fmt(c.ratePctPerWeek)} %/нед
+                    </span>
+                    {c.nextTargetKcal ? <span> · цель {c.nextTargetKcal} ккал</span> : null}
+                    <span> · {DateText.day(c.checkinDate)}</span>
+                  </div>
+                </div>
+              ))}
             </div>
           </details>
         ) : null}
@@ -827,7 +1111,7 @@ export function AdaptiveNutritionPanel({
             </div>
 
             <div className="nut-field">
-              <label htmlFor={`${idPrefix}-ffm`}>Формула FFM</label>
+              <label htmlFor={`${idPrefix}-ffm`}>Расчёт безжировой массы</label>
               <select
                 id={`${idPrefix}-ffm`}
                 value={state.profile.ffmFormula ?? "janmahasatian"}
@@ -855,7 +1139,12 @@ export function AdaptiveNutritionPanel({
               id={`${idPrefix}-levers`}
               type="checkbox"
               checked={Boolean(state.profile.longLevers)}
-              onChange={(e) => updateProfile({ longLevers: e.target.checked })}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                updateProfile({ longLevers: checked });
+                const bio = BiomechanicsProfileStore.read(undefined, accountId);
+                BiomechanicsProfileStore.save({ ...bio, longLevers: checked }, undefined, accountId);
+              }}
             />
             <label htmlFor={`${idPrefix}-levers`}>
               Длинные рычаги (порог NEAT-плато +10 % и буст +200 ккал)

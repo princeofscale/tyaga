@@ -33,7 +33,7 @@ async function freshD1() {
   return { db, d1: new LocalD1(db) as unknown as D1Database };
 }
 
-test("CSP allows blob: for media/img and /tyaga.apk returns 404 instead of SPA HTML fallback", async () => {
+test("CSP hardens media/connect/base-uri without external domains and /tyaga.apk returns 404 instead of SPA HTML fallback", async () => {
   const fakeEnv = {
     ASSETS: {
       fetch: async () => new Response("<!doctype html><html></html>", { headers: { "Content-Type": "text/html" } }),
@@ -41,8 +41,15 @@ test("CSP allows blob: for media/img and /tyaga.apk returns 404 instead of SPA H
   } as unknown as Env;
   const page = await worker.fetch(new Request("https://tyaga.example/"), fakeEnv);
   const csp = page.headers.get("Content-Security-Policy") ?? "";
-  assert.match(csp, /media-src 'self' blob:/);
+  assert.match(csp, /media-src 'self';/);
+  assert.doesNotMatch(csp, /media-src[^;]*blob:/);
+  assert.match(csp, /connect-src 'self';/);
+  assert.doesNotMatch(csp, /storage\.googleapis\.com/);
+  assert.match(csp, /base-uri 'none'/);
   assert.match(csp, /img-src 'self' data: blob:/);
+  assert.match(page.headers.get("Permissions-Policy") ?? "", /camera=\(\)/);
+  assert.equal(page.headers.get("Cross-Origin-Opener-Policy"), "same-origin-allow-popups");
+  assert.equal(page.headers.get("Cross-Origin-Resource-Policy"), "same-origin");
 
   const apk = await worker.fetch(new Request("https://tyaga.example/tyaga.apk"), fakeEnv);
   assert.equal(apk.status, 404);

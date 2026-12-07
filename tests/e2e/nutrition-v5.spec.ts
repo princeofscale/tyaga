@@ -16,8 +16,8 @@ test("Tyaga v5 AdaptiveNutritionPanel works in Lite & Pro modes on desktop (1280
 
   const panel = page.locator(".nut-shell");
   await expect(panel).toBeVisible();
-  await expect(panel.locator(".nut-mode-badge")).toContainText("LITE");
-  await expect(panel).toContainText("Пол RED-S");
+  await expect(panel.locator(".nut-mode-badge")).toContainText("Оценка по весу");
+  await expect(panel).toContainText("Нижний предел безопасности");
 
   // Record a weigh-in so trend & Pro calibration have a baseline
   await page.getByLabel("Вес, кг").fill("82.0");
@@ -35,7 +35,7 @@ test("Tyaga v5 AdaptiveNutritionPanel works in Lite & Pro modes on desktop (1280
   await panel.locator('input[name="proteinG"]').fill("155");
   await panel.getByRole("button", { name: "Сохранить день" }).click();
 
-  await expect(panel.locator(".nut-mode-badge")).toContainText("PRO");
+  await expect(panel.locator(".nut-mode-badge")).toContainText("Точный расчёт");
   await expect(panel).toContainText("1 дн. в базе");
 
   // Desktop 1280px overflow check & screenshot

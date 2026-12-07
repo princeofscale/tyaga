@@ -41,30 +41,6 @@
   .warmup-science p {
     color: var(--muted);
   }
-  .resume-pill {
-    position: fixed;
-    z-index: 25;
-    left: 50%;
-    bottom: 24px;
-    transform: translateX(-50%);
-    display: inline-flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 48px;
-    padding: 0 18px;
-    border-radius: var(--r-pill);
-    color: var(--on-accent);
-    font-weight: 800;
-    white-space: nowrap;
-  }
-  .resume-pill b {
-    font-variant-numeric: tabular-nums;
-  }
-  @media (max-width: 960px) {
-    .resume-pill {
-      bottom: calc(var(--tabbar) + var(--sab) + 12px);
-    }
-  }
   .workout-bar-title {
     flex: 1;
     min-width: 0;
@@ -1056,6 +1032,16 @@
     .workout-screen .workout-live-hud .hud-tonnage-inline {
       display: none;
     }
+    .workout-screen .workout-more-wrap {
+      position: static;
+    }
+    .workout-screen .workout-more-menu {
+      top: calc(100% + 4px);
+      right: 0;
+      left: auto;
+      min-inline-size: 0;
+      inline-size: min(240px, 100%);
+    }
   }
   .workout-screen .workout-command-strip :is(.live-clock-badge, .hud-metric) {
     grid-area: auto;
@@ -1097,7 +1083,7 @@
   .workout-screen .workout-command-strip :is(.live-clock-badge, .hud-metric) b {
     display: block;
     color: var(--text);
-    font: 650 clamp(1rem, 0.8rem + 1.1vw, 1.625rem)/1.1 var(--font-mono);
+    font: 650 clamp(0.9375rem, 0.78rem + 1.1vw, 1.625rem)/1.1 var(--font-mono);
     font-variant-numeric: tabular-nums;
     white-space: normal;
   }
@@ -1228,13 +1214,6 @@
   .workout-screen .sets-table {
     border: 1px solid var(--line-soft);
   }
-  .resume-pill {
-    background: rgba(19, 22, 33, 0.94);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
-    border: 1px solid color-mix(in oklab, var(--accent) 45%, var(--line-strong));
-    box-shadow: var(--shadow-float);
-  }
   .workout-detail-meta {
     gap: 8px;
     padding-bottom: 16px;
@@ -1259,6 +1238,7 @@
     gap: clamp(0.875rem, 2vw, 1.35rem);
   }
   .workout-screen .workout-headline {
+    position: relative;
     display: flex;
     flex-wrap: wrap;
     align-items: center;

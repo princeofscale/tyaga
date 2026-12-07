@@ -8,7 +8,6 @@ import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/layout.css";
 import "./styles/auth.css";
-import "./styles/workout.css";
 import "./styles/screens.css";
 import AccountGate from "./components/AccountGate";
 const loadMotionFeatures = () =>

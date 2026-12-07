@@ -7,9 +7,9 @@ import { AnatomyPresenter, type AnatomyPart } from "../domain/AnatomyPresenter";
 import { VolumeLandmarksCalculator } from "../domain/VolumeLandmarks";
 import {
   ANATOMICAL_MUSCLES,
-  EXERCISES,
   MUSCLES,
   anatomicalLoad,
+  exerciseCatalog,
   fmt,
   type Muscle,
   type MuscleLoad,
@@ -48,7 +48,12 @@ export default function AnatomyExplorer({
     slug: "chest",
     name: "Грудные",
     zone: "chest",
-    muscles: ["pectoralis-major"],
+    muscles: [
+      "pectoralis-major",
+      "pectoralis-clavicular",
+      "pectoralis-sternal",
+      "pectoralis-abdominal",
+    ],
     wgerIds: [4],
   });
 
@@ -74,7 +79,7 @@ export default function AnatomyExplorer({
   }, [zone, zoneLoad]);
 
   const related = useMemo(
-    () => EXERCISES.filter((e) => presenter.exerciseRole(part, e) === "primary").slice(0, 5),
+    () => exerciseCatalog.all().filter((e) => presenter.exerciseRole(part, e) === "primary").slice(0, 5),
     [part, presenter],
   );
 

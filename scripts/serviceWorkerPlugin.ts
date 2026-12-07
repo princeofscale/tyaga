@@ -3,8 +3,8 @@ import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import type { Plugin } from "vite";
 
-/** Тяжёлое (модель зрения, wasm) не кладём в предзагрузку: оно кэшируется при первом использовании. */
-const heavy = /(^|\/)vision_|\.wasm$/;
+/** Тяжёлый `.wasm` (`sql.js`) не кладём в предзагрузку: он кэшируется при первом использовании. */
+const heavy = /\.wasm$/;
 
 function walk(dir: string, root: string): string[] {
   return readdirSync(dir).flatMap((name) => {

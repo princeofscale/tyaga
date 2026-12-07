@@ -16,7 +16,7 @@ import {
 } from "../lib/model";
 import ExerciseInfo from "./ExerciseInfo";
 import ExerciseSwapModal from "./ExerciseSwapModal";
-import type { Exercise, LaidMaxes, Muscle, Routine, Workout } from "../lib/types";
+import type { Exercise, Muscle, Routine, Workout } from "../lib/types";
 import { ApiError } from "../services/ApiClient";
 import Modal from "./Modal";
 import Select from "./Select";
@@ -24,7 +24,8 @@ import { ClearableNumberInput } from "./ClearableNumberInput";
 import { ExerciseLibrary } from "./chunks";
 import { DeloadPlan, type DeloadPlanRecord } from "../domain/DeloadPlan";
 import { dateLabel } from "../lib/calendar";
-import { LaidDupPlan, type LaidCalibrationGraduation, type LaidDay, type LaidLift, type LaidSubstitutions, type LaidVersion } from "../domain/LaidDupPlan";
+import { LaidDupPlan, type LaidVersion } from "../domain/LaidDupPlan";
+import { useLaidCycleActions } from "../features/programs/useLaidCycleActions";
 import { AdaptiveNutritionEngine, NutritionStore } from "../domain/AdaptiveNutritionEngine";
 import { BodyweightTracker } from "../domain/BodyweightTracker";
 import type { EnergyStatus } from "../domain/LaidDupV3";
@@ -241,185 +242,6 @@ export default function ProgramsScreen(props: Props) {
     focusCalendarAfterSave.current = true;
     setAdjustment(null);
   }
-  /** Перестановка тренировок цикла Лейда по дням недели: сохраняются только изменившиеся программы. */
-  async function saveLaidWeekdays(cycle: Routine[], weekdays: Record<LaidDay, number>) {
-    const updates = LaidDupPlan.withWeekdays(cycle, weekdays, props.workouts, today);
-    if (!updates.length) return;
-    setBusy(true);
-    setError("");
-    setNotice("");
-    let saved = 0;
-    try {
-      for (const routine of updates) {
-        await props.onSave(routine);
-        saved++;
-      }
-      const assigned = new Set(Object.values(weekdays));
-      const restIdx = [0, 1, 2, 3, 4, 5, 6].find((d) => !assigned.has(d));
-      setNotice(
-        restIdx !== undefined
-          ? `Дни цикла Лейда обновлены: выходной — ${DAY_NAMES[restIdx]}.`
-          : "Дни цикла Лейда обновлены.",
-      );
-    } catch (e) {
-      const msg =
-        (e instanceof Error ? e.message : "Не удалось сохранить дни недели") +
-        (saved ? ` Уже обновлено программ: ${saved} из ${updates.length} — проверь расписание и повтори.` : "");
-      setError(msg);
-      throw new Error(msg, { cause: e });
-    } finally {
-      setBusy(false);
-    }
-  }
-  /** Применить замены упражнений ко всем шести программам цикла Лейда. */
-  async function saveLaidSubstitutions(
-    cycle: Routine[],
-    substitutions: LaidSubstitutions | undefined,
-    maxes: LaidMaxes,
-    options?: { calibrationLifts?: LaidLift[]; painFlags?: LaidLift[] },
-  ) {
-    const { position } = LaidDupPlan.cycleState(cycle, props.workouts, today);
-    const fromWeek = position.beforeStart ? 0 : position.week;
-    const updated = LaidDupPlan.withSubstitutions(cycle, substitutions, {
-      maxes,
-      fromWeek,
-      calibrationLifts: options?.calibrationLifts,
-      painFlags: options?.painFlags,
-    });
-    if (!updated.length) return;
-    setBusy(true);
-    setError("");
-    setNotice("");
-    let saved = 0;
-    try {
-      for (const routine of updated) {
-        await props.onSave(routine);
-        saved++;
-      }
-      const count = substitutions ? Object.keys(substitutions).length : 0;
-      setNotice(
-        count > 0
-          ? `Замены сохранены на весь цикл Лейда (${count}): веса, периодизация и объём обновлены.`
-          : "Возвращены оригинальные упражнения цикла Лейда.",
-      );
-    } catch (e) {
-      const msg =
-        (e instanceof Error ? e.message : "Не удалось сохранить замены") +
-        (saved ? ` Уже обновлено программ: ${saved} из ${updated.length} — проверь список и повтори.` : "");
-      setError(msg);
-      throw new Error(msg, { cause: e });
-    } finally {
-      setBusy(false);
-    }
-  }
-  /** Автокоррекция TM (DUP v2 гистерезис): точечное обновление максимумов с текущей недели. */
-  async function applyTmAutoreg(
-    cycle: Routine[],
-    updates: Array<{ lift: "squat" | "bench" | "deadlift" | "ohp"; toMax: number }>,
-  ) {
-    if (!updates.length) return;
-    const first = cycle[0].periodization!;
-    const maxes = { ...first.maxes };
-    for (const u of updates) maxes[u.lift] = u.toMax;
-    const state = LaidDupPlan.cycleState(cycle, props.workouts, today);
-    const from = state.position.beforeStart ? 0 : Math.min(state.totalWeeks - 1, state.position.week + 1);
-    setBusy(true);
-    setError("");
-    setNotice("");
-    try {
-      for (const r of cycle) {
-        await props.onSave({ ...r, periodization: LaidDupPlan.withMaxes(r.periodization!, maxes, from) });
-      }
-      setNotice(`TM обновлён по топ-сетам DUP ${first.version ?? "v2"} (с недели ${from + 1}).`);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Не удалось обновить TM");
-    } finally {
-      setBusy(false);
-    }
-  }
-  /** «Можно обновить максимум»: новые максимумы по свежим подходам, пересчёт плана с текущей недели. */
-  async function recalc(cycle: Routine[]) {
-    const first = cycle[0].periodization!;
-    const suggestion = LaidDupPlan.suggestion(first, props.workouts, today);
-    if (!suggestion.length) return;
-    const maxes = { ...first.maxes };
-    for (const s of suggestion) maxes[s.lift] = s.to;
-    const state = LaidDupPlan.cycleState(cycle, props.workouts, today);
-    const from = state.position.beforeStart ? 0 : state.position.week;
-    setBusy(true);
-    setError("");
-    setNotice("");
-    try {
-      for (const r of cycle) await props.onSave({ ...r, periodization: LaidDupPlan.withMaxes(r.periodization!, maxes, from) });
-      setNotice(`Максимумы обновлены: новые веса — с недели ${from + 1}, прошлые недели не меняются.`);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Не удалось пересчитать план");
-    } finally {
-      setBusy(false);
-    }
-  }
-  /** Автовыпуск из «Калибровки по RIR»: применить ТМ 92,5 % и включить проценты DUP. */
-  async function graduateLaidCalibration(
-    cycle: Routine[],
-    graduations: LaidCalibrationGraduation[],
-    fromWeek: number,
-  ) {
-    const updated = LaidDupPlan.graduateCalibration(cycle, graduations, fromWeek);
-    if (!updated.length) return;
-    setBusy(true);
-    setError("");
-    setNotice("");
-    try {
-      for (const r of updated) await props.onSave(r);
-      const summary = graduations
-        .map((g) => `${g.exerciseName}: ТМ ${LaidDupPlan.kg(g.suggestedTm)} кг`)
-        .join(", ");
-      setNotice(`Проценты DUP включены (${summary}). Новые веса действуют с недели ${fromWeek + 1}.`);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Не удалось завершить калибровку");
-    } finally {
-      setBusy(false);
-    }
-  }
-  /** Вставить или отменить разгрузочную неделю в действующем цикле Лейда. */
-  async function upgradeLaidCycleToV2(cycle: Routine[]) {
-    setBusy(true);
-    setError("");
-    try {
-      const upgraded = LaidDupPlan.upgradeCycleToV2(cycle);
-      for (const r of upgraded) await props.onSave(r);
-      setNotice(
-        "Цикл обновлён до «Умного DUP v2»: ритм 3+1+3, −68 % на поясницу, закрыты икры/пресс/задняя дельта и разгрузка на 7-й неделе.",
-      );
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Не удалось улучшить цикл");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function upgradeLaidCycleToV3(cycle: Routine[]) {
-    setBusy(true);
-    setError("");
-    try {
-      const first = cycle[0]?.periodization;
-      const oldWeek = first ? LaidDupPlan.weekOf(first.startMonday, today) : 0;
-      const freshStart =
-        !first || oldWeek >= LaidDupPlan.V3_WEEKS
-          ? LaidDupPlan.startMonday(today, "this")
-          : undefined;
-      const upgraded = LaidDupPlan.upgradeCycleToV3(cycle, freshStart);
-      await replaceRoutinesBatch(cycle, upgraded);
-      setNotice(
-        "Цикл обновлён до «DUP v3 · Hypertrophy Max»: 5 дней (PPL + Upper/Lower), 5+1 нед., 14 сетов груди, 8 сред. дельты и авторегуляция топ-сета.",
-      );
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Не удалось обновить цикл до DUP v3");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   const liveEnergyStatus: EnergyStatus = useMemo(() => {
     if (!props.accountId) return "unknown";
     try {
@@ -457,25 +279,6 @@ export default function ProgramsScreen(props: Props) {
     }
   }, [props.accountId, props.timeZone, today]);
 
-  async function toggleLaidDeloadWeek(cycle: Routine[], rawWeek: number, enable: boolean) {
-    const updated = LaidDupPlan.withDeloadWeek(cycle, rawWeek, enable);
-    if (!updated.length) return;
-    setBusy(true);
-    setError("");
-    setNotice("");
-    try {
-      for (const r of updated) await props.onSave(r);
-      setNotice(
-        enable
-          ? `Неделя ${rawWeek + 1} переведена в разгрузку (55–65 %, половина подходов, RIR 3–4). Следующие волны сдвинулись автоматически.`
-          : `Разгрузка на неделе ${rawWeek + 1} отменена — возвращён обычный план волны.`,
-      );
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Не удалось обновить разгрузочную неделю");
-    } finally {
-      setBusy(false);
-    }
-  }
   async function deleteRoutinesBatch(routinesToDelete: Routine[]) {
     if (props.onDeleteMany) {
       await props.onDeleteMany(routinesToDelete);
@@ -491,6 +294,24 @@ export default function ProgramsScreen(props: Props) {
       for (const r of toDelete) await props.onDelete(r);
     }
   }
+  const {
+    saveLaidWeekdays,
+    saveLaidSubstitutions,
+    applyTmAutoreg,
+    recalc,
+    graduateLaidCalibration,
+    upgradeLaidCycleToV2,
+    upgradeLaidCycleToV3,
+    toggleLaidDeloadWeek,
+  } = useLaidCycleActions({
+    workouts: props.workouts,
+    today,
+    onSave: props.onSave,
+    replaceRoutinesBatch,
+    setBusy,
+    setError,
+    setNotice,
+  });
   async function starter(
     kind: Parameters<typeof TrainingProgram.starter>[0] | "v2",
     mode: "add" | "replace" = "add",

@@ -10,7 +10,6 @@ import {
   JointPainStore,
   STANDARD_GYM_INVENTORY_ADAPTER,
   type JointPainLog,
-  type ReturnToLiftState,
 } from "../src/domain/JointGuardEngine";
 import { ProgressionEngine, toProgressionInventory } from "../src/domain/ProgressionEngine";
 import { IntraSessionAutoregulator } from "../src/domain/IntraSessionAutoregulator";
@@ -66,7 +65,7 @@ test("Account isolation: JointPainStore, BiomechanicsProfileStore and DeviceAcco
   assert.equal(BiomechanicsProfileStore.read(store, "acc-a").longLevers, false);
 });
 
-test("JointGuard: downgrading severity after >12h lowers active severity while keeping S5 14d history; monotonic loadMultiplier at sev=2; RTL acute pain and relapse reset", () => {
+test("JointGuard: downgrading severity after >12h lowers active severity while keeping S5 14d history; monotonic loadMultiplier at sev=2; transfer weights", () => {
   const store = memoryStorage();
   const guard = new JointGuardEngine();
   const day = 86_400_000;
@@ -90,24 +89,6 @@ test("JointGuard: downgrading severity after >12h lowers active severity while k
     swapEval.loadMultiplier <= modEval.loadMultiplier,
     `Expected swap_recommended (${swapEval.loadMultiplier}) <= modify_load_tempo (${modEval.loadMultiplier})`,
   );
-
-  // RTL acute_swap with daysSymptomFree=-7 must NOT jump up to 0 on pain
-  const acuteReset: ReturnToLiftState = {
-    exerciseId: "squat",
-    zone: "knee_patellar",
-    phase: "acute_swap",
-    loadPct: 0,
-    daysSymptomFree: -7,
-    consecutiveRelapses: 2,
-  };
-  const painfulDay = guard.stepReturnToLift(acuteReset, 5, false, 1);
-  assert.equal(painfulDay.nextState.daysSymptomFree, -7);
-
-  // Graduating acute_swap -> test_reload_70 resets consecutiveRelapses to 0
-  const readyToTest: ReturnToLiftState = { ...acuteReset, daysSymptomFree: 6, consecutiveRelapses: 2 };
-  const graduated = guard.stepReturnToLift(readyToTest, 0, false, 1);
-  assert.equal(graduated.decision, "advance_to_test");
-  assert.equal(graduated.nextState.consecutiveRelapses, 0);
 
   // Single-implement DB (triceps-db) -> skullcrusher-ez must NOT multiply by 2.1x
   const triSwaps = guard.recommendSwap("triceps-db", 20, [], false, t0, STANDARD_GYM_INVENTORY_ADAPTER, 5);

@@ -10,11 +10,13 @@ export default function ProgressChart({
   unit,
   label,
   goal,
+  secondaryLabel = "Лучший подход",
 }: {
   points: ChartPoint[];
   unit: string;
   label: string;
   goal?: number | null;
+  secondaryLabel?: string;
 }) {
   const gradId = useId();
   const box = useRef<HTMLDivElement>(null);
@@ -48,10 +50,11 @@ export default function ProgressChart({
               <span>{DateText.day(active.date)}</span>
               <strong>
                 {fmt(active.value)} <small>{unit}</small>
+                {active.isPr ? <span className="progress-chart-pr-badge">Рекорд</span> : null}
               </strong>
             </div>
             <div>
-              <span>{hasTrend ? "Сглаженный вес (EMA)" : "Лучший подход"}</span>
+              <span>{hasTrend ? "Сглаженный вес (EMA)" : secondaryLabel}</span>
               <b>
                 {hasTrend ? `${fmt(active.trend!)} ${unit}` : active.detail}
               </b>
@@ -143,6 +146,14 @@ export default function ProgressChart({
               const isSelected = active.id === p.id;
               return (
                 <g key={p.id} onClick={() => setSelected(p.id)}>
+                  {p.isPr ? (
+                    <circle
+                      cx={p.x}
+                      cy={p.y}
+                      r={isSelected ? 8 : 6.5}
+                      className="progress-chart-pr-dot"
+                    />
+                  ) : null}
                   {isSelected && (
                     <circle
                       cx={p.x}
@@ -206,6 +217,7 @@ export default function ProgressChart({
                 {points.map((p) => (
                   <option key={p.id} value={p.id}>
                     {DateText.day(p.date)} · {fmt(p.value)} {unit}
+                    {p.isPr ? " · Рекорд" : ""}
                   </option>
                 ))}
               </select>

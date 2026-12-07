@@ -38,6 +38,18 @@ export default defineConfig(({ mode }) => ({
             id.includes("/src/lib/catalog")
           )
             return "catalog";
+          if (
+            id.includes("/src/domain/LaidDup") ||
+            id.includes("/src/domain/laidDup") ||
+            id.includes("/src/domain/Biomechanics") ||
+            id.includes("/src/domain/Kinematic") ||
+            id.includes("/src/domain/HypertrophyAudit") ||
+            id.includes("/src/domain/WeakLink") ||
+            id.includes("/src/domain/JointGuard")
+          )
+            return "training-engines";
+          if (id.includes("/src/domain/AdaptiveNutritionEngine"))
+            return "nutrition-engine";
         },
       },
     },

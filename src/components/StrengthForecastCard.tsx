@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Award, ChevronRight, Minus, Plus, Sparkles, Target, TrendingUp } from "lucide-react";
 import {
   StrengthForecast,
@@ -15,17 +15,26 @@ const SEX_STORAGE_KEY = "tyaga-dots-sex-v1";
 const TARGETS_STORAGE_KEY = "tyaga-lift-targets-v1";
 const LIFT_ORDER: readonly BigLiftId[] = ["bench", "squat", "deadlift", "ohp"];
 
-function readSavedSex(): BiologicalSex {
+function scopedKey(base: string, accountId?: string): string {
+  return accountId ? `${base}:${accountId}` : base;
+}
+
+function readSavedSex(accountId?: string): BiologicalSex {
   try {
-    return localStorage.getItem(SEX_STORAGE_KEY) === "female" ? "female" : "male";
+    const raw =
+      localStorage.getItem(scopedKey(SEX_STORAGE_KEY, accountId)) ??
+      localStorage.getItem(SEX_STORAGE_KEY);
+    return raw === "female" ? "female" : "male";
   } catch {
     return "male";
   }
 }
 
-function readSavedTargets(): Partial<Record<BigLiftId, number>> {
+function readSavedTargets(accountId?: string): Partial<Record<BigLiftId, number>> {
   try {
-    const raw = localStorage.getItem(TARGETS_STORAGE_KEY);
+    const raw =
+      localStorage.getItem(scopedKey(TARGETS_STORAGE_KEY, accountId)) ??
+      localStorage.getItem(TARGETS_STORAGE_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     const out: Partial<Record<BigLiftId, number>> = {};
@@ -41,7 +50,7 @@ function readSavedTargets(): Partial<Record<BigLiftId, number>> {
   }
 }
 
-function ForecastMiniChart({ lift }: { lift: LiftForecast }) {
+function ForecastMiniChart({ lift, today }: { lift: LiftForecast; today?: string }) {
   const history = lift.history;
   const projection = lift.projection;
   if (history.length < 2) {
@@ -88,6 +97,16 @@ function ForecastMiniChart({ lift }: { lift: LiftForecast }) {
   const targetY = sy(lift.targetKg);
   const lastHist = history[history.length - 1];
   const lastProj = projection.length >= 2 ? projection[projection.length - 1] : null;
+  const startX = sx(history[0].date);
+  const histEndX = sx(lastHist.date);
+  const lastHistMs = Date.parse(`${lastHist.date}T12:00:00Z`);
+  const todayMs = today ? Date.parse(`${today}T12:00:00Z`) : NaN;
+  const isStaleHist =
+    Number.isFinite(todayMs) &&
+    Number.isFinite(lastHistMs) &&
+    todayMs - lastHistMs > 14 * 86_400_000;
+  const midLabel = isStaleHist ? DateText.day(lastHist.date) : "сейчас";
+  const showMidLabel = histEndX - startX >= 56 && (!lastProj || W - padR - histEndX >= 56);
 
   return (
     <svg
@@ -131,12 +150,19 @@ function ForecastMiniChart({ lift }: { lift: LiftForecast }) {
       ) : null}
 
       {/* Подписи дат */}
-      <text x={sx(history[0].date)} y={H - 4} textAnchor="start" className="sf-axis-label">
+      <text x={startX} y={H - 4} textAnchor="start" className="sf-axis-label">
         {DateText.day(history[0].date)}
       </text>
-      <text x={sx(lastHist.date)} y={H - 4} textAnchor="middle" className="sf-axis-label">
-        сейчас
-      </text>
+      {showMidLabel ? (
+        <text
+          x={histEndX}
+          y={H - 4}
+          textAnchor={lastProj ? "middle" : "end"}
+          className="sf-axis-label"
+        >
+          {midLabel}
+        </text>
+      ) : null}
       {lastProj ? (
         <text x={W - padR} y={H - 4} textAnchor="end" className="sf-axis-label is-target">
           {DateText.day(lastProj.date)}
@@ -149,6 +175,7 @@ function ForecastMiniChart({ lift }: { lift: LiftForecast }) {
 type Props = {
   accountId?: string;
   workouts: Workout[];
+  today?: string;
   timeZone?: string;
   bodyMassKg?: number | null;
   onOpenLift?: (progressKey: string) => void;
@@ -161,15 +188,22 @@ type Props = {
 export default function StrengthForecastCard({
   accountId,
   workouts,
+  today,
   timeZone,
   bodyMassKg,
   onOpenLift,
 }: Props) {
-  const [sex, setSex] = useState<BiologicalSex>(readSavedSex);
-  const [targets, setTargets] = useState<Partial<Record<BigLiftId, number>>>(readSavedTargets);
+  const [sex, setSex] = useState<BiologicalSex>(() => readSavedSex(accountId));
+  const [targets, setTargets] = useState<Partial<Record<BigLiftId, number>>>(() =>
+    readSavedTargets(accountId),
+  );
   const [selectedLift, setSelectedLift] = useState<BigLiftId>("bench");
 
-  const bioRev = useStorageRevision(["tyaga:biomechanics-profile-change"]);
+  const bioRev = useStorageRevision(["tyaga:biomechanics-profile-change", "tyaga:preferences-change"]);
+  useEffect(() => {
+    setSex(readSavedSex(accountId));
+    setTargets(readSavedTargets(accountId));
+  }, [accountId, bioRev]);
   const profile = useMemo(() => {
     void bioRev;
     return BiomechanicsProfileStore.read(undefined, accountId);
@@ -179,17 +213,21 @@ export default function StrengthForecastCard({
     () =>
       new StrengthForecast(workouts, {
         timeZone,
+        today,
         bodyMassKg,
         sex,
         longLevers: profile.longLevers,
       }).build(targets),
-    [workouts, timeZone, bodyMassKg, sex, profile.longLevers, targets],
+    [workouts, timeZone, today, bodyMassKg, sex, profile.longLevers, targets],
   );
 
   const changeSex = (next: BiologicalSex) => {
     setSex(next);
     try {
-      localStorage.setItem(SEX_STORAGE_KEY, next);
+      localStorage.setItem(scopedKey(SEX_STORAGE_KEY, accountId), next);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("tyaga:preferences-change"));
+      }
     } catch {
       // ignore
     }
@@ -201,7 +239,10 @@ export default function StrengthForecastCard({
     setTargets((prev) => {
       const updated = { ...prev, [id]: nextVal };
       try {
-        localStorage.setItem(TARGETS_STORAGE_KEY, JSON.stringify(updated));
+        localStorage.setItem(scopedKey(TARGETS_STORAGE_KEY, accountId), JSON.stringify(updated));
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("tyaga:preferences-change"));
+        }
       } catch {
         // ignore
       }
@@ -259,7 +300,7 @@ export default function StrengthForecastCard({
                 {dots.longLeversBonusPct > 0 && dots.adjustedDots !== null ? (
                   <span
                     className="sf-dots-sub-pill is-biomech"
-                    title="Поправка +4% на увеличенную амплитуду при длинных рычагах"
+                    title="Ориентировочная поправка +4 % на амплитуду при длинных рычагах (не меняет официальный разряд DOTS)"
                   >
                     <Sparkles size={12} aria-hidden="true" />
                     рычаги ≈ {fmt(dots.adjustedDots)}
@@ -385,7 +426,7 @@ export default function StrengthForecastCard({
           </div>
         </div>
 
-        <ForecastMiniChart lift={activeLift} />
+        <ForecastMiniChart lift={activeLift} today={today} />
 
         <div className="sf-detail-foot">
           <span className="sf-forecast-9w">

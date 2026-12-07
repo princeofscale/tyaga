@@ -33,6 +33,9 @@ export class BodyweightJournal {
   private running: Promise<void> | null = null;
   private listeners = new Set<() => void>();
   error = "";
+  get ownerAccountId() {
+    return this.accountId;
+  }
   constructor(
     private accountId: string,
     timeZone: string,

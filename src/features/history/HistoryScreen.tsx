@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Download, History, Plus, Upload } from "lucide-react";
+import { Download, FileSpreadsheet, History, Plus, Upload } from "lucide-react";
 import { entryName, localDate, volumeSummary, type Settings, type Workout } from "../../lib/model";
 import type { AccountProfile } from "../../lib/account";
 import { DateText } from "../../domain/DateText";
@@ -9,7 +9,7 @@ import { quantity } from "../../lib/quantity";
 import HistoryList, { HistoryStats } from "../../components/HistoryList";
 import HistoryHeatmapCard from "../../components/HistoryHeatmapCard";
 import SessionInsights from "../../components/SessionInsights";
-import { VolumeChart } from "../../components/Charts";
+import DailyVolumeChart from "../../components/DailyVolumeChart";
 
 export interface HistoryScreenProps {
   account: AccountProfile;
@@ -30,6 +30,7 @@ export interface HistoryScreenProps {
   onHideImportBanner: () => void;
   onOpenImport: () => void;
   onExportHistory: () => void;
+  onExportCsv: () => void;
   onStartBackdated: () => void;
   renderSession: (workout: Workout, records?: string[]) => ReactNode;
 }
@@ -53,6 +54,7 @@ export default function HistoryScreen({
   onHideImportBanner,
   onOpenImport,
   onExportHistory,
+  onExportCsv,
   onStartBackdated,
   renderSession,
 }: HistoryScreenProps) {
@@ -179,7 +181,7 @@ export default function HistoryScreen({
               {VolumeLabel.short(volumeSummary(monthWorkouts, "all").total)}
             </b>
           </summary>
-          <VolumeChart workouts={monthWorkouts} timeZone={settings.timeZone} />
+          <DailyVolumeChart workouts={monthWorkouts} timeZone={settings.timeZone} />
         </details>
       ) : null}
       <HistoryList
@@ -194,6 +196,14 @@ export default function HistoryScreen({
                 Записать тренировку
               </button>
             ) : null}
+            <button
+              className="button secondary history-io"
+              title="Экспорт CSV"
+              onClick={onExportCsv}
+            >
+              <FileSpreadsheet size={17} aria-hidden="true" />
+              <span className="history-io-label">Экспорт CSV</span>
+            </button>
             <button
               className="button secondary history-io"
               title="Экспорт JSON"

@@ -9,6 +9,29 @@
   "background_color": "#111512",
   "theme_color": "#111512",
   "categories": ["fitness", "sports", "health"],
+  "shortcuts": [
+    {
+      "name": "Начать тренировку",
+      "short_name": "Тренировка",
+      "description": "Быстро открыть новую или активную тренировку",
+      "url": "/?action=start",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Прогресс",
+      "short_name": "Прогресс",
+      "description": "Открыть обзор прогресса и рекорды",
+      "url": "/?tab=progress",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Вес тела",
+      "short_name": "Вес",
+      "description": "Записать вес и посмотреть расчёт калорий",
+      "url": "/?tab=bodyweight",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
   "icons": [
     {
       "src": "/icon-192.png",

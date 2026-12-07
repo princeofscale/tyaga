@@ -105,13 +105,14 @@ test("R02-REQ07: редактор — крупные кнопки, «Убрат�
       return { w: r.width, h: r.height, x: r.x, right: r.right };
     }),
   );
-  expect(boxes).toHaveLength(3);
+  expect(boxes).toHaveLength(4);
   for (const b of boxes) {
     expect(b.w).toBeGreaterThanOrEqual(44);
     expect(b.h).toBeGreaterThanOrEqual(44);
   }
   expect(boxes[1].x - boxes[0].right).toBeGreaterThanOrEqual(6);
   expect(boxes[2].x - boxes[1].right).toBeGreaterThanOrEqual(6);
+  expect(boxes[3].x - boxes[2].right).toBeGreaterThanOrEqual(6);
   // «Подходы / Повторы / Вес» в одну строку.
   const tops = await first.locator(".routine-fields input").evaluateAll((is) => is.map((i) => Math.round(i.getBoundingClientRect().top)));
   expect(tops).toHaveLength(3);
@@ -157,7 +158,7 @@ test("R02-REQ06: «Сила» — только то, что делал, посл
   await round01Fixture(page, { workouts: history });
   await nav(page, "Прогресс").click();
   await page.getByRole("tab", { name: "Сила", exact: true }).click();
-  const trigger = page.getByRole("button", { name: "Упражнение", exact: true });
+  const trigger = page.getByRole("button", { name: /^Упражнение:/ });
   await expect(trigger).toBeVisible();
   await trigger.click();
   const options = page.getByRole("listbox").getByRole("option");
@@ -204,7 +205,7 @@ test("R02-REQ01/02/03: импорт Strong «как моя» — вопрос п
   // «Сила»: шесть упражнений — шесть рядов, жим один.
   await nav(page, "Прогресс").click();
   await page.getByRole("tab", { name: "Сила", exact: true }).click();
-  await page.getByRole("button", { name: "Упражнение", exact: true }).click();
+  await page.getByRole("button", { name: /^Упражнение:/ }).click();
   const options = page.getByRole("listbox").getByRole("option");
   await expect(options).toHaveCount(6);
   expect(await options.filter({ hasText: BENCH }).count()).toBe(1);
@@ -281,8 +282,11 @@ test("N-5: в «Прогресс → Обзор» без считаемого т
   w.exercises[0].equipmentNote = "Окно";
   await round01Fixture(page, { workouts: [w] });
   await nav(page, "Прогресс").click();
-  const card = page.locator(".progress-overview, main").getByText("Тоннаж: —").first();
-  await expect(card).toContainText("3 подх. без правила веса");
+  const summary = page.getByRole("region", { name: "Сводка прогресса" });
+  const metric = summary.getByText("Тоннаж", { exact: true }).locator("..");
+  await expect(metric.getByRole("definition").first()).toHaveText("—");
+  await expect(metric).toContainText("Нет учтённых подходов со свободным весом");
+  await expect(metric).not.toContainText("без правила веса");
   await expect(page.locator("body")).not.toContainText("— Тоннаж не считается");
   await expect(page.locator("body")).not.toContainText(/(^|\s)0 т(\s|$)/);
 });
@@ -298,7 +302,9 @@ test("R02-REQ01: ответ «Нет» оставляет числа буква�
   await dialog.getByText("Изменить сопоставления").click();
   await dialog.locator(".import-mapping-row").first().getByRole("button").first().click();
   await page.getByPlaceholder(/Найти|Поиск/).first().fill("bench");
-  await expect(page.getByRole("option").filter({ hasText: BENCH })).toHaveCount(1);
+  await expect(
+    page.getByRole("option", { name: new RegExp(`^${BENCH}(\\s·|$)`) }),
+  ).toHaveCount(1);
   void f;
 });
 
@@ -316,9 +322,11 @@ test("R02-REQ02: повторный импорт заменяет прежний
 
 /** Перезагрузка с ожиданием: файл каталога должен быть докачан сам, до всякого «Добавить упражнение». */
 async function reloadAndWaitForCatalog(page: Page) {
-  const loaded = page.waitForResponse((r) => /ExerciseLibrary-.*\.js/.test(r.url()) && r.ok());
+  const catalog = page.waitForResponse((r) => /ExerciseLibrary-.*\.js/.test(r.url()) && r.ok());
+  const workout = page.waitForResponse((r) => /WorkoutView-.*\.js/.test(r.url()) && r.ok());
+  const modals = page.waitForResponse((r) => /AppModals-.*\.js/.test(r.url()) && r.ok());
   await page.reload();
-  await loaded;
+  await Promise.all([catalog, workout, modals]);
   // У файла каталога есть свои зависимости: ждём, пока докачается всё.
   await page.waitForLoadState("networkidle");
 }
@@ -341,8 +349,12 @@ test("R02-REQ04: каталог не докачан и связи нет — «�
   const f = await round01Fixture(page);
   let blocked = true;
   await page.route("**/assets/ExerciseLibrary-*.js", (route) => (blocked ? route.abort("internetdisconnected") : route.continue()));
-  // Файл не пришёл ни при докачке, ни позже: перезагружаем страницу уже с обрывом.
+  // Файл каталога не пришёл, зато экран тренировки успел докачаться заранее: перезагружаем страницу уже с обрывом каталога.
+  const workout = page.waitForResponse((r) => /WorkoutView-.*\.js/.test(r.url()) && r.ok());
+  const modals = page.waitForResponse((r) => /AppModals-.*\.js/.test(r.url()) && r.ok());
   await page.reload();
+  await Promise.all([workout, modals]);
+  await page.waitForLoadState("networkidle");
   await expect(page.getByRole("heading", { name: "Сегодня", exact: true })).toBeVisible();
   await context.setOffline(true);
   await page.getByRole("button", { name: "Начать тренировку", exact: true }).first().click();

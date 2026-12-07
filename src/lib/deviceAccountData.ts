@@ -4,7 +4,8 @@ type Store = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "lengt
  * Всё личное, что приложение держит в браузере (localStorage) и локальной базе устройства (IndexedDB):
  * черновик тренировки, кэш журнала веса, сведения о последнем импорте, ключи операций импорта,
  * офлайн-копия профиля и данных, а также `tyaga-cloud` (токен облачной синхронизации).
- * Настройки оформления и звука (`tyaga_theme_accent`, `tyaga_sound_muted`) личными не считаются и остаются.
+ * Настройки оформления, звука и режима зала (`tyaga_theme_accent`, `tyaga_sound_muted`,
+ * `tyaga_workout_view_mode`, `tyaga_wake_lock`) личными не считаются и сохраняются при выходе.
  * Cache Storage личного не содержит: туда попадают только файлы оболочки приложения (service worker).
  */
 export class DeviceAccountData {
@@ -12,11 +13,16 @@ export class DeviceAccountData {
   private static readonly perAccount = [
     "tyaga-draft-account:", "tyaga-bodyweight-sync:", "tyaga-bodyweight-bound:", "tyaga-bodyweight-goal:",
     "tyaga-bodyweight:", "tyaga-last-import:", "tyaga-offline:data:", "tyaga-offline-mutations:", "tyaga-pending-workouts:", "tyaga-deload:", "tyaga-live-finished:",
-    "tyaga-nutrition-v5:", "tyaga-avoid-exercises:", "tyaga-joint-pain-logs-v3:", "tyaga-biomechanics-profile-v1:",
+    "tyaga-nutrition-v5:", "tyaga-nutrition-sync-v5:", "tyaga-nutrition-checkins-v5:", "tyaga-avoid-exercises:", "tyaga-joint-pain-logs-v3:", "tyaga-biomechanics-profile-v1:",
+    "tyaga-dots-sex-v1:", "tyaga-lift-targets-v1:", "tyaga-supplements:", "tyaga-exercise-notes-v1:",
+    "tyaga-gym-inventory-v1:", "tyaga-prefs-sync-v1:", "tyaga-body-measurements-v1:",
   ];
   private static readonly legacyUnscoped = [
+    "tyaga-gym-inventory-v1",
     "tyaga-joint-pain-logs-v3",
     "tyaga-biomechanics-profile-v1",
+    "tyaga-dots-sex-v1",
+    "tyaga-lift-targets-v1",
   ];
 
   constructor(private storage: () => Store | null = () => (typeof localStorage === "undefined" ? null : localStorage)) {}

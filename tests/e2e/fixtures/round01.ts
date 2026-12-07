@@ -79,6 +79,9 @@ export async function round01Fixture(page: Page, options: Round01Options = {}) {
     createdAt: NOW.toISOString(),
   };
   let active: typeof profile = profile;
+  const nutritionByAccount = new Map<string, { state: unknown; updatedAt: number }>();
+  const nutritionCheckinsByAccount = new Map<string, unknown[]>();
+  const preferencesByAccount = new Map<string, { preferences: unknown; updatedAt: number }>();
   await page.route("**/api/**", async (route) => {
     const r = route.request();
     const path = new URL(r.url()).pathname;
@@ -184,13 +187,13 @@ export async function round01Fixture(page: Page, options: Round01Options = {}) {
           duration: source.duration,
           createdAt: `${source.date}T10:00:00.000Z`,
           revision: 1,
-          exercises: source.exercises.map((e: any) => ({
+          exercises: source.exercises.map((e: any, exerciseIndex: number) => ({
             exerciseId: e.exerciseId,
             catalogRevision: e.customDefinition ? 3 : e.catalogRevision,
             ...(e.customDefinition ? { externalDefinition: e.customDefinition } : {}),
             ...(e.equipmentNote ? { equipmentNote: e.equipmentNote } : {}),
             displayNameSnapshot: e.displayName,
-            sets: e.sets.map((s: any, i: number) => ({ ...s, id: `${id}:${i}` })),
+            sets: e.sets.map((s: any, i: number) => ({ ...s, id: `${id}:${exerciseIndex}:${i}` })),
           })),
         });
       }
@@ -254,6 +257,38 @@ export async function round01Fixture(page: Page, options: Round01Options = {}) {
       else workouts.unshift(saved);
       savedBodies.push(w);
       return json({ workout: saved });
+    }
+    if (path === "/api/nutrition" && method === "GET") {
+      const saved = nutritionByAccount.get(active.id);
+      return json({ accountId: active.id, state: saved?.state ?? null, updatedAt: saved?.updatedAt ?? null });
+    }
+    if (path === "/api/nutrition" && method === "PUT") {
+      const body = r.postDataJSON() as { state?: unknown };
+      const next = { state: body.state ?? body, updatedAt: NOW.getTime() };
+      nutritionByAccount.set(active.id, next);
+      return json({ accountId: active.id, state: next.state, updatedAt: next.updatedAt });
+    }
+    if (path === "/api/nutrition/checkins" && method === "GET") {
+      return json({ accountId: active.id, checkins: nutritionCheckinsByAccount.get(active.id) ?? [] });
+    }
+    if (path === "/api/nutrition/checkins" && method === "POST") {
+      const body = r.postDataJSON() as { checkin?: Record<string, unknown> } & Record<string, unknown>;
+      const raw = (body.checkin ?? body) as Record<string, unknown>;
+      const saved: Record<string, unknown> = { ...raw, createdAt: NOW.getTime() };
+      const list = nutritionCheckinsByAccount.get(active.id) ?? [];
+      const filtered = list.filter((c: any) => c.checkinDate !== saved.checkinDate);
+      nutritionCheckinsByAccount.set(active.id, [saved, ...filtered]);
+      return json({ accountId: active.id, checkin: saved });
+    }
+    if (path === "/api/preferences" && method === "GET") {
+      const saved = preferencesByAccount.get(active.id);
+      return json({ accountId: active.id, preferences: saved?.preferences ?? null, updatedAt: saved?.updatedAt ?? null });
+    }
+    if (path === "/api/preferences" && method === "PUT") {
+      const body = r.postDataJSON() as { preferences?: unknown };
+      const next = { preferences: body.preferences ?? body, updatedAt: NOW.getTime() };
+      preferencesByAccount.set(active.id, next);
+      return json({ accountId: active.id, preferences: next.preferences, updatedAt: next.updatedAt });
     }
     if (path.startsWith("/api/friends"))
       return json({

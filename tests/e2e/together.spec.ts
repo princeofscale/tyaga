@@ -53,6 +53,15 @@ async function fixture(page: Page, options: { room?: LiveRoom | null; signedIn?:
       return json({ workouts: options.saved ? [saved] : [], settings: { ...DEFAULT_SETTINGS, timeZone: "UTC" } });
     if (path === "/api/product") return json({ routines: [], customExercises: [], favorites: [] });
     if (path === "/api/challenges" && method === "GET") return json({ accountId: profile.id, challenges: [] });
+    if (path === "/api/preferences") {
+      return method === "PUT"
+        ? json({
+            accountId: profile.id,
+            preferences: request.postDataJSON()?.preferences ?? null,
+            updatedAt: Date.now(),
+          })
+        : json({ accountId: profile.id, preferences: null, updatedAt: null });
+    }
     if (path === "/api/friends" && method === "GET") return json({ ...friends, serverTime: Date.now() });
     if (path === "/api/workouts" && method === "PUT") return json({ workout: { ...request.postDataJSON(), revision: 1 } });
     unexpected.push(`${method} ${path}`);

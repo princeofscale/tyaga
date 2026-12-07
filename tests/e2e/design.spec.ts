@@ -92,6 +92,32 @@ async function preview(page: Page, authenticated = true, savedTheme?: string) {
       signedIn = false;
       return json({ ok: true });
     }
+    if (path === "/api/preferences") {
+      return method === "PUT"
+        ? json({
+            accountId: profile.id,
+            preferences: request.postDataJSON()?.preferences ?? null,
+            updatedAt: Date.now(),
+          })
+        : json({ accountId: profile.id, preferences: null, updatedAt: null });
+    }
+    if (path === "/api/nutrition") {
+      return method === "PUT"
+        ? json({
+            accountId: profile.id,
+            state: request.postDataJSON()?.state ?? null,
+            updatedAt: Date.now(),
+          })
+        : json({ accountId: profile.id, state: null, updatedAt: null });
+    }
+    if (path === "/api/nutrition/checkins") {
+      return method === "POST"
+        ? json({
+            accountId: profile.id,
+            checkin: request.postDataJSON()?.checkin ?? null,
+          })
+        : json({ accountId: profile.id, checkins: [] });
+    }
     unexpected.push(`${method} ${path}`);
     return json(
       { error: "No fixture for this request; nothing was forwarded to D1" },

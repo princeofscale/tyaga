@@ -79,6 +79,15 @@ async function fixture(page: Page, weights = weightFixture(), data = social()) {
     }
     if (path === "/api/challenges" && method === "GET")
       return json({ accountId: profile.id, challenges: [] });
+    if (path === "/api/preferences") {
+      return method === "PUT"
+        ? json({
+            accountId: profile.id,
+            preferences: r.postDataJSON()?.preferences ?? null,
+            updatedAt: Date.now(),
+          })
+        : json({ accountId: profile.id, preferences: null, updatedAt: null });
+    }
     if (path === "/api/data")
       return json({
         workouts,

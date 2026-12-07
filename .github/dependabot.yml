@@ -9,9 +9,6 @@ updates:
       timezone: "Europe/Moscow"
     open-pull-requests-limit: 5
     ignore:
-      # @mediapipe/tasks-vision pinned to 0.10.35 due to internal wasm ?url imports and FilesetResolver.isSimdSupported().
-      - dependency-name: "@mediapipe/tasks-vision"
-        update-types: ["version-update:semver-major"]
       # typescript-eslint v8 supports TypeScript <6.1.0; hold TS 7+ until typescript-eslint supports it.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]

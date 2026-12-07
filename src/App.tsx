@@ -27,6 +27,7 @@ import {
   makeExerciseEntry,
   makeWorkout,
   muscleLoad,
+  repeatWorkout,
   weekStart,
   type Exercise,
   type Muscle,
@@ -41,15 +42,16 @@ import { useLiveRoom } from "./lib/liveRoomContext";
 import { useLiveBroadcast } from "./lib/useLiveBroadcast";
 import { useDraftTabs } from "./lib/useDraftTabs";
 import { useLiveClock } from "./lib/useNow";
+import { useHistoryNavigation } from "./hooks/useHistoryNavigation";
+import { useJournalExport } from "./hooks/useJournalExport";
 import { usePendingWorkouts } from "./hooks/usePendingWorkouts";
+import { usePreferencesSync } from "./hooks/usePreferencesSync";
 import { useRestNotifications } from "./hooks/useRestNotifications";
 import { useTrainingTools } from "./lib/webmcp";
 import { offlineSnapshot } from "./lib/offlineSnapshot";
 import { OfflineMutationQueue } from "./lib/offlineMutationQueue";
-import { getCurrentTheme } from "./lib/theme";
 import { takeRoomInvite } from "./lib/invite";
 import { LiveFinished } from "./lib/liveFinished";
-import { saveFile } from "./lib/saveFile";
 import { quantity } from "./lib/quantity";
 import {
   DRAFT_KEY,
@@ -72,7 +74,7 @@ import { DeloadHint } from "./domain/DeloadHint";
 import { DeloadPlan, type DeloadPlanRecord } from "./domain/DeloadPlan";
 import { ImportUndo, type ImportRecord } from "./domain/ImportUndo";
 import { ImportUndoMessage } from "./domain/ImportUndoMessage";
-import { JournalBackup } from "./domain/JournalBackup";
+import { GymInventoryStore } from "./domain/GymInventory";
 import { LaidDupPlan, type LaidAutoUpdate } from "./domain/LaidDupPlan";
 import { LiveBroadcastPolicy, LiveStateBuilder } from "./domain/LiveSession";
 import { MuscleCoverage } from "./domain/MuscleCoverage";
@@ -86,6 +88,7 @@ import TodayDashboard from "./components/TodayDashboard";
 import SessionCard from "./components/SessionCard";
 import TabErrorBoundary from "./components/TabErrorBoundary";
 import {
+  AppModals,
   ExerciseLibrary,
   FriendsScreen,
   HistoryScreen,
@@ -101,7 +104,7 @@ import {
   AppTopbar,
   type ProductView,
 } from "./features/navigation/AppChrome";
-import { AppModals, type AppModalId } from "./features/modals/AppModals";
+import type { AppModalId } from "./features/modals/AppModals";
 
 type AppProps = {
   account: AccountProfile;
@@ -118,6 +121,7 @@ export default function App(props: AppProps) {
 }
 
 function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
+  GymInventoryStore.setActiveAccount(account.id);
   const weights = useBodyweight();
   const draftKey = `tyaga-draft-account:${account.id}`;
   const live = useLiveRoom();
@@ -170,6 +174,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     SupplementsStore.load(account.id),
   );
   useEffect(() => {
+    GymInventoryStore.setActiveAccount(account.id);
     setSupplements(SupplementsStore.load(account.id));
   }, [account.id]);
   const updateSupplements = useCallback(
@@ -241,6 +246,8 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
       cancelIdleCallback?: (id: number) => void;
     };
     const warm = () => {
+      AppModals.preload();
+      WorkoutView.preload();
       ExerciseLibrary.preload();
       ProgramsScreen.preload();
       HistoryScreen.preload();
@@ -472,6 +479,10 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
   const deloadStore = useMemo(() => new DeloadPlan(undefined, account.id), [account.id]);
   const [deload, setDeload] = useState<DeloadPlanRecord | null>(null);
   useEffect(() => setDeload(deloadStore.read(today)), [deloadStore, today]);
+  usePreferencesSync(account.id, (current) => {
+    setSupplements(current.supplements);
+    setDeload(deloadStore.read(today));
+  });
 
   const laidAutoBusy = useRef(false);
   useEffect(() => {
@@ -599,7 +610,10 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     (w) => w.date >= addCalendarDays(today, -27) && w.date <= today,
   );
 
-  const go = (v: ProductView) => {
+  const go = (v: ProductView, progress?: ProgressTab) => {
+    if (v === "progress") {
+      setProgressTab((tab) => progress ?? (tab === "coach" ? "analytics" : tab));
+    }
     setView(v);
     window.scrollTo({ top: 0, behavior: "instant" });
   };
@@ -695,45 +709,6 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     });
   };
 
-  const layered =
-    view !== "overview" ||
-    !!(modal || detail || exerciseDetail || deleteId || (conflict && draft));
-  const backEntry = useRef(false);
-  const ignoringPop = useRef(false);
-  const [backPops, setBackPops] = useState(0);
-  useEffect(() => {
-    if (layered && !backEntry.current) {
-      history.pushState({ tyagaBack: true }, "");
-      backEntry.current = true;
-    } else if (!layered && backEntry.current) {
-      backEntry.current = false;
-      ignoringPop.current = true;
-      history.back();
-    }
-  }, [layered, backPops]);
-  const closeTop = useRef(() => {});
-  closeTop.current = () => {
-    if (conflict && draft) setConflict(null);
-    else if (exerciseDetail) setExerciseDetail(null);
-    else if (deleteId) setDeleteId(null);
-    else if (detail) setDetail(null);
-    else if (modal && !((modal === "import" || modal === "restore") && importBusy)) setModal(null);
-    else if (view !== "overview") go("overview");
-  };
-  useEffect(() => {
-    const onPop = () => {
-      if (ignoringPop.current) {
-        ignoringPop.current = false;
-        return;
-      }
-      backEntry.current = false;
-      closeTop.current();
-      setBackPops((n) => n + 1);
-    };
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, []);
-
   const restNotification = useRestNotifications(
     account.id,
     draft,
@@ -761,6 +736,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
       weights.massAt(workout.date, account.bodyMassKg),
     ).exercises;
     if (name) workout.name = name;
+    AppModals.preload();
     setDraft({ ...newDraft(workout), ...(retro ? { retro: true } : {}) });
     setConflict(null);
     setDemo(false);
@@ -768,6 +744,24 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     setModal(null);
     go("workout");
   };
+
+  useHistoryNavigation({
+    layered:
+      view !== "overview" ||
+      !!(modal || detail || exerciseDetail || deleteId || (conflict && draft)),
+    draft,
+    onStartEmpty: () => start([]),
+    onSetView: setView,
+    onSetProgressTab: setProgressTab,
+    onCloseTopLayer: () => {
+      if (conflict && draft) setConflict(null);
+      else if (exerciseDetail) setExerciseDetail(null);
+      else if (deleteId) setDeleteId(null);
+      else if (detail) setDetail(null);
+      else if (modal && !((modal === "import" || modal === "restore") && importBusy)) setModal(null);
+      else if (view !== "overview") go("overview");
+    },
+  });
 
   const addExercise = (id: string) => {
     if (!draft) {
@@ -1192,29 +1186,16 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     }
   };
 
-  const exportHistory = () =>
-    saveFile(
-      `tyaga-${localDate()}.json`,
-      JSON.stringify(
-        JournalBackup.create(
-          workouts,
-          settings,
-          product,
-          { entries: weights.tracker.getEntries(), goal: weights.tracker.getGoal() },
-          getCurrentTheme(),
-          {
-            displayName: account.displayName,
-            timeZone: account.timeZone,
-            bodyMassKg: weights.massAt(localDate(new Date(), account.timeZone), account.bodyMassKg),
-          },
-        ),
-        null,
-        2,
-      ),
-    ).then(
-      () => setToast("Твои данные выгружены. Примеры в файл не входят."),
-      (e) => setToast(e instanceof Error ? e.message : "Не удалось сохранить файл"),
-    );
+  const { exportHistory, exportCsv, exportDraft } = useJournalExport({
+    account,
+    workouts,
+    settings,
+    product,
+    draft,
+    getWeightsBackup: () => ({ entries: weights.tracker.getEntries(), goal: weights.tracker.getGoal() }),
+    getMassAt: (dateIso, fallback) => weights.massAt(dateIso, fallback),
+    onToast: setToast,
+  });
 
   const saveSettings = async () => {
     setSaving(true);
@@ -1248,10 +1229,6 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     setSettingsDraft(structuredClone(settings));
     setSaveError("");
     setModal("settings");
-  };
-
-  const exportDraft = () => {
-    if (draft) void saveFile("tyaga-draft.json", JSON.stringify(draft, null, 2));
   };
 
   useTrainingTools({
@@ -1292,7 +1269,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
   );
 
   const currentYear = today.slice(0, 4);
-  const sessionItem = (w: Workout, expanded = false, index = 0, records?: string[]) => (
+  const sessionItem = (w: Workout, expanded = false, index = 0, records?: string[], onRepeatWorkout?: (w: Workout) => void) => (
     <SessionCard
       key={w.id}
       workout={w}
@@ -1303,6 +1280,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
       pendingIds={pending.ids}
       enter={enter}
       onOpen={setDetail}
+      onRepeat={onRepeatWorkout}
     />
   );
 
@@ -1515,18 +1493,11 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                       onEmpty={() => start()}
                       onPrograms={() => go("programs")}
                       onProgress={() => {
-                        setProgressTab("balance");
                         setWeekOffset(0);
-                        go("progress");
+                        go("progress", "balance");
                       }}
-                      onProgressOverview={() => {
-                        setProgressTab("analytics");
-                        go("progress");
-                      }}
-                      onOpenCoach={() => {
-                        setProgressTab("coach");
-                        go("progress");
-                      }}
+                      onProgressOverview={() => go("progress", "analytics")}
+                      onOpenCoach={() => go("progress", "coach")}
                       onOpenSupplements={() => go("supplements")}
                       onHistory={() => go("history")}
                       onQuickTool={(tool) => setModal(tool)}
@@ -1711,8 +1682,13 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                       onHideImportBanner={() => setLastImportRun(null)}
                       onOpenImport={() => setModal("import")}
                       onExportHistory={() => void exportHistory()}
+                      onExportCsv={() => void exportCsv()}
                       onStartBackdated={() => start([], undefined, undefined, true)}
-                      renderSession={(w, records) => sessionItem(w, true, 0, records)}
+                      renderSession={(w, records) =>
+                        sessionItem(w, true, 0, records, (target) =>
+                          start([], undefined, repeatWorkout(target, settings.timeZone)),
+                        )
+                      }
                     />
                   </Suspense>
                 ) : null}
@@ -1723,7 +1699,6 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                       accountId={account.id}
                       bodyMassKg={weights.massAt(today, account.bodyMassKg)}
                       displayed={displayed}
-                      workouts={workouts}
                       routines={product.routines}
                       customExercises={product.customExercises}
                       settings={settings}
@@ -1743,7 +1718,6 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                         setStartMarking(Boolean(marking));
                         go("library");
                       }}
-                      onStartExercise={(id) => start([id])}
                     />
                   </Suspense>
                 ) : null}
@@ -1833,85 +1807,94 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
         onDismissToast={() => setToast("")}
       />
 
-      <AppModals
-        account={account}
-        onAccountChange={onAccountChange}
-        onLogout={onLogout}
-        modal={modal}
-        setModal={setModal}
-        importBusy={importBusy}
-        setImportBusy={setImportBusy}
-        draft={draft}
-        setDraft={setDraft}
-        workouts={workouts}
-        displayed={displayed}
-        setWorkouts={setWorkouts}
-        product={product}
-        setProduct={setProduct}
-        settings={settings}
-        settingsDraft={settingsDraft}
-        setSettingsDraft={setSettingsDraft}
-        saving={saving}
-        saveError={saveError}
-        setSaveError={setSaveError}
-        demo={demo}
-        setDemo={setDemo}
-        today={today}
-        mapping={mapping}
-        deload={deload}
-        onApplyDeload={(mode) => {
-          const result = deloadStore.apply(mode, today, product.routines);
-          if (result.applied) setDeload(result.record);
-          return result;
-        }}
-        onCancelDeload={() => {
-          deloadStore.cancel();
-          setDeload(null);
-        }}
-        pendingCount={pending.items.length + queuedMutations}
-        detail={detail}
-        setDetail={setDetail}
-        setJustSaved={setJustSaved}
-        deleteId={deleteId}
-        setDeleteId={setDeleteId}
-        personalEditor={personalEditor}
-        personalInitialName={personalInitialName}
-        personalAddToWorkout={personalAddToWorkout}
-        onClearPersonalContext={() => {
-          setPersonalInitialName(undefined);
-          setPersonalAddToWorkout(false);
-        }}
-        exerciseDetail={exerciseDetail}
-        setExerciseDetail={setExerciseDetail}
-        conflict={conflict}
-        setConflict={setConflict}
-        canEditWorkout={canEditWorkout}
-        renderPicker={() => exerciseCards(true)}
-        onNavigate={go}
-        onOpenSettings={openSettings}
-        onSaveSettings={saveSettings}
-        onDeleteWorkout={deleteWorkout}
-        onEditWorkout={editWorkout}
-        onStartWorkout={start}
-        onAddExercise={addExercise}
-        onCreateProgramFromWorkout={setInitialRoutine}
-        onExportHistory={exportHistory}
-        onExportDraft={exportDraft}
-        onReload={() => load()}
-        onImportCompleteState={(record, noopKind, runs) => {
-          if (record) {
-            importUndo.save(record);
-            setLastImport(record);
-            setLastImportRun(runs.last);
-            setPendingImport(runs.pending);
-            setUndoAsk(false);
-            setLastNoop(null);
-          } else if (noopKind) {
-            setLastNoop({ at: new Date().toISOString(), kind: noopKind });
-          }
-        }}
-        onToast={setToast}
-      />
+      {modal !== null ||
+      detail !== null ||
+      deleteId !== null ||
+      exerciseDetail !== null ||
+      Boolean(conflict && draft) ? (
+        <Suspense fallback={null}>
+          <AppModals
+            account={account}
+            onAccountChange={onAccountChange}
+            onLogout={onLogout}
+            modal={modal}
+            setModal={setModal}
+            importBusy={importBusy}
+            setImportBusy={setImportBusy}
+            draft={draft}
+            setDraft={setDraft}
+            workouts={workouts}
+            displayed={displayed}
+            setWorkouts={setWorkouts}
+            product={product}
+            setProduct={setProduct}
+            settings={settings}
+            settingsDraft={settingsDraft}
+            setSettingsDraft={setSettingsDraft}
+            saving={saving}
+            saveError={saveError}
+            setSaveError={setSaveError}
+            demo={demo}
+            setDemo={setDemo}
+            today={today}
+            mapping={mapping}
+            deload={deload}
+            onApplyDeload={(mode) => {
+              const result = deloadStore.apply(mode, today, product.routines);
+              if (result.applied) setDeload(result.record);
+              return result;
+            }}
+            onCancelDeload={() => {
+              deloadStore.cancel();
+              setDeload(null);
+            }}
+            pendingCount={pending.items.length + queuedMutations}
+            detail={detail}
+            setDetail={setDetail}
+            setJustSaved={setJustSaved}
+            deleteId={deleteId}
+            setDeleteId={setDeleteId}
+            personalEditor={personalEditor}
+            personalInitialName={personalInitialName}
+            personalAddToWorkout={personalAddToWorkout}
+            onClearPersonalContext={() => {
+              setPersonalInitialName(undefined);
+              setPersonalAddToWorkout(false);
+            }}
+            exerciseDetail={exerciseDetail}
+            setExerciseDetail={setExerciseDetail}
+            conflict={conflict}
+            setConflict={setConflict}
+            canEditWorkout={canEditWorkout}
+            renderPicker={() => exerciseCards(true)}
+            onNavigate={go}
+            onOpenSettings={openSettings}
+            onSaveSettings={saveSettings}
+            onDeleteWorkout={deleteWorkout}
+            onEditWorkout={editWorkout}
+            onStartWorkout={start}
+            onAddExercise={addExercise}
+            onCreateProgramFromWorkout={setInitialRoutine}
+            onExportHistory={exportHistory}
+            onExportCsv={exportCsv}
+            onExportDraft={exportDraft}
+            onReload={() => load()}
+            onImportCompleteState={(record, noopKind, runs) => {
+              if (record) {
+                importUndo.save(record);
+                setLastImport(record);
+                setLastImportRun(runs.last);
+                setPendingImport(runs.pending);
+                setUndoAsk(false);
+                setLastNoop(null);
+              } else if (noopKind) {
+                setLastNoop({ at: new Date().toISOString(), kind: noopKind });
+              }
+            }}
+            onToast={setToast}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

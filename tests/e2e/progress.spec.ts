@@ -82,6 +82,32 @@ async function setup(page: Page, empty = false) {
       });
     if (path === "/api/product")
       return json({ routines: [], favorites: [], customExercises: [] });
+    if (path === "/api/preferences") {
+      return route.request().method() === "PUT"
+        ? json({
+            accountId: profile.id,
+            preferences: route.request().postDataJSON()?.preferences ?? null,
+            updatedAt: Date.now(),
+          })
+        : json({ accountId: profile.id, preferences: null, updatedAt: null });
+    }
+    if (path === "/api/nutrition") {
+      return route.request().method() === "PUT"
+        ? json({
+            accountId: profile.id,
+            state: route.request().postDataJSON()?.state ?? null,
+            updatedAt: Date.now(),
+          })
+        : json({ accountId: profile.id, state: null, updatedAt: null });
+    }
+    if (path === "/api/nutrition/checkins") {
+      return route.request().method() === "POST"
+        ? json({
+            accountId: profile.id,
+            checkin: route.request().postDataJSON()?.checkin ?? null,
+          })
+        : json({ accountId: profile.id, checkins: [] });
+    }
     unexpected.push(path);
     return route.fulfill({ status: 503, body: "{}" });
   });
@@ -101,7 +127,7 @@ async function setup(page: Page, empty = false) {
 async function weightTab(page: Page) {
   await page.getByRole("tab", { name: "Вес тела", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Вес тела", exact: true }),
+    page.getByRole("region", { name: "Сводка веса тела", exact: true }),
   ).toBeVisible();
 }
 async function shot(page: Page, name: string) {
@@ -146,13 +172,15 @@ test("bodyweight: remote goal keeps a compact chart, long notes and point select
     if (width === 390 || width === 1440) await shot(page, `weight-${width}`);
   }
   await page
-    .getByRole("button", { name: "Изменить цель", exact: true })
+    .locator(".bw-goal-chip")
+    .getByRole("button", { name: "Изменить", exact: true })
     .click();
   await page.getByLabel("Целевой вес, кг", { exact: true }).fill("70,5");
   await page
-    .getByRole("button", { name: "Сохранить цель", exact: true })
+    .locator(".weight-goal-form")
+    .getByRole("button", { name: "Сохранить", exact: true })
     .click();
-  await expect(page.getByText("Цель: 70,5 кг", { exact: true })).toBeVisible();
+  await expect(page.locator(".bw-goal-chip")).toContainText("Цель: 70,5 кг");
   clean();
 });
 
@@ -180,7 +208,7 @@ test("weighing CRUD accepts commas, keeps notes and history across reload, confi
     .getByRole("button", { name: "Прогресс", exact: true })
     .click();
   await weightTab(page);
-  await expect(page.locator(".weight-history-row")).toHaveCount(1);
+  await expect(page.locator(".bw-history-row")).toHaveCount(1);
   await page
     .getByRole("button", { name: `Изменить замер ${DateText.day(date)}`, exact: true })
     .click();
@@ -189,20 +217,20 @@ test("weighing CRUD accepts commas, keeps notes and history across reload, confi
   await page
     .getByRole("button", { name: "Обновить замер", exact: true })
     .click();
-  await expect(page.locator(".weight-history-row")).toHaveCount(1);
-  await expect(page.locator(".weight-history-row")).toContainText(
-    "Без заметки",
-  );
+  await expect(page.locator(".bw-history-row")).toHaveCount(1);
+  await expect(page.locator(".bw-history-row")).toContainText("61,7 кг");
+  await expect(page.locator(".bw-history-row .bw-history-note")).toHaveCount(0);
   // QA-R05-15: дата в списке замеров — в общем формате, с годом.
-  await expect(page.locator(".weight-history-row")).toContainText(DateText.day(date));
+  await expect(page.locator(".bw-history-row")).toContainText(DateText.day(date));
   await page
     .getByRole("button", { name: `Удалить замер ${DateText.day(date)}`, exact: true })
     .click();
-  await expect(page.locator(".weight-history-row")).toHaveCount(1);
+  await expect(page.locator(".bw-history-row")).toHaveCount(1);
   await page
-    .getByRole("button", { name: "Подтвердить удаление", exact: true })
+    .locator(".bw-history-row .weight-row-actions")
+    .getByRole("button", { name: "Удалить", exact: true })
     .click();
-  await expect(page.locator(".weight-history-row")).toHaveCount(0);
+  await expect(page.locator(".bw-history-row")).toHaveCount(0);
   clean();
 });
 
@@ -225,7 +253,7 @@ test("storage failure preserves the entered value and previously saved measureme
     .click();
   await expect(page.getByRole("alert")).toContainText("Не удалось сохранить");
   await expect(page.getByLabel("Вес, кг", { exact: true })).toHaveValue("62,3");
-  await expect(page.locator(".weight-history-row")).toHaveCount(2);
+  await expect(page.locator(".bw-history-row")).toHaveCount(2);
   clean();
 });
 
@@ -235,9 +263,11 @@ test("statistics and strength share volume rules, keyboard navigation and settle
   const clean = await setup(page);
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.getByRole("tab", { name: "Обзор", exact: true }).click();
-  await expect(page.locator(".progress-analytics")).toHaveCSS("opacity", "1");
+  const summary = page.getByRole("region", { name: "Сводка прогресса" });
+  await expect(summary).toBeVisible();
+  await expect(summary).toHaveCSS("opacity", "1");
   await expect(
-    page.locator(".progress-metric").filter({ hasText: "Объём" }),
+    summary.getByText("Тоннаж", { exact: true }).locator(".."),
   ).toContainText("0,8");
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
@@ -245,7 +275,7 @@ test("statistics and strength share volume rules, keyboard navigation and settle
     await shot(page, `statistics-${width}`);
   }
   await page
-    .getByRole("button", { name: /Динамика силы: Жим штанги лёжа/ })
+    .getByRole("button", { name: /Динамика:.*Жим/ })
     .click();
   await expect(
     page.getByRole("tab", { name: "Сила", exact: true }),

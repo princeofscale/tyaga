@@ -162,7 +162,13 @@ export default function TodayDashboard({
   const progress = load.goal ? Math.min(1, load.done / load.goal) : 0;
 
   const liveNow = useLiveClock();
-  const storeRev = useStorageRevision(["tyaga:biomechanics-profile-change", "tyaga:joint-pain-change"]);
+  const storeRev = useStorageRevision([
+    "tyaga:biomechanics-profile-change",
+    "tyaga:joint-pain-change",
+    "tyaga:nutrition-change",
+    "tyaga:avoid-exercises-change",
+    "tyaga:gym-inventory-change",
+  ]);
   const effectiveNow = nowProp ?? liveNow;
   const liveToday = localDate(effectiveNow, timeZone);
   const todayKey = todayProp ?? liveToday;
@@ -181,8 +187,17 @@ export default function TodayDashboard({
   );
   const coach = useMemo(() => {
     void storeRev;
-    return SmartCoach.analyze(workouts, routines, todayKey, timeZone, readinessNow, accountId, deload);
-  }, [workouts, routines, todayKey, timeZone, readinessNow, accountId, deload, storeRev]);
+    return SmartCoach.analyze(
+      workouts,
+      routines,
+      todayKey,
+      timeZone,
+      readinessNow,
+      accountId,
+      deload,
+      bodyMassKg && bodyMassKg > 0 ? { currentBodyweightKg: bodyMassKg } : undefined,
+    );
+  }, [workouts, routines, todayKey, timeZone, readinessNow, accountId, deload, bodyMassKg, storeRev]);
   const supSummary = useMemo(
     () => (supplements ? SupplementsStore.summary(supplements, todayKey) : null),
     [supplements, todayKey],
@@ -461,7 +476,7 @@ export default function TodayDashboard({
                     Умный коуч
                   </span>
                   <b>{coach.v2.stateLabel}</b>
-                  <small>{coach.v2.actions[0]?.title ?? coach.nextSession.headline}</small>
+                  <small>{coach.v2.actions[0]?.title ?? coach.v2.verdict}</small>
                 </div>
                 <span className="today-smart-badge">
                   {coach.v2.state === "DELOAD_ACTIVE"

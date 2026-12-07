@@ -68,3 +68,82 @@ test("Прогресс без ИИ-слопа: силовой тотал, сим
     await page.screenshot({ path: `${process.env.SHOTS}/overview-390.png`, fullPage: true });
   }
 });
+
+test("Обзор отделяет записи от расчётного разбора", async ({ page }) => {
+  await round01Fixture(page, { workouts: [doneWorkout("Жим", "2026-11-09", [["bench", 60, 5, 2]])] });
+  await nav(page, "Прогресс").click();
+  await expect(page.getByRole("heading", { name: "Сводка за период" })).toBeVisible();
+  const analysis = page.getByText("Дополнительный анализ", { exact: true });
+  const report = page.getByRole("region", { name: "Контроль усталости" });
+  await expect(report).toBeHidden();
+  await analysis.focus();
+  await page.keyboard.press("Enter");
+  await expect(report).toBeVisible();
+});
+
+test("Подходы по неделям можно прочитать без попадания в столбец", async ({ page }) => {
+  await round01Fixture(page, { workouts: [doneWorkout("Жим", "2026-11-09", [["bench", 60, 5, 2]])] });
+  await nav(page, "Прогресс").click();
+  await page.getByRole("button", { name: "Год", exact: true }).click();
+  const trend = page.getByRole("figure", { name: "Подходы по неделям" });
+  const week = trend.getByLabel("Неделя на графике");
+  await week.selectOption("2026-11-09");
+  await expect(trend.getByRole("status")).toContainText("2 подхода");
+  await week.selectOption("2026-11-02");
+  await expect(trend.getByRole("status")).toContainText("Нет тренировок");
+});
+
+test("Динамика упражнения без внешнего веса показывает повторы, не вес и не 1ПМ", async ({ page }) => {
+  const history = [
+    doneWorkout("Первая запись", "2026-11-02", [["body-squat", 0, 5, 1]]),
+    doneWorkout("Последняя запись", "2026-11-09", [["body-squat", 0, 8, 1]]),
+  ];
+  await round01Fixture(page, { workouts: history });
+  await nav(page, "Прогресс").click();
+  await page.getByRole("tab", { name: "Сила", exact: true }).click();
+  const metrics = page.getByRole("region", { name: "Показатели силы" });
+  await expect(metrics).toContainText("Изменение повторов");
+  await expect(metrics).toContainText("+3 повт.");
+  await expect(metrics).not.toContainText("1ПМ");
+});
+
+test("Без записей во вкладке Сила нет подставленного упражнения", async ({ page }) => {
+  await round01Fixture(page);
+  await nav(page, "Прогресс").click();
+  await page.getByRole("tab", { name: "Сила", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Нет рабочих подходов" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Показатели силы" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Открыть каталог" }).click();
+  await expect(page.getByRole("heading", { name: "Упражнения", exact: true })).toBeVisible();
+});
+
+test("Ссылка с экрана Сегодня открывает разбор только для этого перехода", async ({ page }) => {
+  await round01Fixture(page, { workouts: [doneWorkout("Жим", "2026-11-09", [["bench", 60, 5, 2]])] });
+  await page.getByRole("button", { name: /Умный коуч/ }).click();
+  await expect(page.getByRole("tab", { name: "Обзор", exact: true })).toHaveAttribute("aria-selected", "true");
+  const report = page.getByRole("region", { name: "Контроль усталости" });
+  await expect(report).toBeVisible();
+  await page.getByText("Дополнительный анализ", { exact: true }).click();
+  await expect(report).toBeHidden();
+  await nav(page, "Сегодня").click();
+  await nav(page, "Прогресс").click();
+  await expect(page.getByRole("heading", { name: "Сводка за период" })).toBeVisible();
+  await expect(report).toBeHidden();
+});
+
+test.describe("Часовой пояс журнала", () => {
+  test.use({ timezoneId: "America/Los_Angeles" });
+
+  test("Сегодняшняя по профилю запись доступна в выборе и на графике", async ({ page }) => {
+    await round01Fixture(page, { workouts: [
+      doneWorkout("Вчера", "2026-11-09", [["squat", 60, 5, 1]]),
+      doneWorkout("Сегодня по профилю", "2026-11-10", [["bench", 55, 5, 1]]),
+    ] });
+    // В браузере ещё 9 ноября, в профиле (Europe/Saratov) уже 10-е.
+    await page.clock.setFixedTime(new Date("2026-11-10T00:30:00Z"));
+    await nav(page, "Прогресс").click();
+    await page.getByRole("tab", { name: "Сила", exact: true }).click();
+    await expect(page.getByRole("img", { name: /Динамика:.*жим/i })).toBeVisible();
+    await expect(page.getByLabel("Выбрать запись")).toContainText("10 нояб. 2026");
+  });
+});

@@ -46,13 +46,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - uses: actions/cache@v4
-        with:
-          path: artifacts/models
-          key: pose-test-model-${{ hashFiles('scripts/fetch-pose-test-model.mjs') }}
       # Hosted Ubuntu includes Chromium libraries; application fonts are bundled.
       - run: npx playwright install chromium
-      - run: npm run test:e2e:prepare
       - run: npm run test:e2e
       - uses: actions/upload-artifact@v4
         if: failure()

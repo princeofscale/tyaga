@@ -139,6 +139,7 @@ async function run() {
     );
     keep({ lastSyncAt: new Date().toISOString(), error: undefined });
     if (changed) window.dispatchEvent(new Event("tyaga:synced"));
+    window.dispatchEvent(new Event("tyaga:cloud-sync-complete"));
   } catch (e) {
     if (cloudState()?.token !== start.token) return;
     store({
