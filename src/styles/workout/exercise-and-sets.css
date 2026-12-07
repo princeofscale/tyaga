@@ -347,6 +347,9 @@
   .workout-screen .set-row input:focus {
     border-color: var(--accent);
   }
+  .workout-screen :is(.set-row, .gym-set-fields) input:focus::placeholder {
+    color: transparent;
+  }
   .workout-screen .set-kind {
     width: 100%;
     min-width: 0;

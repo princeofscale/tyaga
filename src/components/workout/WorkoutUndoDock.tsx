@@ -3,6 +3,7 @@ import { AnimatePresence, m } from "motion/react";
 import { RotateCcw, Trash2, X } from "lucide-react";
 import { WorkoutUndo } from "../../domain/WorkoutUndo";
 import type { Draft } from "../../lib/draft";
+import type { RestTimerState } from "../../services/RestTimerService";
 import { WorkoutRestBar } from "./WorkoutRestBar";
 
 type Props = {
@@ -15,6 +16,8 @@ type Props = {
   reducedMotion: boolean | null;
   toastPaused: boolean;
   setToastPaused: (paused: boolean) => void;
+  notificationState?: RestTimerState | null;
+  onEnableNotifications?: () => void;
   onUpdate: (draft: Draft) => void;
   onUndoError: (msg: string) => void;
   onShiftRest: (seconds: number) => void;
@@ -32,6 +35,8 @@ export function WorkoutUndoDock({
   reducedMotion,
   toastPaused,
   setToastPaused,
+  notificationState,
+  onEnableNotifications,
   onUpdate,
   onUndoError,
   onShiftRest,
@@ -115,6 +120,8 @@ export function WorkoutUndoDock({
         restLabel={restLabel}
         soundEnabled={soundEnabled}
         reducedMotion={reducedMotion}
+        notificationState={notificationState}
+        onEnableNotifications={onEnableNotifications}
         onShift={onShiftRest}
         onTogglePause={(rem) =>
           onUpdate(

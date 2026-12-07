@@ -7,6 +7,7 @@ import {
   Settings2,
   ChevronRight,
   Archive,
+  Bell,
 } from "lucide-react";
 import { m, useReducedMotion } from "motion/react";
 
@@ -17,6 +18,7 @@ export type ToolId =
   | "warmup"
   | "deload"
   | "supplements"
+  | "rest_notifications"
   | "settings";
 
 export default function ToolsHub({
@@ -66,6 +68,12 @@ export default function ToolsHub({
           name: "Разгрузочная неделя",
           hint: "Снижение весов на неделю",
           icon: BatteryCharging,
+        },
+        {
+          id: "rest_notifications",
+          name: "Уведомления отдыха",
+          hint: "Push-сигнал на телефон, когда отдых завершён",
+          icon: Bell,
         },
         {
           id: "settings",

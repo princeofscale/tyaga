@@ -24,7 +24,8 @@ public class RestTimerPlugin extends Plugin {
         if (intent == null || !intent.getBooleanExtra("tyaga.rest.open", false)) return;
         JSONObject timer = RestTimerReceiver.timer(getContext());
         if (timer.optString("accountId").equals(intent.getStringExtra("tyaga.rest.account"))
-            && timer.optString("workoutId").equals(intent.getStringExtra("tyaga.rest.workout"))) {
+            && timer.optString("workoutId").equals(intent.getStringExtra("tyaga.rest.workout"))
+            && timer.optLong("until") == intent.getLongExtra("tyaga.rest.until", timer.optLong("until"))) {
             try { RestTimerReceiver.action(getContext(), timer, "open"); }
             catch (Exception ignored) { }
         }
@@ -38,9 +39,10 @@ public class RestTimerPlugin extends Plugin {
         RestTimerReceiver.channel(getContext());
         JSObject result = new JSObject();
         result.put("supported", true);
-        result.put("enabled", RestTimerReceiver.prefs(getContext()).getBoolean("enabled", false));
+        result.put("enabled", RestTimerReceiver.isEnabled(getContext()));
         result.put("permission", RestTimerReceiver.permitted(getContext()));
         result.put("exact", RestTimerReceiver.exact(getContext()));
+        result.put("channel", "android");
         try { result.put("action", new JSONObject(RestTimerReceiver.prefs(getContext()).getString("action", "null"))); }
         catch (Exception ignored) { result.put("action", JSONObject.NULL); }
         return result;
@@ -76,23 +78,35 @@ public class RestTimerPlugin extends Plugin {
     @PluginMethod public void sync(PluginCall call) {
         String accountId = call.getString("accountId", ""), workoutId = call.getString("workoutId", "");
         Long until = call.getLong("until");
+        if (accountId.isEmpty() || accountId.length()>100 || workoutId.length()>100) {call.reject("Проверь владельца таймера");return;}
         RestTimerReceiver.prefs(getContext()).edit().putBoolean("inWorkout",call.getBoolean("inWorkout",false)).apply();
         JSONObject current = RestTimerReceiver.timer(getContext());
-        if (accountId.isEmpty() || accountId.length()>100 || workoutId.length()>100) {call.reject("Проверь владельца таймера");return;}
-        if (until == null || until <= System.currentTimeMillis() || workoutId.isEmpty()) {
+        if (until == null || workoutId.isEmpty()) {
             if (accountId.equals(current.optString("accountId")) && (workoutId.isEmpty() || workoutId.equals(current.optString("workoutId")))) RestTimerReceiver.clear(getContext());
             call.resolve();return;
         }
+        if (until <= System.currentTimeMillis()) {call.resolve();return;}
         if (until > System.currentTimeMillis()+7200000) {call.reject("Отдых не может быть дольше двух часов");return;}
-        if (!RestTimerReceiver.prefs(getContext()).getBoolean("enabled", false) || !RestTimerReceiver.permitted(getContext())) {call.resolve();return;}
+        if (!RestTimerReceiver.isEnabled(getContext()) || !RestTimerReceiver.permitted(getContext())) {call.resolve();return;}
         try {
-            String exerciseId=call.getString("exerciseId", ""),setId=call.getString("setId", "");
-            if (until == current.optLong("until") && accountId.equals(current.optString("accountId")) && workoutId.equals(current.optString("workoutId")) && exerciseId.equals(current.optString("exerciseId")) && setId.equals(current.optString("setId"))) {call.resolve();return;}
-            JSONObject timer = new JSONObject().put("accountId", accountId).put("workoutId", workoutId).put("until", until).put("exerciseId", exerciseId).put("setId", setId);
+            String exerciseId=call.getString("exerciseId", ""),setId=call.getString("setId", ""),exerciseName=call.getString("exerciseName", "");
+            if (until == current.optLong("until") && accountId.equals(current.optString("accountId")) && workoutId.equals(current.optString("workoutId")) && exerciseId.equals(current.optString("exerciseId")) && setId.equals(current.optString("setId")) && exerciseName.equals(current.optString("exerciseName")) && current.optBoolean("exact") == RestTimerReceiver.exact(getContext())) {call.resolve();return;}
+            JSONObject timer = new JSONObject().put("accountId", accountId).put("workoutId", workoutId).put("until", until).put("exerciseId", exerciseId).put("setId", setId).put("exerciseName", exerciseName);
             RestTimerReceiver.schedule(getContext(), timer);
             androidx.core.app.NotificationManagerCompat.from(getContext()).cancel(RestTimerReceiver.NOTICE);
             call.resolve();
         } catch (Exception e) {call.reject("Не удалось запланировать уведомление отдыха", e);}
+    }
+    @PluginMethod public void test(PluginCall call) {
+        if (!RestTimerReceiver.permitted(getContext())) {
+            call.reject("Нет разрешения на уведомления");
+            return;
+        }
+        RestTimerReceiver.showTest(getContext());
+        JSObject result = new JSObject();
+        result.put("delivered", true);
+        result.put("channel", "android");
+        call.resolve(result);
     }
     @PluginMethod public void acknowledge(PluginCall call) {
         try {

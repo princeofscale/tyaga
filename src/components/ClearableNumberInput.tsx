@@ -1,6 +1,5 @@
 import {
   useEffect,
-  useRef,
   useState,
   type ChangeEvent,
   type InputHTMLAttributes,
@@ -39,45 +38,26 @@ export function ClearableNumberInput({
   ...rest
 }: Props) {
   const [text, setText] = useState<string>(() => formatValue(value, zeroAsEmpty));
-  const clearedRef = useRef(false);
 
+  // Синхронизируемся только с изменениями модели, а не с каждым символом.
+  // Например, число подходов в программе не меняется, пока поле пустое.
   useEffect(() => {
-    if (text === "") {
-      const stillEmpty =
-        value === emptyValue || (zeroAsEmpty && value === 0);
-      if (stillEmpty) return;
-      if (!clearedRef.current || (value !== null && value !== undefined)) {
-        clearedRef.current = false;
-        setText(formatValue(value, zeroAsEmpty));
-      }
-      return;
-    }
-
-    const parsed = Number(text);
-    if (
-      value !== null &&
-      value !== undefined &&
-      Number.isFinite(parsed) &&
-      parsed === value
-    ) {
-      return;
-    }
-
-    clearedRef.current = false;
-    setText(formatValue(value, zeroAsEmpty));
-  }, [value, emptyValue, zeroAsEmpty, text]);
+    setText((current) => {
+      if (current === "" && value === emptyValue) return current;
+      if (current !== "" && Number(current) === value) return current;
+      return formatValue(value, zeroAsEmpty);
+    });
+  }, [value, emptyValue, zeroAsEmpty]);
 
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
     const raw = trimLeadingZeros(event.target);
     if (raw === "") {
-      clearedRef.current = true;
       setText("");
       onValueChange(emptyValue);
       return;
     }
     const parsed = Number(raw);
     if (!Number.isFinite(parsed)) return;
-    clearedRef.current = false;
     setText(raw);
     onValueChange(parsed);
   };

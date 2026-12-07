@@ -1,5 +1,6 @@
-import { expect, test } from "@playwright/test";
-import { mark, round01Fixture, startWith } from "./fixtures/round01";
+import { expect, test, type Locator } from "@playwright/test";
+import { PersonalExerciseFactory } from "../../server/PersonalExerciseFactory";
+import { mark, nav, round01Fixture, startWith } from "./fixtures/round01";
 
 const BENCH = "Жим штанги лёжа";
 const SQUAT = "Приседания со штангой";
@@ -50,70 +51,108 @@ test("Ответ 400 не удаляет незавершённые подход
   ]);
 });
 
-test("Стирание значений в клетках подхода и в редакторе программы не подставляет нестираемый ноль", async ({ page }) => {
+async function eraseNumber(field: Locator, value: string) {
+  await field.fill(value);
+  await expect(field).toHaveValue(value);
+  for (let i = 0; i < value.length; i++) await field.press("Backspace");
+  await expect(field).toHaveValue("");
+}
+
+test("новый подход: вес, повторы и RIR можно стереть и ввести заново", async ({ page }) => {
   await round01Fixture(page);
   await startWith(page, BENCH);
+  await page.getByRole("button", { name: "Подход", exact: true }).click();
+  const field = (name: string) => page.getByLabel(`${BENCH}, подход 4, ${name}`, { exact: true });
+  await expect(field("вес")).not.toHaveAttribute("placeholder", "0");
+  await eraseNumber(field("вес"), "65.5");
+  await eraseNumber(field("повторы"), "12");
+  await eraseNumber(field("RIR"), "0"); // Явно введённый ноль — допустимый RIR, но его можно удалить.
+  await page.getByLabel("Название тренировки", { exact: true }).focus();
 
-  const weight = page.getByLabel(`${BENCH}, подход 1, вес`, { exact: true });
-  const reps = page.getByLabel(`${BENCH}, подход 1, повторы`, { exact: true });
-  const rir = page.getByLabel(`${BENCH}, подход 1, RIR`, { exact: true });
+  await page.reload();
+  await page.getByRole("button", { name: "Продолжить тренировку", exact: true }).first().click();
+  for (const name of ["вес", "повторы", "RIR"]) await expect(field(name)).toHaveValue("");
+  await field("повторы").pressSequentially("9");
+  await expect(field("повторы")).toHaveValue("9");
+});
 
-  await weight.fill("65");
-  await reps.fill("10");
-  await rir.fill("2");
+test.describe("мобильный режим «В зале»", () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
-  // Полное стирание по символу не возвращает "0"
-  await reps.click();
-  await page.keyboard.press("Backspace");
-  await page.keyboard.press("Backspace");
-  await expect(reps).toHaveValue("");
+  test("помощь, секунды и дистанция очищаются в новых подходах", async ({ page }) => {
+    const assisted = "Подтягивания с помощью тренажёра";
+    const timed = await new PersonalExerciseFactory().create({
+      familyId: "timed-clear-test",
+      name: "Ходьба на время",
+      equipment: "bodyweight",
+      aliases: [],
+      notes: "",
+      recording: { type: "duration", loadMode: "bodyweight", implementCount: 1, laterality: "bilateral" },
+    });
+    await round01Fixture(page, { customExercises: [timed] });
+    await startWith(page, assisted);
+    await page.getByRole("button", { name: "Добавить упражнение", exact: true }).tap();
+    await page.getByRole("button", { name: /^Мои / }).tap();
+    await page.getByRole("button", { name: `Добавить ${timed.name}`, exact: true }).tap();
+    await page.getByRole("button", { name: "Готово", exact: true }).tap();
+    await page.getByRole("button", { name: "Режим «В зале»", exact: true }).tap();
 
-  await weight.click();
-  await page.keyboard.press("Backspace");
-  await page.keyboard.press("Backspace");
-  await expect(weight).toHaveValue("");
+    const add = page.getByRole("button", { name: "Добавить рабочий подход", exact: true });
+    const latest = () => page.getByRole("group", { name: "Рабочие подходы", exact: true }).getByRole("button").last();
+    await add.tap();
+    await latest().tap();
+    const current = page.getByRole("region", { name: "Текущий подход", exact: true });
+    const assistance = current.getByLabel(/, помощь$/);
+    await expect(assistance).not.toHaveAttribute("placeholder", "0");
+    await eraseNumber(assistance, "0");
 
-  await rir.click();
-  await page.keyboard.press("Backspace");
-  await expect(rir).toHaveValue("");
+    const list = page.getByRole("navigation", { name: "Упражнения тренировки", exact: true });
+    await list.getByRole("button", { name: "Упражнения", exact: true }).tap();
+    await list.getByRole("button", { name: timed.name, exact: true }).tap();
+    await add.tap();
+    await latest().tap();
+    await eraseNumber(current.getByLabel(/, секунды$/), "45");
+    await eraseNumber(current.getByLabel(/, дистанция, км$/), "0.5");
+  });
+});
 
-  // Добавление нового подхода и стирание клеток в нём
-  await page.getByRole("button", { name: `Добавить подход: ${BENCH}`, exact: true }).click();
-  const reps4 = page.getByLabel(`${BENCH}, подход 4, повторы`, { exact: true });
-  await reps4.fill("12");
-  await page.keyboard.press("Backspace");
-  await page.keyboard.press("Backspace");
-  await expect(reps4).toHaveValue("");
-
-  // Поиск нового упражнения "Тяга Т-грифа в тренажёре" и работа в гравитроне без нестираемого 0
+test("Т-гриф находится в Основных и во Всей базе, даже если API не вернул совпадений", async ({ page }) => {
+  await round01Fixture(page);
+  await page.route((url) => url.pathname === "/api/exercises", (route) => route.fulfill({ json: {
+    exercises: [], total: 0, page: 1, pageSize: 24, catalogTotal: 918, russianCount: 918, release: "test", fetchedAt: "",
+  } }));
+  await page.getByRole("button", { name: "Начать тренировку", exact: true }).first().click();
   await page.getByRole("button", { name: "Добавить упражнение", exact: true }).click();
-  const search = page.getByRole("searchbox", { name: /Поиск/i });
-  await search.fill("Т-гриф");
-  await expect(page.getByRole("button", { name: "Добавить Тяга Т-грифа в тренажёре", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Закрыть", exact: true }).click();
+  const search = page.getByLabel("Поиск упражнений", { exact: true });
+  const tBar = page.getByRole("button", { name: "Добавить Тяга Т-грифа в тренажёре", exact: true });
+  await search.fill("Тяга T‑грифа");
+  await expect(tBar).toBeVisible();
+  await search.fill("лендмайн");
+  await expect(page.getByRole("button", { name: /Добавить Тяга Т-грифа с закреплённой штангой/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Добавить Тяга Мидоуза/ })).toBeVisible();
 
-  // В редакторе программы клетки "Подходы", "Повторы", "Вес, кг" также очищаются полностью
-  await page.getByRole("button", { name: "Свернуть тренировку", exact: true }).click();
-  await page.getByRole("button", { name: "Программы", exact: true }).click();
-  await page.getByRole("button", { name: "Новая программа", exact: true }).click();
-  await page.getByRole("button", { name: "Добавить упражнение", exact: true }).click();
-  await page.getByRole("button", { name: "Добавить Тяга Т-грифа в тренажёре", exact: true }).click();
+  await page.getByRole("button", { name: /^Вся база/ }).click();
+  const query = "Т‑гриф";
+  const emptyResults = page.waitForResponse((response) => new URL(response.url()).searchParams.get("q") === query);
+  await search.fill(query);
+  await emptyResults;
+  await tBar.click();
+  await page.getByRole("button", { name: "Готово", exact: true }).click();
+  await expect(page.getByLabel("Тяга Т-грифа в тренажёре, подход 1, повторы", { exact: true })).toBeVisible();
+});
 
-  const progSets = page.getByLabel("Подходы", { exact: true });
-  const progReps = page.getByLabel("Повторы", { exact: true });
-  const progWeight = page.getByLabel("Начальный вес, кг", { exact: true });
-
-  await progSets.click();
-  await page.keyboard.press("Backspace");
-  await expect(progSets).toHaveValue("");
-
-  await progReps.click();
-  await page.keyboard.press("Backspace");
-  await page.keyboard.press("Backspace");
-  await expect(progReps).toHaveValue("");
-
-  await progWeight.fill("45");
-  await page.keyboard.press("Backspace");
-  await page.keyboard.press("Backspace");
-  await expect(progWeight).toHaveValue("");
+test("в редакторе программы можно очистить число подходов, повторы и вес", async ({ page }) => {
+  await round01Fixture(page);
+  await nav(page, "Программы").click();
+  await page.getByRole("button", { name: "Создать программу", exact: true }).click();
+  await page.getByRole("button", { name: "Добавить упражнение в программу", exact: true }).click();
+  await page.getByRole("button", { name: `Добавить ${BENCH}`, exact: true }).click();
+  await page.getByRole("button", { name: "Готово", exact: true }).click();
+  const sets = page.getByLabel("Подходы", { exact: true });
+  await eraseNumber(sets, "3");
+  await eraseNumber(page.getByLabel("Повторы", { exact: true }), "12");
+  await eraseNumber(page.getByLabel("Начальный вес, кг", { exact: true }), "45.5");
+  await expect(sets).toHaveValue("");
+  await sets.pressSequentially("3");
+  await expect(sets).toHaveValue("3");
 });

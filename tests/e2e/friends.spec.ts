@@ -3,8 +3,9 @@ import { mockLive } from "./fixtures/live";
 import { mockImportRuns } from "./fixtures/importRuns";
 import { test, expect, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
-import { DEFAULT_SETTINGS, type Routine } from "../../src/lib/model";
-import type { FriendsData } from "../../src/domain/FriendsService";
+import { DEFAULT_SETTINGS, makeWorkout, type Routine } from "../../src/lib/model";
+import { FriendsService, type FriendsData } from "../../src/domain/FriendsService";
+import { mark, round01Fixture, startWith } from "./fixtures/round01";
 
 // All requests are intercepted. These UI checks never use real users or production D1.
 async function fixture(
@@ -92,6 +93,11 @@ async function fixture(
     today,
     serverTime: now,
   };
+  const workout = makeWorkout(["bench", "pushup", "lat-pulldown"], [], "UTC");
+  workout.name = "Спина и бицепс";
+  workout.notes = "Личные заметки";
+  workout.exercises[0].sets[0] = { ...workout.exercises[0].sets[0], done: true, weight: 65, reps: 8 };
+  workout.exercises[1].sets[0].done = true;
   page.on("pageerror", (e) => errors.push(e.message));
   await page.route("**/api/**", async (route) => {
     const request = route.request(),
@@ -158,6 +164,17 @@ async function fixture(
           direction: "outgoing",
         });
       return json({ ok: true });
+    }
+    const athleteId = path.match(/^\/api\/friends\/athletes\/([^/]+)\/workouts$/)?.[1];
+    if (athleteId && method === "GET") {
+      const athlete = data.friends.find((item) => item.id === athleteId);
+      if (!athlete) return json({ error: "Тренировки недоступны" }, 404);
+      return json({ athlete, workouts: data.feed.filter((item) => item.athleteId === athleteId), serverTime: Date.now() });
+    }
+    if (path === "/api/friends/workouts/workout-dima" && method === "GET") {
+      const item = data.feed.find((entry) => entry.id === "workout-dima");
+      if (!item) return json({ error: "Тренировка недоступна" }, 404);
+      return json(FriendsService.workoutBreakdown(workout, item));
     }
     if (path.startsWith("/api/friends/connections/")) {
       const id = path.split("/").pop()!;
@@ -265,38 +282,28 @@ test("mobile navigation exposes programs and friends at every width; a ready pro
   f.clean();
 });
 
-test("friends: accept requests, mark a gym, send persistent kudos and revoke access", async ({
-  page,
-}) => {
+test("friends: accept, see active training, inspect exercises, and revoke access", async ({ page }) => {
   const f = await fixture(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await nav(page).getByRole("button", { name: "Друзья", exact: true }).click();
-  await expect(
-    page.getByRole("heading", { name: "Напарники", exact: true }),
-  ).toBeVisible();
-  await expect(page.locator(".friend-card")).toHaveCount(2);
-  await noOverflow(page);
+  const cards = page.locator(".friend-row-card");
+  await expect(cards).toHaveCount(2);
   await page.getByRole("button", { name: "Принять", exact: true }).click();
-  await expect(page.locator(".friend-card")).toHaveCount(3);
-  await page.getByRole("button", { name: "Я в зале", exact: true }).click();
-  const status = page.getByRole("dialog", {
-    name: "Моя тренировка",
-    exact: true,
-  });
-  await status
-    .getByLabel("Зал", { exact: true })
-    .fill("Мой зал на другом конце города");
-  await status
-    .getByLabel("Что тренируешь?", { exact: true })
-    .fill("Ноги и икры");
-  await status
-    .getByRole("button", { name: "Начать — я в зале", exact: true })
-    .click();
-  await expect(status).not.toBeVisible();
-  await expect(
-    page.getByRole("heading", { name: "Ты в зале", exact: true }),
-  ).toBeVisible();
+  await expect(cards).toHaveCount(3);
+  const friend = cards.filter({ has: page.getByRole("heading", { name: "Дмитрий", exact: true }) });
+  await expect(friend.getByText("На тренировке", { exact: true })).toBeVisible();
+  await friend.getByRole("button", { name: "Тренировки друга: Дмитрий", exact: true }).click();
+  const history = page.getByRole("dialog", { name: "Тренировки · Дмитрий", exact: true });
+  await history.getByRole("button", { name: "Упражнения: Спина и бицепс", exact: true }).click();
+  const details = page.getByRole("dialog", { name: "Спина и бицепс", exact: true });
+  await expect(details.getByRole("heading", { name: /Жим штанги лёжа/ })).toBeVisible();
+  await expect(details.getByRole("heading", { name: /Отжимания от пола/ })).toBeVisible();
+  await expect(details).toContainText("65 кг × 8");
+  await expect(details).not.toContainText("Личные заметки");
+  await expect(details.getByRole("heading", { name: /Тяга верхнего блока/ })).toHaveCount(0);
+  await details.getByRole("button", { name: "Закрыть окно", exact: true }).click();
+  await history.getByRole("button", { name: "Закрыть окно", exact: true }).click();
   const kudos = page.getByRole("button", {
     name: "Респект: Дмитрий, Спина и бицепс",
     exact: true,
@@ -309,30 +316,19 @@ test("friends: accept requests, mark a gym, send persistent kudos and revoke acc
   await expect(kudos).toHaveAttribute("aria-pressed", "true");
   await kudos.click();
   await expect(kudos).toHaveAttribute("aria-pressed", "false");
-  await page.getByRole("button", { name: "Изменить", exact: true }).click();
-  await status
-    .getByRole("button", { name: "Закончил тренировку", exact: true })
-    .click();
-  await expect(
-    page.getByRole("button", { name: "Я в зале", exact: true }),
-  ).toBeVisible();
+  f.data.friends.find(({ id }) => id === "dima")!.activeUntil = 0;
+  await page.getByRole("button", { name: "Обновить", exact: true }).click();
+  await expect(friend.getByText("На тренировке", { exact: true })).toHaveCount(0);
   for (const width of [320, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: width > 960 ? 1080 : 844 });
     await noOverflow(page);
     if (width === 390 || width === 1440)
       await screenshot(page, `team-${width}`);
   }
-  await page
-    .getByRole("button", { name: "Удалить напарника: Дмитрий", exact: true })
-    .click();
-  const remove = page.getByRole("dialog", {
-    name: "Удалить напарника?",
-    exact: true,
-  });
-  await remove
-    .getByRole("button", { name: "Удалить напарника", exact: true })
-    .click();
-  await expect(page.locator(".friend-card")).toHaveCount(2);
+  await page.getByRole("button", { name: "Удалить друга: Дмитрий", exact: true }).click();
+  const remove = page.getByRole("dialog", { name: "Удалить из друзей?", exact: true });
+  await remove.getByRole("button", { name: "Удалить", exact: true }).click();
+  await expect(cards).toHaveCount(2);
   await expect(kudos).toHaveCount(0);
   f.clean();
 });
@@ -346,41 +342,27 @@ test("invitations survive sign-in, show recoverable errors, and never fabricate 
   await page.getByLabel("Почта", { exact: true }).fill("test@example.test");
   await page.getByLabel("Пароль", { exact: true }).fill("test passphrase");
   await page.getByRole("button", { name: "Войти в Тягу", exact: true }).click();
-  const dialog = page.getByRole("dialog", {
-    name: "Добавить друга",
-    exact: true,
-  });
-  const input = dialog.getByLabel("Код или ссылка друга", { exact: true });
+  const invite = page.getByRole("region", { name: "Добавить друга", exact: true });
+  const input = invite.getByLabel("Код или ссылка друга", { exact: true });
   await expect(input).toHaveValue("112233445566");
   await input.fill(f.data.me.inviteCode);
-  await dialog
-    .getByRole("button", { name: "Отправить заявку", exact: true })
-    .click();
-  await expect(dialog.getByRole("alert")).toContainText("Это твой код");
+  await invite.getByRole("button", { name: "Отправить заявку", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Это твой код");
   await expect(input).toHaveValue(f.data.me.inviteCode);
   await input.fill("https://tyaga.example/?friend=112233445566");
-  await dialog
-    .getByRole("button", { name: "Отправить заявку", exact: true })
-    .click();
-  await expect(dialog).not.toBeVisible();
+  await invite.getByRole("button", { name: "Отправить заявку", exact: true }).click();
+  await expect(input).toHaveValue("");
   await expect(page).toHaveURL("http://localhost:5173/");
-  await expect(
-    page.getByText("Ждём подтверждения", { exact: true }),
-  ).toBeVisible();
-  await expect(page.locator(".friend-card")).toHaveCount(0);
+  const outgoing = page.getByText("Заявка отправлена", { exact: true }).last();
+  await expect(outgoing).toBeVisible();
+  await expect(page.locator(".friend-row-card")).toHaveCount(0);
   await screenshot(page, "empty-360");
   f.failReads(true);
-  await page
-    .getByRole("button", { name: "Обновить напарников", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Обновить", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("Нет связи");
-  await expect(
-    page.getByText("Ждём подтверждения", { exact: true }),
-  ).toBeVisible();
+  await expect(outgoing).toBeVisible();
   f.failReads(false);
-  await page
-    .getByRole("button", { name: "Обновить напарников", exact: true })
-    .click();
+  await page.getByRole("button", { name: "Обновить", exact: true }).click();
   await expect(page.getByRole("alert")).toHaveCount(0);
   f.clean();
 });
@@ -392,7 +374,7 @@ test("friends Motion enters, reacts and settles without infinite background anim
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/");
   await nav(page).getByRole("button", { name: "Друзья", exact: true }).click();
-  await expect(page.locator(".friends-hero")).toHaveCSS("opacity", "1");
+  await expect(page.locator(".friends-add-card")).toHaveCSS("opacity", "1");
   const button = page.getByRole("button", {
     name: "Респект: Дмитрий, Спина и бицепс",
     exact: true,
@@ -413,4 +395,34 @@ test("friends Motion enters, reacts and settles without infinite background anim
     ),
   ).toBe(0);
   f.clean();
+});
+
+test("starting and finishing a workout publishes and clears status without leaking the draft title", async ({ page }) => {
+  const fixture = await round01Fixture(page);
+  const writes: unknown[] = [];
+  let releaseStart: () => void = () => {};
+  const firstWrite = new Promise<void>((resolve) => { releaseStart = resolve; });
+  await page.route("**/api/friends/status", async (route) => {
+    writes.push(route.request().postDataJSON());
+    if (writes.length === 1) await firstWrite;
+    await route.fulfill({ json: { ok: true } });
+  });
+
+  try {
+    await startWith(page, "Жим штанги лёжа");
+    await expect.poll(() => writes.length).toBe(1);
+    expect(writes[0]).toMatchObject({ inGym: true, source: "workout" });
+    await page.getByLabel("Название тренировки", { exact: true }).fill("Личный заголовок черновика");
+    await mark(page, 1);
+    await page.getByRole("button", { name: "Завершить тренировку", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "История тренировок", exact: true })).toBeVisible();
+    expect(writes).toHaveLength(1);
+    releaseStart();
+    await expect.poll(() => writes.at(-1)).toEqual({ inGym: false, source: "workout", focus: "" });
+    expect(writes).toHaveLength(2);
+    expect(JSON.stringify(writes)).not.toContain("Личный заголовок");
+    expect(fixture.savedBodies).toHaveLength(1);
+  } finally {
+    releaseStart();
+  }
 });

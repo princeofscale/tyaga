@@ -22,7 +22,7 @@ import { MUSCLES, exerciseCatalog, fmt, type Exercise, type Workout } from "../l
 import { DeloadEngine } from "../domain/DeloadEngine";
 import { OneRepMaxFormulas } from "../domain/OneRepMaxFormulas";
 import { WGER_ZONES } from "../domain/WgerExercise";
-import { matchesSearch, normalizeSearch } from "../lib/search";
+import { matchesExerciseSearch, matchesSearch } from "../lib/search";
 import { ExerciseSearchRank } from "../domain/ExerciseSearchRank";
 import { quantity } from "../lib/quantity";
 import { exerciseLibraryService, type LibraryPage } from "../services/ExerciseLibraryService";
@@ -236,7 +236,7 @@ function LibraryContent({
             .filter((e): e is Exercise => !!e);
     return local.filter(
       (e) =>
-        matchesSearch(`${e.name} ${e.nameEn} ${(e.aliases ?? []).join(" ")}`, search) &&
+        matchesExerciseSearch(`${e.name} ${e.nameEn} ${(e.aliases ?? []).join(" ")}`, search) &&
         (muscle === "all" ||
           e.custom?.declaredZones.includes(muscle as never) ||
           e.primary.includes(muscle as never)) &&
@@ -249,13 +249,12 @@ function LibraryContent({
       source === "tyaga"
         ? exerciseCatalog.search({ text: search, zone: muscle, equipment })
         : source === "wger"
-          ? ExerciseSearchRank.withCoreFirst(
+          ? ExerciseSearchRank.withCuratedMatches(
               (query.data?.exercises ?? []).filter((e) => e.source?.record.loggable !== false),
               page === 1
                 ? exerciseCatalog.search({ text: debounced, zone: muscle, equipment })
                 : [],
               debounced,
-              normalizeSearch,
             )
           : filteredLocal;
     const afterHead =
@@ -330,7 +329,7 @@ function LibraryContent({
   }
 
   const curatedTotal = useMemo(() => exerciseCatalog.search({}).length, []);
-  const count = source !== "wger" ? exercises.length : (query.data?.total ?? 0);
+  const count = source === "wger" ? Math.max(exercises.length, query.data?.total ?? 0) : exercises.length;
 
   const zones = (e: Exercise) =>
     e.source
