@@ -12,6 +12,8 @@ export type LegacyExercise = {
 };
 export type RecordingSpec = {
   type?: "reps" | "duration";
+  /** Timed holds do not record kilometres; omitted for legacy timed and cardio entries. */
+  allowDistance?: false;
   loadMode:
     | "total_external"
     | "per_implement"

@@ -65,9 +65,8 @@ for (const width of [320, 390]) {
       for (const scale of [100, 200]) {
         await page.evaluate((scale) => { document.documentElement.style.fontSize = `${scale}%`; }, scale);
         expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
-        const metric = (await page.locator(".hud-working").boundingBox())!;
         const listButton = (await fullList(page).boundingBox())!;
-        expect(listButton.y).toBeGreaterThanOrEqual(metric.y + metric.height - 1);
+        expect(listButton.width).toBeGreaterThanOrEqual(44);
         const targets = [fullList(page), exercisesToggle(page), workingSet(page, 1, 3), weight, check(page, 1)];
         for (const target of targets) {
           const bounds = await target.boundingBox();
@@ -104,8 +103,8 @@ for (const width of [320, 390]) {
       const rest = page.getByRole("region", { name: "Таймер отдыха" });
       const paused = rest.getByRole("button", { name: "Продолжить таймер" });
       await rest.getByRole("button", { name: "Приостановить таймер" }).tap();
-      await rest.getByRole("button", { name: "Плюс 15 секунд" }).tap();
-      await expect(rest).toContainText("01:45");
+      await rest.getByRole("button", { name: "Плюс 30 секунд" }).tap();
+      await expect(rest).toContainText("02:30");
       await workingSet(page, 3, 3).tap();
       await field(3, "вес").fill("65");
       await field(3, "повторы").fill("8");
@@ -115,7 +114,7 @@ for (const width of [320, 390]) {
       await page.getByRole("button", { name: "Продолжить тренировку", exact: true }).first().tap();
       await expect(fullList(page)).toBeVisible();
       await expect(paused).toBeVisible();
-      await expect(rest).toContainText("01:45");
+      await expect(rest).toContainText("02:30");
       await expect(workingSet(page, 3, 3)).toHaveAttribute("aria-pressed", "true");
       await expect(field(3, "вес")).toHaveValue("65");
       await expect(field(3, "RIR")).toHaveValue("0");
@@ -129,10 +128,10 @@ for (const width of [320, 390]) {
       await enterGym(page).tap();
       await expect(check(page, 3)).toBeVisible();
       await rest.getByRole("button", { name: "Минус 15 секунд" }).tap();
-      await expect(rest).toContainText("01:30");
+      await expect(rest).toContainText("02:15");
       await paused.tap();
       await expect(rest.getByRole("button", { name: "Приостановить таймер" })).toBeVisible();
-      await page.clock.setFixedTime(new Date(NOW.getTime() + 91_000));
+      await page.clock.setFixedTime(new Date(NOW.getTime() + 136_000));
       await expect(rest).toBeHidden();
       await expect(page.getByText("Отдых завершён", { exact: true })).toHaveCount(1);
       await check(page, 3).tap();

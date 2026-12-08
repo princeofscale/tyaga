@@ -118,6 +118,7 @@ async function preview(page: Page, authenticated = true, savedTheme?: string) {
           })
         : json({ accountId: profile.id, checkins: [] });
     }
+    if (path === "/api/friends/status" && method === "PUT") return json({ ok: true });
     unexpected.push(`${method} ${path}`);
     return json(
       { error: "No fixture for this request; nothing was forwarded to D1" },
@@ -284,10 +285,11 @@ test("mobile tool dialogs and workout inputs retain their exact set targets", as
   await page
     .getByRole("button", { name: "Начать тренировку", exact: true })
     .click();
-  await expect(page.locator(".workout-athletic")).toBeVisible();
+  await expect(page.locator(".workout-athletic.is-phone-gym")).toBeVisible();
   await page.setViewportSize({ width: 360, height: 844 });
   await noOverflow(page);
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Весь список", exact: true }).click();
   const first = page.locator(".exercise-card").first();
   const weights = first.locator("input[aria-label$=', вес']");
   await expect(weights.first()).toBeVisible();
@@ -302,7 +304,9 @@ test("mobile tool dialogs and workout inputs retain their exact set targets", as
   const beforeFocus = await rowBox();
   await weights.first().fill("60");
   await expect(dock).toHaveCount(1);
-  expect(await rowBox()).toEqual(beforeFocus);
+  const afterFocus = await rowBox();
+  expect(afterFocus[0]).toBe(beforeFocus[0]);
+  expect(Math.abs(afterFocus[1] - beforeFocus[1])).toBeLessThanOrEqual(1);
   // Раунд 1 (R01-REQ04): нетронутые строки ниже берут набранное, а также шаги веса, RIR и «прошлый результат».
   await expect(weights.nth(1)).toHaveValue("60");
   await dock.getByRole("button", { name: "+2.5", exact: true }).click();

@@ -67,7 +67,7 @@ export const recordsLoadedPlates = (id: string) => plateLoadedRows.has(id);
 
 export function recordingLabel(we: WorkoutExercise) {
   const spec = exerciseForEntry(we)?.recording;
-  if (spec?.type === "duration") return "длительность в секундах";
+  if (spec?.type === "duration") return spec.repsMode === "per_side" ? "секунды на сторону" : "длительность в секундах";
   if (!spec || spec.loadMode === "legacy_unspecified")
     return "кг · правило веса не указано";
   if (spec.loadMode === "bodyweight") return "без внешнего веса";
@@ -83,7 +83,9 @@ export function recordingLabel(we: WorkoutExercise) {
  */
 export function recordingSentence(we: WorkoutExercise) {
   const spec = exerciseForEntry(we)?.recording;
-  if (spec?.type === "duration") return "Записывается длительность в секундах.";
+  if (spec?.type === "duration") return spec.repsMode === "per_side"
+    ? "Записывается длительность в секундах на сторону."
+    : "Записывается длительность в секундах.";
   if (!spec || spec.loadMode === "legacy_unspecified")
     return "Вес записан в килограммах, правило записи для этого упражнения неизвестно.";
   if (spec.loadMode === "bodyweight") return "Внешний вес не записывается.";

@@ -1,4 +1,6 @@
 import { AnalyticsFacts } from "./AnalyticsFacts";
+import { SetCompleteness } from "./SetCompleteness";
+import { exerciseForEntry } from "../lib/catalog";
 import type { Workout, WorkoutExercise } from "../lib/types";
 export class WorkoutSession {
   constructor(private workout: Workout) {}
@@ -22,9 +24,10 @@ export class WorkoutSession {
    */
   withoutUnperformed(): { workout: Workout; removed: number } {
     const performed = this.workout.exercises.filter((e) => e.sets.some((s) => s.done));
-    // Неотмеченные подходы без введённых повторов (пустые строки) в журнал не уходят: сервер требует повторы ≥ 1.
+    // Неотмеченные пустые строки не должны попадать в запрос: для удержания сервер проверяет секунды, не повторы.
     const exercises = performed.map((e) => {
-      const kept = e.sets.filter((s) => s.done || s.reps >= 1);
+      const timed = exerciseForEntry(e)?.recording.type === "duration";
+      const kept = e.sets.filter((s) => s.done || (timed ? SetCompleteness.validDuration(s.durationSeconds) : s.reps >= 1));
       return kept.length === e.sets.length ? e : { ...e, sets: kept };
     });
     return {

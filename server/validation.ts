@@ -208,7 +208,7 @@ export function validWorkout(
         ...(exercise.recording.type === "duration"
           ? { durationSeconds: num(s.durationSeconds, 1, 86400, true) }
           : {}),
-        ...(exercise.recording.type === "duration" && s.distanceKm !== undefined
+        ...(exercise.recording.type === "duration" && exercise.recording.allowDistance !== false && s.distanceKm !== undefined
           ? { distanceKm: num(s.distanceKm, 0, 1000) }
           : {}),
       };

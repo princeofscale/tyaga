@@ -5,6 +5,7 @@ import { DELOAD_PRESETS, DeloadEngine, type DeloadMode } from "../domain/DeloadE
 import { SetCompleteness, type MissingField } from "../domain/SetCompleteness";
 import { WorkoutUndo } from "../domain/WorkoutUndo";
 import { WorkoutFlow, type WorkoutSetPosition } from "../domain/WorkoutFlow";
+import { WorkoutSetReceipt, type SetCorrectionValues } from "../domain/WorkoutSetReceipt";
 import { SetPropagation, type SetFollowers } from "../domain/SetPropagation";
 import { WorkoutDiscard } from "../domain/WorkoutDiscard";
 import { ExerciseNotesStore } from "../domain/ExerciseNotesStore";
@@ -78,16 +79,21 @@ import {
 } from "../lib/model";
 import {
   checkpointDraft,
+  resumeDraftClock,
+  workoutClockGapExceeded,
   type Draft,
   type PersistenceStatus,
 } from "../lib/draft";
 export type { Draft } from "../lib/draft";
 import { WarmupPlanner } from "../domain/WarmupPlanner";
 import { BackdatedWorkout } from "../domain/BackdatedWorkout";
+import { WorkoutDuration } from "../domain/WorkoutDuration";
 import { DeloadHint } from "../domain/DeloadHint";
 import { ExerciseSwap } from "../domain/ExerciseSwap";
 import { ExerciseAvoidStore, type AvoidReason, type SwapScope } from "../domain/SubstitutionPolicy";
 import { useWakeLock } from "../hooks/useWakeLock";
+import { useWorkoutPhone } from "../hooks/useWorkoutPhone";
+import { useGymKeyboardViewport } from "../hooks/useGymKeyboardViewport";
 import { restTimerService, type RestTimerState } from "../services/RestTimerService";
 import { setsWord } from "../lib/quantity";
 import type { DeloadPlanRecord } from "../domain/DeloadPlan";
@@ -144,6 +150,9 @@ type Props = {
   /** Сохранить текущую тренировку как шаблон программы в 1 тап. */
   onSaveAsTemplate?: (workout: Workout) => Promise<void> | void;
 };
+// A second tap while the same bottom button is switching sets isn't a second set.
+const PHONE_MARK_GAP_MS = 440;
+const HOLD_PER_SIDE_HINT = "Укажи одинаковое время удержания на каждую сторону, не сумму.";
 const setCheckFeedback = {
   idle: { pathLength: 1 },
   complete: { pathLength: [0, 1] },
@@ -216,11 +225,17 @@ export default function WorkoutView({
       else sessionStorage.removeItem(gymSelectionKey(workoutId));
     } catch { /* The in-memory choice still works if storage is blocked. */ }
   }, [workoutId]);
-  const gymMode = preferGym && !draft?.editing;
+  const narrowScreen = useWorkoutPhone();
+  const retroDuration = !!draft && WorkoutDuration.isRetro(draft, settings.timeZone);
+  const autoPhoneGym = narrowScreen && !retroDuration;
+  const gymMode = (preferGym ?? autoPhoneGym) && !draft?.editing;
+  const phoneGym = gymMode && autoPhoneGym;
   const gymToggleRef = useRef<HTMLButtonElement>(null);
   const focusGymToggle = useRef(false);
   const consumedFocus = useRef<string | null>(null);
   const lastGymMark = useRef<HTMLButtonElement | null>(null);
+  const phoneActionRef = useRef<HTMLButtonElement>(null);
+  const lastPhoneMarkAt = useRef(Number.NEGATIVE_INFINITY);
   const hintPrefix = useId();
   const entryPanelId = hintPrefix + "-entry";
   useLayoutEffect(() => {
@@ -302,6 +317,7 @@ export default function WorkoutView({
   const barRef = useRef<HTMLElement>(null);
   const pinRef = useRef<HTMLDivElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
+  useGymKeyboardViewport({ active: phoneGym && !!draft && !readOnly, root: screenRef });
   // Кто пойдёт за правкой поля: определяется один раз, когда поле получило фокус, а не после каждой цифры.
   const followersRef = useRef<SetFollowers | null>(null);
   // Каталог упражнений — отдельный файл. Докачиваем его, пока связь есть: «Добавить упражнение» в подвале без сети должно открыться.
@@ -855,8 +871,10 @@ export default function WorkoutView({
       inDeload,
     }).recommend(exerciseForEntry(targetEx), targetSet);
     const effectiveRest = isSupersetTransition ? 15 : (laidRest ?? smartRest.seconds);
+    const now = Date.now();
+    const liveSet = !draft.editing && !WorkoutDuration.isRetro(draft, settings.timeZone, now);
     if (patch.done) {
-      setSmartRestMeta({
+      setSmartRestMeta(liveSet && !next ? null : {
         seconds: effectiveRest,
         label: isSupersetTransition
           ? "Суперсет · 0:15"
@@ -866,20 +884,14 @@ export default function WorkoutView({
       });
     }
 
+    const interrupted = workoutClockGapExceeded(draft, now);
     const shouldAutoResume =
-      !draft.editing &&
+      liveSet &&
       !draft.manualDuration &&
-      draft.restored === true &&
-      draft.clock.runningSince === null;
-
-    update({
-      ...draft,
-      ...(shouldAutoResume
-        ? {
-            restored: false,
-            clock: { ...draft.clock, runningSince: Date.now() },
-          }
-        : {}),
+      (interrupted || (draft.clock.runningSince === null && draft.restored === true && !draft.clock.pausedByUser));
+    const clockDraft = shouldAutoResume ? resumeDraftClock(draft, now) : draft;
+    const nextDraft: Draft = {
+      ...clockDraft,
       workout: {
         ...w,
         exercises: w.exercises.map((e, i) =>
@@ -894,13 +906,14 @@ export default function WorkoutView({
         ),
       },
       ...(patch.done
-        ? {
-            restFocus: next ? { exerciseId: next.entry.exerciseId, setId: next.set.id } : undefined,
-            restUntil: Date.now() + effectiveRest * 1000,
-            pausedRest: null,
-          }
+        ? liveSet || next
+          ? WorkoutSetReceipt.restAfter(next, now, effectiveRest)
+          : { restFocus: undefined, restUntil: now + effectiveRest * 1000, pausedRest: null }
         : {}),
-    });
+    };
+    update(patch.done === true && !targetSet.done && liveSet
+      ? WorkoutDuration.markCompletedSet(nextDraft, targetSet.id, now, targetEx.exerciseId)
+      : nextDraft);
     return next;
   };
 
@@ -962,7 +975,7 @@ export default function WorkoutView({
     const spec = exerciseForEntry(w.exercises[ei])!.recording;
     if (spec.type === "duration") {
       const cur = s.durationSeconds ?? 0;
-      const next = Math.max(0, Math.min(86400, cur + delta));
+      const next = Math.max(0, Math.min(SetCompleteness.MAX_DURATION_SECONDS, cur + delta));
       changeSet(ei, si, { durationSeconds: next === 0 ? undefined : next, reps: 1 }, true);
     } else {
       const next = Math.max(0, Math.min(200, s.reps + delta));
@@ -999,23 +1012,13 @@ export default function WorkoutView({
         : `Подставлять нечего: веса уже разгрузочные или нет прошлой обычной тренировки с этими упражнениями.${skipped}`,
     );
   };
-  const manualClock = BackdatedWorkout.manualDuration(draft, settings.timeZone);
-  const toggleSessionClock = () =>
-    update(
-      draft.clock.runningSince === null
-        ? {
-            ...draft,
-            manualDuration: false,
-            restored: false,
-            clock: {
-              elapsedMs: draft.manualDuration
-                ? w.duration * 60000
-                : draft.clock.elapsedMs,
-              runningSince: Date.now(),
-            },
-          }
-        : checkpointDraft(draft, Date.now(), true),
-    );
+  const manualClock = draft.editing || draft.manualDuration || retroDuration;
+  const toggleSessionClock = () => {
+    const now = Date.now();
+    update(draft.clock.runningSince === null || workoutClockGapExceeded(draft, now)
+      ? resumeDraftClock(draft, now)
+      : checkpointDraft(draft, now, true));
+  };
   // Дату позже сегодняшней не принимаем (max у поля это и обещает, но вручную вводится любая).
   const dateField = (panel = false) => (
     <label>
@@ -1033,28 +1036,41 @@ export default function WorkoutView({
       />
     </label>
   );
-  const estimatedMinutes = (() => {
-    const sets = w.exercises.flatMap((e) => e.sets);
-    const done = sets.filter((s) => s.done);
-    const sample = done.length > 0 ? done : sets;
-    const work = sample.filter((s) => !s.warmup).length;
-    const warm = sample.filter((s) => s.warmup).length;
-    return Math.max(10, Math.round(work * 3 + warm * 1.5));
-  })();
+  const estimatedMinutes = retroDuration ? WorkoutDuration.estimateFromSets(draft) : null;
   const durationField = (panel = false) => (
     <WorkoutAutoDuration
       draft={draft}
-      manualClock={manualClock}
-      retro={panel || BackdatedWorkout.isBackdated(draft, settings.timeZone)}
+      retro={panel || retroDuration}
       estimatedMinutes={estimatedMinutes}
+      disabled={saving || readOnly}
+      onMinutesChange={(minutes) => {
+        if (minutes == null) {
+          if (!draft.editing) update({ ...draft, manualDuration: false });
+        } else if (WorkoutDuration.isValid(minutes)) {
+          update({ ...draft, manualDuration: true, workout: { ...w, duration: minutes } });
+        }
+      }}
     />
   );
   const summary = volumeSummary([w]);
   const { workingDone: doneWorking, workingTotal: totalWorking } = flow;
+  const liveDock = !readOnly && !draft.editing && !retroDuration;
+  const recordedSet = liveDock ? WorkoutSetReceipt.recorded(draft, flow) : undefined;
+  const nextDockSet = liveDock ? WorkoutSetReceipt.upcoming(flow, gymMode ? gymSetId : activeSetKey, recordedSet) : undefined;
+  const finishInDock = liveDock && doneWorking > 0 && !nextDockSet;
+  const correctRecordedSet = (setId: string, values: SetCorrectionValues) => {
+    const current = draftRef.current;
+    if (!liveDock || saving || !current || current.workout.id !== w.id || current.startedAt !== draft.startedAt ||
+      WorkoutDuration.isRetro(current, settings.timeZone)) return "Тренировка изменилась. Открой подход заново.";
+    const result = WorkoutSetReceipt.correct(current, setId, values);
+    if ("error" in result) return result.error;
+    if (result.draft !== current) update(result.draft);
+  };
   /** Общие свойства числовых полей строки: выбрать подход и выделить число при касании. */
   const fieldProps = (ei: number, si: number) => ({
     onFocus: (e: React.FocusEvent<HTMLInputElement>) => {
       lastGymMark.current = null;
+      lastPhoneMarkAt.current = Number.NEGATIVE_INFINITY;
       selectOnFocus.onFocus(e);
       followersRef.current = SetPropagation.followers(w.exercises[ei].sets, si);
       setActiveSetKey(w.exercises[ei].sets[si].id);
@@ -1067,14 +1083,59 @@ export default function WorkoutView({
     onClick: (e: React.MouseEvent) => e.stopPropagation(),
   });
   const nameForSet = (entry: WorkoutExercise, si: number) => `${entryName(entry)}, подход ${si + 1}`;
+  const toggleSetMark = (ei: number, si: number, button: HTMLButtonElement, gym: boolean) => {
+    const entry = w.exercises[ei];
+    const set = entry.sets[si];
+    const exercise = exerciseForEntry(entry)!;
+    if (!set.done) {
+      const field = SetCompleteness.missing(exercise, set);
+      if (field) {
+        setNeeds({ setId: set.id, field });
+        const row = phoneGym ? screenRef.current?.querySelector(".gym-set-row") : button.closest(".set-row, .gym-set-row");
+        row?.querySelector<HTMLInputElement>(`[data-set-field="${field}"]`)?.focus();
+        return;
+      }
+    }
+    if (gym) lastGymMark.current = button;
+    setNeeds(null);
+    const next = changeSet(ei, si, { done: !set.done });
+    if (!set.done && (gym || gymSetId === set.id)) selectGymSet(next?.set.id ?? set.id);
+  };
+  const gymCurrent = phoneGym ? flow.current(gymSetId) : undefined;
+  const phoneAction = gymCurrent && !readOnly ? (
+    <button
+      ref={phoneActionRef}
+      type="button"
+      className={`button ${!finishInDock && gymCurrent.set.done ? "secondary" : "primary"} ${finishInDock ? "gym-phone-finish" : "gym-set-check"}`}
+      aria-label={finishInDock ? "Завершить тренировку" : `${gymCurrent.set.done ? "Снять отметку" : "Отметить выполненным"}: ${nameForSet(gymCurrent.entry, gymCurrent.setIndex)}`}
+      aria-pressed={finishInDock ? undefined : gymCurrent.set.done}
+      disabled={saving}
+      onKeyDown={(event) => {
+        if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
+      }}
+      onClick={(event) => {
+        // Keep a second thumb tap from marking the newly selected row or finishing the workout.
+        const now = performance.now();
+        if (now - lastPhoneMarkAt.current < PHONE_MARK_GAP_MS) return;
+        lastPhoneMarkAt.current = now;
+        if (finishInDock) onSave();
+        else toggleSetMark(gymCurrent.exerciseIndex, gymCurrent.setIndex, event.currentTarget, true);
+      }}
+    >
+      {finishInDock || !gymCurrent.set.done ? <CheckCircle2 size={20} aria-hidden="true" /> : <RotateCcw size={19} aria-hidden="true" />}
+      <span>{saving ? "Сохраняем…" : finishInDock ? "Завершить тренировку" : gymCurrent.set.done ? "Снять отметку" : "Отметить выполненным"}</span>
+    </button>
+  ) : null;
   const renderSet = (entry: WorkoutExercise, ei: number, si: number, gym = false, kindIndex = 0, quickControls?: ReactNode) => {
     const set = entry.sets[si];
     const exercise = exerciseForEntry(entry)!;
     const spec = exercise.recording;
     const timed = spec.type === "duration";
+    const hold = timed && spec.allowDistance === false;
     const assistance = spec.loadMode === "assisted_bodyweight";
     const noLoad = spec.loadMode === "bodyweight";
-    const perSide = !timed && spec.repsMode === "per_side";
+    const perSide = (!timed || hold) && spec.repsMode === "per_side";
+    const amountLabel = `${timed ? "Секунды" : "Повторы"}${perSide ? " на сторону" : ""}`;
     const name = nameForSet(entry, si);
     const comparable = previous.get(ExecutionIdentity.key(entry, set));
     const comparableIndex = ExecutionIdentity.setIndex(entry, set);
@@ -1116,7 +1177,27 @@ export default function WorkoutView({
       "aria-describedby": missing === field ? hintId : undefined,
       "data-set-field": field,
     });
-    const field = (label: string, input: ReactNode) => gym ? <label><span>{label}</span>{input}</label> : input;
+    const compact = gym && phoneGym;
+    const field = (label: string, input: ReactNode, adjust?: { amount: number; subject: string; unit: string; apply: (delta: number) => void; wide?: boolean }) => {
+      if (!gym) return input;
+      const labeled = <label><span>{label}</span>{input}</label>;
+      if (!compact) return labeled;
+      return (
+        <div className={`gym-phone-field${adjust?.wide ? " gym-phone-field--wide" : ""}`}>
+          {labeled}
+          {adjust ? <div className="gym-phone-step" role="group" aria-label={`Быстрая правка: ${label}`}>
+            {[-1, 1].map((sign) => (
+              <button
+                key={sign}
+                type="button"
+                aria-label={`${sign < 0 ? "Уменьшить" : "Увеличить"} ${adjust.subject} на ${fmt(adjust.amount)}${adjust.unit}`}
+                onClick={() => adjust.apply(adjust.amount * sign)}
+              >{sign < 0 ? "−" : "+"}{fmt(adjust.amount)}</button>
+            ))}
+          </div> : null}
+        </div>
+      );
+    };
     const loadLabel = assistance ? "Помощь, кг" : spec.loadMode === "per_implement"
       ? "На гантель, кг" : spec.loadMode === "added_bodyweight"
         ? "Доп. вес, кг" : recordsLoadedPlates(exercise.id) ? "Блины, кг"
@@ -1126,9 +1207,11 @@ export default function WorkoutView({
       : "—";
     const priorLoad = fromLast ?? last;
     const suggestedLoad = assistance ? priorLoad?.assistanceKg : priorLoad?.weight;
+    const inventory = compact && !noLoad ? toProgressionInventory(GymInventoryStore.read()) : null;
+    const weightStep = inventory ? equipmentStepKg((assistance ? set.assistanceKg : set.weight) || inventory.barbellWeightKg, spec.loadMode, inventory) : 0;
     const fields = (
       <>
-        {noLoad ? (gym ? null : <span className="no-load-value" aria-label="Без внешнего веса">—</span>) : field(loadLabel, (
+        {noLoad ? (gym || hold ? null : <span className="no-load-value" aria-label="Без внешнего веса">—</span>) : field(loadLabel, (
           <ClearableNumberInput
             key={`${set.id}-${assistance ? "assistance" : "weight"}`}
             aria-label={`${name}, ${assistance ? "помощь" : "вес"}`}
@@ -1137,6 +1220,7 @@ export default function WorkoutView({
             max="1000"
             step="0.5"
             inputMode="decimal"
+            enterKeyHint={compact ? "next" : undefined}
             value={assistance ? set.assistanceKg : set.weight}
             emptyValue={assistance ? undefined : 0}
             zeroAsEmpty={!assistance}
@@ -1152,19 +1236,22 @@ export default function WorkoutView({
               );
             }}
           />
-        ))}
-        {field(timed ? "Секунды" : perSide ? "Повторы на сторону" : "Повторы", (
+        ), weightStep > 0 ? { amount: weightStep, subject: assistance ? "помощь" : "вес", unit: " кг", apply: (delta) => bumpWeight(ei, si, delta) } : undefined)}
+        {field(amountLabel, (
           <ClearableNumberInput
             key={`${set.id}-${timed ? "duration" : "reps"}`}
-            aria-label={`${name}, ${timed ? "секунды" : "повторы"}${perSide ? " на сторону" : ""}`}
+            aria-label={`${name}, ${amountLabel.toLowerCase()}`}
             min="1"
-            max={timed ? "86400" : "200"}
+            max={timed ? String(SetCompleteness.MAX_DURATION_SECONDS) : "200"}
             inputMode="numeric"
+            enterKeyHint={compact ? (hold ? "done" : "next") : undefined}
+            style={hold && !gym ? { gridColumn: `span ${noLoad ? 3 : 2}` } : undefined}
             value={timed ? set.durationSeconds : set.reps}
             emptyValue={timed ? undefined : 0}
             zeroAsEmpty
-            placeholder={timed ? (last?.durationSeconds ? String(last.durationSeconds) : undefined) : (last && last.reps > 0 ? String(last.reps) : plannedRange)}
-            {...invalid("reps")}
+            placeholder={timed ? (last?.durationSeconds ? String(last.durationSeconds) : undefined)
+              : last && last.reps > 0 ? String(last.reps) : plannedRange}
+            {...invalid(timed ? "duration" : "reps")}
             {...fieldProps(ei, si)}
             onValueChange={(next) => {
               changeSet(
@@ -1175,15 +1262,17 @@ export default function WorkoutView({
               );
             }}
           />
-        ))}
-        {field(timed ? "Дистанция, км" : "RIR", (
+        ), compact ? { amount: timed ? 5 : 1, subject: timed ? "время" : "повторы", unit: timed ? " с" : "", wide: hold, apply: (delta) => bumpReps(ei, si, delta) } : undefined)}
+        {!hold && field(timed ? "Дистанция, км" : compact ? "В запасе" : "RIR", (
           <ClearableNumberInput
             key={`${set.id}-${timed ? "distance" : "rir"}`}
             aria-label={`${name}, ${timed ? "дистанция, км" : "RIR"}`}
+            title={!timed && compact ? "Сколько повторов осталось в запасе (по желанию)" : undefined}
             min="0"
             max={timed ? "1000" : "10"}
             step={timed ? "0.01" : "0.5"}
             inputMode="decimal"
+            enterKeyHint={compact ? "done" : undefined}
             value={timed ? set.distanceKm : set.rir}
             emptyValue={timed ? undefined : null}
             placeholder={timed ? "—" : rirPlaceholder}
@@ -1203,6 +1292,24 @@ export default function WorkoutView({
       </>
     );
     const toggleLabel = set.done ? "Снять отметку" : "Отметить выполненным";
+    const previousButton = (!gym || last) ? (
+      <button
+        type="button"
+        className="set-previous"
+        disabled={!fromLast}
+        aria-label={last
+          ? `Подставить прошлый результат: ${lastText}${deloadNow ? ` (в разгрузку — ${previousLabel(entry, fromLast)})` : ""}`
+          : "Прошлого результата нет"}
+        onClick={(event) => {
+          event.stopPropagation();
+          if (fromLast) changeSet(ei, si, PreviousSets.patch(fromLast, { timed, assistance }), true);
+        }}
+      >
+        {gym ? `Прошлый: ${shownPrevText}` : wrapSafe(shownPrevText)}
+      </button>
+    ) : null;
+    const planHint = compact && !timed && !set.warmup && plannedRange !== "—" && !set.done
+      ? `План: ${plannedRange} повт.${perSide ? " / ст." : ""}` : null;
     return (
       <div key={gym ? undefined : set.id} className={gym ? "gym-set-editor" : "set-row-wrapper"}>
         <div
@@ -1231,22 +1338,9 @@ export default function WorkoutView({
               {set.kind === "dropset" ? "D" : set.kind === "myorep" ? "M" : set.warmup ? "Р" : kindIndex + 1}
             </button>
           )}
-          {(!gym || last) && <button
-            type="button"
-            className="set-previous"
-            disabled={!fromLast}
-            aria-label={last
-              ? `Подставить прошлый результат: ${lastText}${deloadNow ? ` (в разгрузку — ${previousLabel(entry, fromLast)})` : ""}`
-              : "Прошлого результата нет"}
-            onClick={(event) => {
-              event.stopPropagation();
-              if (fromLast) changeSet(ei, si, PreviousSets.patch(fromLast, { timed, assistance }), true);
-            }}
-          >
-            {gym ? `Прошлый: ${shownPrevText}` : wrapSafe(shownPrevText)}
-          </button>}
+          {!compact && previousButton}
           {gym ? <div className="gym-set-fields">{fields}</div> : fields}
-          <button
+          {!compact && <button
             type="button"
             className={gym ? `button ${set.done ? "secondary" : "primary"} gym-set-check` : "set-check"}
             aria-label={`${toggleLabel}: ${name}`}
@@ -1254,19 +1348,7 @@ export default function WorkoutView({
             onClick={(event) => {
               event.stopPropagation();
               if (gym && event.detail > 1 && lastGymMark.current === event.currentTarget) return;
-              if (!set.done) {
-                const field = SetCompleteness.missing(exercise, set);
-                if (field) {
-                  setNeeds({ setId: set.id, field });
-                  event.currentTarget.closest(".set-row, .gym-set-row")
-                    ?.querySelector<HTMLInputElement>(`[data-set-field="${field}"]`)?.focus();
-                  return;
-                }
-              }
-              if (gym) lastGymMark.current = event.currentTarget;
-              setNeeds(null);
-              const next = changeSet(ei, si, { done: !set.done });
-              if (!set.done && (gym || gymSetId === set.id)) selectGymSet(next?.set.id ?? set.id);
+              toggleSetMark(ei, si, event.currentTarget, gym);
             }}
           >
             <svg className="set-check-feedback" aria-hidden="true" width="22" height="22" viewBox="0 0 24 24"
@@ -1280,8 +1362,15 @@ export default function WorkoutView({
               />
             </svg>
             {gym && toggleLabel}
-          </button>
+          </button>}
         </div>
+        {compact && (planHint || previousButton || hold && perSide) ? (
+          <div className="gym-set-context">
+            {planHint ? <span>{planHint}</span> : null}
+            {previousButton}
+            {hold && perSide ? <span>{HOLD_PER_SIDE_HINT}</span> : null}
+          </div>
+        ) : null}
         {(() => {
           const prHit = prDetector.checkSet(entry, set);
           if (!prHit) return null;
@@ -1296,7 +1385,7 @@ export default function WorkoutView({
             </div>
           );
         })()}
-        {gym ? (() => {
+        {gym && !compact ? (() => {
           const inv = toProgressionInventory(GymInventoryStore.read());
           const step = equipmentStepKg(set.weight || inv.barbellWeightKg, spec.loadMode, inv);
           const repDeltas = timed ? [-15, -5, 5, 15] : [-2, -1, 1, 2];
@@ -1388,7 +1477,7 @@ export default function WorkoutView({
     </button>
   );
   return (
-    <div className={`workout-screen workout-athletic workout-steel${gymMode ? " is-gym-mode" : ""}`} ref={screenRef} inert={readOnly}>
+    <div className={`workout-screen workout-athletic workout-steel${gymMode ? " is-gym-mode" : ""}${phoneGym ? " is-phone-gym" : ""}`} ref={screenRef} inert={readOnly}>
       <WorkoutHeader
         barRef={barRef}
         pinRef={pinRef}
@@ -1403,6 +1492,7 @@ export default function WorkoutView({
         gymMode={gymMode}
         workoutId={workoutId}
         manualClock={manualClock}
+        estimatedMinutes={estimatedMinutes}
         soundEnabled={soundEnabled}
         onToggleSound={() => setSoundEnabled((v) => !v)}
         wakeLockSupported={wakeLock.supported}
@@ -1443,6 +1533,7 @@ export default function WorkoutView({
         onMinimize={onMinimize}
         onRequestDiscard={requestDiscard}
         onSave={onSave}
+        finishInDock={finishInDock}
         onSaveAsTemplate={onSaveAsTemplate ? () => void handleSaveAsTemplate() : undefined}
         savingTemplate={savingTemplate}
         notificationState={notificationState}
@@ -1475,6 +1566,7 @@ export default function WorkoutView({
         onClickCapture={(event) => {
           if (gymMode && event.target instanceof Element && !event.target.closest(".gym-set-check")) {
             lastGymMark.current = null;
+            lastPhoneMarkAt.current = Number.NEGATIVE_INFINITY;
           }
         }}
         onKeyDown={(event) => {
@@ -1490,8 +1582,10 @@ export default function WorkoutView({
           const inputs = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="number"]:not(:disabled)'))
             .filter((input) => input.getClientRects().length > 0);
           const next = inputs[inputs.indexOf(event.target) + 1];
-          next?.focus();
-          next?.select();
+          if (next) {
+            next.focus();
+            next.select();
+          } else if (phoneGym) phoneActionRef.current?.focus({ preventScroll: true });
         }}
       >
         {!gymMode && !draft.editing && w.exercises.length > 0 ? (() => {
@@ -1570,9 +1664,17 @@ export default function WorkoutView({
           <WorkoutGym
             flow={flow}
             selected={gymSetId}
+            phone={phoneGym}
             onSelect={selectGymSet}
+            onOpenHistory={({ entry, exerciseIndex }) => setHistoryTarget({ ei: exerciseIndex, entry })}
+            onOpenNote={({ entry, exerciseIndex }) => setEditingNote({
+              key: cardIdentityKey(entry, exerciseIndex), exerciseId: entry.exerciseId,
+              machineInstanceId: entry.machineInstanceId, name: entryName(entry),
+              value: ExerciseNotesStore.get(entry.exerciseId, accountId, entry.machineInstanceId),
+            })}
+            onUnmark={finishInDock ? ({ exerciseIndex, setIndex }) => { changeSet(exerciseIndex, setIndex, { done: false }); } : undefined}
             editor={({ entry, exerciseIndex, setIndex }) => renderSet(entry, exerciseIndex, setIndex, true)}
-            headerExtra={({ entry, exerciseIndex }) => {
+            headerExtra={({ entry, exerciseIndex }, close) => {
               const exDef = exerciseForEntry(entry);
               const isLaidTopLift = !!activeLaidPlan && entry.exerciseId === activeLaidPlan.liftExerciseId;
               const gymGuidance =
@@ -1637,7 +1739,7 @@ export default function WorkoutView({
               const gymAutoregBar = exDef ? renderIntraAutoregBar(entry, exerciseIndex, exDef, gymBefore, isLaidTopLift) : null;
               return (
                 <div className="gym-guidance-stack">
-                  <div className="gym-utility-row">
+                  {!phoneGym && <div className="gym-utility-row">
                     <button
                       type="button"
                       className="gym-utility-btn"
@@ -1666,8 +1768,10 @@ export default function WorkoutView({
                       <StickyNote size={14} aria-hidden="true" />
                       <span>{gymPinnedNote ? "Изменить заметку" : "Заметка"}</span>
                     </button>
-                  </div>
-                  {isEditingGymNote ? (
+                  </div>}
+                  {phoneGym ? gymPinnedNote ? (
+                    <p className="gym-notes-summary"><Pin size={14} aria-hidden="true" /> <span>{gymPinnedNote}</span></p>
+                  ) : null : isEditingGymNote ? (
                     <div className="pinned-note-editor">
                       <input
                         type="text"
@@ -1716,6 +1820,8 @@ export default function WorkoutView({
                     </button>
                   ) : null}
                   {gymCue ? <p className="lever-cue">{gymCue}</p> : null}
+                  {exDef?.recording.type === "duration" && exDef.recording.allowDistance === false && exDef.recording.repsMode === "per_side"
+                    ? <p className="tiny">{HOLD_PER_SIDE_HINT}</p> : null}
                   {gymDdpLine}
                   {gymAutoregBar}
                   {gymGuidance ? (() => {
@@ -1784,6 +1890,7 @@ export default function WorkoutView({
                       onClick={() => {
                         patchExercise(exerciseIndex, { sets: [...gymWarmups, ...entry.sets] });
                         selectGymSet(gymWarmups[0].id);
+                        close?.();
                       }}
                     >
                       <Flame size={15} aria-hidden="true" />
@@ -1809,6 +1916,7 @@ export default function WorkoutView({
           const exercise = exerciseForEntry(we)!;
           const spec = exercise.recording;
           const timed = spec.type === "duration";
+          const hold = timed && spec.allowDistance === false;
           const assistance = spec.loadMode === "assisted_bodyweight";
           const noLoad = spec.loadMode === "bodyweight";
           const before = ExecutionIdentity.split(we).length===1 ? previous.get(ExecutionIdentity.key(we)) : undefined;
@@ -1834,7 +1942,9 @@ export default function WorkoutView({
               : [
                   spec.loadMode === "per_implement" ? "Вес одной гантели." : "",
                   spec.implementCount === 2 ? "В работе две гантели / два блока." : "",
-                  spec.repsMode === "per_side" ? "Повторы на сторону." : "",
+                  spec.repsMode === "per_side"
+                    ? hold ? HOLD_PER_SIDE_HINT : "Повторы на сторону."
+                    : "",
                 ]
                   .join(" ")
                   .trim();
@@ -2452,17 +2562,15 @@ export default function WorkoutView({
                 <div className="sets-header">
                   <span>#</span>
                   <span>Прошлый</span>
-                  <span>{heading}</span>
-                  <span>
+                  {(!hold || !noLoad) && <span>{heading}</span>}
+                  <span style={hold ? { gridColumn: `span ${noLoad ? 3 : 2}` } : undefined}>
                     {timed
-                      ? "Сек"
+                      ? hold && spec.repsMode === "per_side" ? "Сек / ст." : "Сек"
                       : spec.repsMode === "per_side"
                         ? "Повт / ст."
                         : "Повт"}
                   </span>
-                  {timed ? (
-                    <span>Км</span>
-                  ) : (
+                  {timed ? (!hold && <span>Км</span>) : (
                     <button
                       className="rir-help"
                       aria-expanded={rirHelp}
@@ -2579,6 +2687,11 @@ export default function WorkoutView({
         removalKey={removalKey}
         restSeconds={smartRestMeta?.seconds ?? restSeconds}
         restLabel={smartRestMeta?.label}
+        phoneAction={phoneAction}
+        receipt={recordedSet || finishInDock && !phoneGym ? {
+          recorded: recordedSet, next: nextDockSet, disabled: saving,
+          onCorrect: correctRecordedSet, onFinish: finishInDock && !phoneGym ? onSave : undefined,
+        } : undefined}
         soundEnabled={soundEnabled}
         reducedMotion={reducedMotion}
         toastPaused={toastPaused}
@@ -2621,6 +2734,13 @@ export default function WorkoutView({
         plateCalcTarget={plateCalcTarget}
         swapTarget={swapTarget}
         historyTarget={historyTarget}
+        noteEditor={phoneGym && editingNote ? {
+          name: editingNote.name,
+          value: editingNote.value,
+          onChange: (value) => setEditingNote((note) => note ? { ...note, value } : null),
+          onSave: savePinnedNote,
+          onClose: () => setEditingNote(null),
+        } : undefined}
         showCancelConfirm={showCancelConfirm}
         onClosePlateCalc={() => setPlateCalcTarget(null)}
         onCloseSwap={() => setSwapTarget(null)}

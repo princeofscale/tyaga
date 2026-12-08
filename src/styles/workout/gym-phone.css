@@ -1,0 +1,477 @@
+@layer tokens, base, layout, components, screens, utilities;
+
+@layer screens {
+  @media (max-width: 640px) {
+    /* The screen transition otherwise becomes the containing block for fixed chrome. */
+    .page-content[data-view="workout"]:has(.workout-screen.is-phone-gym) {
+      transform: none !important;
+    }
+
+    .workout-screen.is-phone-gym {
+      --gym-edge: 10px;
+      --gym-dock-bottom: max(8px, var(--sab, 0px));
+      gap: 8px;
+      /* Older WebViews can make fixed descendants relative to a query container. */
+      container-type: normal;
+    }
+
+    .workout-screen.is-phone-gym:has(.workout-dock > .gym-phone-action) {
+      padding-block-end: calc(var(--workout-dock-space) + var(--gym-dock-bottom) + var(--gym-keyboard-offset, 0px));
+    }
+
+    /* The headline and command strip are rows in both views; don't flatten the HUD into the strip grid. */
+    .workout-screen .workout-bar {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .workout-screen .workout-command-strip > .workout-live-hud {
+      display: grid;
+      min-inline-size: 0;
+    }
+
+    .workout-screen.is-phone-gym .workout-bar {
+      gap: 4px;
+      padding: 0;
+    }
+
+    .workout-screen.is-phone-gym .workout-headline {
+      align-items: center;
+      gap: 2px 6px;
+      padding-block: 0;
+    }
+
+    .workout-screen.is-phone-gym .workout-bar-title {
+      flex: 1 1 4.5rem;
+      min-inline-size: 0;
+    }
+
+    .workout-screen.is-phone-gym .workout-bar-title .workout-name-field > :is(.workout-name-copy, input) {
+      display: block;
+      align-content: center;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      font: 700 1rem/1.2 var(--font-body);
+    }
+
+    .workout-screen.is-phone-gym .workout-head-buttons-cluster {
+      display: flex;
+      flex: 0 1 auto;
+      max-inline-size: 100%;
+      gap: 4px;
+    }
+
+    .workout-screen.is-phone-gym .workout-head-buttons-cluster > .cancel-workout-btn {
+      inline-size: 44px;
+      padding: 0;
+    }
+
+    .workout-screen.is-phone-gym .workout-head-buttons-cluster > .cancel-workout-btn span {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .workout-screen.is-phone-gym .workout-command-strip {
+      position: relative;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      padding: 2px 6px 5px;
+    }
+
+    .workout-screen.is-phone-gym .workout-command-strip > .workout-live-hud {
+      display: grid;
+      grid-template-columns: minmax(44px, 1.15fr) minmax(0, 1fr);
+      flex: 1 1 5.75rem;
+      min-inline-size: 0;
+      gap: 2px;
+    }
+
+    .workout-screen.is-phone-gym .hud-tonnage-inline {
+      display: none;
+    }
+
+    .workout-screen.is-phone-gym .workout-command-strip :is(.live-clock-badge, .hud-metric) {
+      min-inline-size: 0;
+      padding-inline: 2px;
+      overflow-wrap: anywhere;
+    }
+
+    .workout-screen.is-phone-gym .workout-command-strip :is(.live-clock-badge, .hud-metric) b {
+      font-size: 0.875rem;
+    }
+
+    .workout-screen.is-phone-gym .workout-command-strip .hud-label {
+      font-size: 0.625rem;
+    }
+
+    .workout-screen.is-phone-gym .workout-bar .workout-command-strip > :is(.finish-button, .gym-mode-toggle) {
+      min-block-size: 44px;
+      max-inline-size: 100%;
+      padding-inline: 0.375rem;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: var(--surface-2);
+      color: var(--text-soft);
+      box-shadow: none;
+      font: 650 0.75rem/1.2 var(--font-body);
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    .workout-screen.is-phone-gym .workout-bar .workout-command-strip > :is(.finish-button, .gym-mode-toggle):hover:not(:disabled) {
+      color: var(--text);
+      border-color: var(--accent-line);
+    }
+
+    .workout-screen.is-phone-gym .workout-bar .workout-command-strip .workout-session-progress {
+      position: absolute;
+      inset-inline: 0;
+      inset-block-end: 0;
+      margin: 0;
+      pointer-events: none;
+    }
+
+    .workout-screen.is-phone-gym :is(.workout-main, .workout-gym-layout) {
+      min-inline-size: 0;
+      gap: 8px;
+    }
+
+    .workout-screen.is-phone-gym .workout-gym-layout {
+      grid-template-areas: "editor" "exercises" "add";
+    }
+
+    .workout-screen.is-phone-gym .workout-gym-card {
+      container: gym-form / inline-size;
+      gap: 8px;
+      padding: 10px;
+      border-color: var(--line);
+      background: var(--surface);
+      box-shadow: none;
+    }
+
+    .workout-screen.is-phone-gym .gym-set-heading-top {
+      align-items: center;
+      gap: 6px;
+    }
+
+    .workout-screen.is-phone-gym .gym-set-heading h2 {
+      font: 740 clamp(1.375rem, 1.25rem + 1vw, 1.8rem)/1.08 var(--font-display);
+      overflow-wrap: anywhere;
+      scroll-margin-block-start: calc(var(--workout-header-space) + var(--sat, 0px) + 10px);
+    }
+
+    .workout-screen.is-phone-gym .gym-active-set {
+      gap: 4px;
+      margin-block-start: 2px;
+      font-size: 0.75rem;
+    }
+
+    .workout-screen.is-phone-gym :is(.gym-set-menu-trigger, .gym-notes-summary) {
+      min-inline-size: 44px;
+      min-block-size: 44px;
+      max-inline-size: 100%;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    .workout-screen.is-phone-gym .gym-set-menu-trigger {
+      display: inline-grid;
+      flex: 0 0 44px;
+      place-items: center;
+      padding: 0;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: var(--surface-2);
+      color: var(--text-soft);
+    }
+
+    .workout-screen.is-phone-gym :is(.gym-set-context, .gym-notes-summary) {
+      color: var(--text-soft);
+      overflow-wrap: anywhere;
+    }
+
+    .workout-screen.is-phone-gym .gym-set-context {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 2px 10px;
+      min-inline-size: 0;
+      font-size: 0.8rem;
+      line-height: 1.32;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .workout-screen.is-phone-gym .gym-set-context > :is(p, span) {
+      margin: 0;
+    }
+
+    .workout-screen.is-phone-gym .gym-set-context button {
+      min-block-size: 44px;
+      max-inline-size: 100%;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    .workout-screen.is-phone-gym .gym-set-fields {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 6px;
+      min-inline-size: 0;
+    }
+
+    .workout-screen.is-phone-gym .gym-phone-field {
+      display: flex;
+      flex: 1 1 5.75rem;
+      flex-direction: column;
+      justify-content: flex-end;
+      gap: 4px;
+      min-inline-size: min(100%, 92px);
+    }
+
+    .workout-screen.is-phone-gym .gym-phone-field:not(:has(.gym-phone-step)) {
+      flex-basis: 3.125rem;
+      min-inline-size: min(100%, 44px);
+    }
+
+    .workout-screen.is-phone-gym .gym-set-fields .gym-phone-field--wide {
+      flex-basis: min(100%, 7.5rem);
+    }
+
+    @container gym-form (min-width: 15.5rem) {
+      .workout-screen.is-phone-gym .gym-set-fields:has(.gym-phone-step) .gym-phone-field:not(:has(.gym-phone-step)) {
+        padding-block-end: 48px;
+      }
+    }
+
+    .workout-screen.is-phone-gym .gym-phone-field label {
+      flex: 1 0 auto;
+      align-content: start;
+      grid-template-rows: 1fr auto;
+      gap: 4px;
+      font: 650 0.78125rem/1.25 var(--font-body);
+      overflow-wrap: anywhere;
+    }
+
+    .workout-screen.is-phone-gym .gym-set-fields input {
+      min-inline-size: 0;
+      min-block-size: 48px;
+      padding-inline: 3px;
+      border-radius: 10px;
+      font: 720 clamp(1.125rem, 1rem + 1.25vw, 1.5rem)/1.15 var(--font-mono);
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+      appearance: textfield;
+    }
+
+    .workout-screen.is-phone-gym .gym-set-fields input::-webkit-inner-spin-button {
+      appearance: none;
+    }
+
+    .workout-screen.is-phone-gym .gym-phone-step {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(44px, 1fr));
+      gap: 4px;
+    }
+
+    .workout-screen.is-phone-gym .gym-phone-step > button {
+      display: inline-grid;
+      place-items: center;
+      min-block-size: 44px;
+      min-inline-size: 44px;
+      padding: 0 1px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: var(--surface-2);
+      color: var(--text);
+      font: 650 0.875rem/1.1 var(--font-mono);
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    .workout-screen.is-phone-gym .gym-phone-step > button:active:not(:disabled) {
+      background: var(--accent-soft);
+      border-color: var(--accent-line);
+    }
+
+    .workout-screen.is-phone-gym .gym-set-nav {
+      gap: 4px;
+      padding-block-start: 6px;
+      border-block-start: 1px solid var(--line-soft);
+    }
+
+    .workout-screen.is-phone-gym .gym-set-group-label {
+      flex-basis: auto;
+    }
+
+    .workout-screen.is-phone-gym .gym-set-pills {
+      gap: 4px;
+    }
+
+    .workout-screen.is-phone-gym .gym-phone-actions {
+      display: grid;
+      gap: 8px;
+      min-inline-size: 0;
+    }
+
+    .workout-screen.is-phone-gym .gym-phone-actions :is(.gym-utility-btn, .gym-set-action, .gym-smart-warmup-btn) {
+      min-block-size: 44px;
+      max-inline-size: 100%;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    .workout-screen.is-phone-gym .workout-dock:has(> .gym-phone-action) {
+      position: fixed;
+      inset-block-end: calc(var(--gym-dock-bottom) + var(--gym-keyboard-offset, 0px));
+      left: max(var(--gym-edge), env(safe-area-inset-left, 0px));
+      right: max(var(--gym-edge), env(safe-area-inset-right, 0px));
+      z-index: 35;
+      inline-size: auto;
+      max-inline-size: 34rem;
+      margin: 0 auto;
+      gap: 4px;
+    }
+
+    .workout-screen.is-phone-gym .workout-dock > .workout-toast-region:empty {
+      display: none;
+    }
+
+    .workout-screen.is-phone-gym .gym-phone-action {
+      min-inline-size: 0;
+      padding: 0;
+      border-radius: 12px;
+      background: var(--bg);
+      box-shadow: var(--shadow-float);
+    }
+
+    .workout-screen.is-phone-gym .gym-phone-action > button {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 6px;
+      inline-size: 100%;
+      min-block-size: max(52px, calc(2.4em + 10px));
+      margin: 0;
+      padding: 4px 8px;
+      border-radius: inherit;
+      font: 750 0.9375rem/1.2 var(--font-body);
+      text-align: center;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      text-wrap: balance;
+    }
+
+    .workout-screen.is-phone-gym .gym-phone-action > button svg {
+      flex: none;
+    }
+
+    /* Receipt + next set share rows with Edit. Rest controls remain 44px. */
+    .workout-screen.is-phone-gym .workout-dock > .workout-receipt {
+      container: gym-receipt / inline-size;
+      overflow: clip;
+    }
+
+    .workout-screen.is-phone-gym .workout-receipt-summary {
+      display: grid;
+      grid-template-areas: "logged edit" "next edit";
+      grid-template-columns: minmax(0, 1fr) max-content;
+      column-gap: 4px;
+      max-block-size: min(18dvh, 12rem);
+      padding-inline: 6px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+
+    .workout-screen.is-phone-gym :is(.rest-body > button, .workout-receipt-edit) {
+      scroll-margin-block: 0;
+    }
+
+    .workout-screen.is-phone-gym .workout-receipt-head {
+      display: contents;
+    }
+
+    .workout-screen.is-phone-gym :is(.workout-receipt-head > .workout-receipt-line, .workout-receipt-next) {
+      padding: 2px 0;
+      border: 0;
+      font-size: 0.75rem;
+    }
+
+    .workout-screen.is-phone-gym .workout-receipt-head > .workout-receipt-line {
+      grid-area: logged;
+      align-self: end;
+    }
+
+    .workout-screen.is-phone-gym .workout-receipt-next {
+      grid-area: next;
+      align-self: start;
+    }
+
+    .workout-screen.is-phone-gym .workout-receipt-edit {
+      grid-area: edit;
+      align-self: start;
+      max-inline-size: min(40vw, 9rem);
+      font-size: 0.75rem;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    .workout-screen.is-phone-gym .workout-receipt .rest-body {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) repeat(4, 44px);
+      gap: 4px;
+      padding: 2px 4px;
+    }
+
+    .workout-screen.is-phone-gym .workout-receipt .rest-copy {
+      min-inline-size: 0;
+    }
+
+    .workout-screen.is-phone-gym .workout-receipt .rest-digits {
+      font-size: clamp(1.25rem, 5vw, 1.65rem);
+    }
+
+    .workout-screen.is-phone-gym .workout-receipt .rest-body > button:not(.icon-button) {
+      padding: 0;
+      font-size: 0.75rem;
+    }
+
+    @container gym-receipt (max-width: 15.5rem) {
+      .workout-screen.is-phone-gym .workout-receipt .rest-body {
+        grid-template-columns: repeat(4, minmax(44px, 1fr));
+      }
+
+      .workout-screen.is-phone-gym .workout-receipt .rest-copy {
+        grid-column: 1 / -1;
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 4px;
+      }
+    }
+
+    .workout-screen.is-phone-gym[data-gym-keyboard] .workout-bar {
+      position: static;
+    }
+
+    .workout-screen.is-phone-gym[data-gym-keyboard] .workout-dock:has(> .gym-phone-action) > :is(.workout-receipt, .rest-bar, .workout-toast-region) {
+      display: none;
+    }
+
+    .workout-screen.is-phone-gym[data-gym-keyboard] .workout-gym-card input {
+      scroll-margin-block: 12px calc(var(--workout-dock-space) + 10px);
+    }
+
+    .workout-screen.is-phone-gym[data-gym-keyboard="tight"]:has(.workout-dock > .gym-phone-action) {
+      padding-block-end: calc(12px + var(--sab, 0px));
+    }
+
+    .workout-screen.is-phone-gym[data-gym-keyboard="tight"] .workout-dock:has(> .gym-phone-action) {
+      position: static;
+      inline-size: 100%;
+    }
+  }
+}

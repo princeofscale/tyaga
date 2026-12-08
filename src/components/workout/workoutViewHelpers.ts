@@ -6,11 +6,12 @@ const LEGACY_WAKE_LOCK_KEY = "tyaga-wake-lock";
 
 export const gymSelectionKey = (workoutId: string) => `${GYM_MODE_KEY}:set:${workoutId}`;
 
-export function savedGymMode(): boolean {
+export function savedGymMode(): boolean | null {
   try {
-    return localStorage.getItem(GYM_MODE_KEY) === "gym";
+    const mode = localStorage.getItem(GYM_MODE_KEY);
+    return mode === "gym" ? true : mode === "list" ? false : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -37,7 +38,10 @@ export function writeWakeLock(next: boolean): void {
 export function previousLabel(entry: WorkoutExercise, previous?: SetEntry): string {
   if (!previous) return "—";
   const spec = exerciseForEntry(entry)!.recording;
-  if (spec.type === "duration") return `${previous.durationSeconds ?? 0} с`;
+  if (spec.type === "duration") {
+    const perSide = spec.allowDistance === false && spec.repsMode === "per_side";
+    return `${previous.durationSeconds ?? 0} с${perSide ? " / ст." : ""}`;
+  }
   if (spec.loadMode === "bodyweight") return `× ${previous.reps}`;
   if (spec.loadMode === "assisted_bodyweight") {
     return `${fmt(previous.assistanceKg ?? 0)} × ${previous.reps}`;

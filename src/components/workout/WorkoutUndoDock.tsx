@@ -1,10 +1,13 @@
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 import { AnimatePresence, m } from "motion/react";
 import { RotateCcw, Trash2, X } from "lucide-react";
 import { WorkoutUndo } from "../../domain/WorkoutUndo";
 import type { Draft } from "../../lib/draft";
+import type { WorkoutSetPosition } from "../../domain/WorkoutFlow";
+import type { SetCorrectionValues } from "../../domain/WorkoutSetReceipt";
 import type { RestTimerState } from "../../services/RestTimerService";
 import { WorkoutRestBar } from "./WorkoutRestBar";
+import { WorkoutReceiptPanel } from "./WorkoutReceiptPanel";
 
 type Props = {
   dockRef: RefObject<HTMLDivElement | null>;
@@ -22,6 +25,14 @@ type Props = {
   onUndoError: (msg: string) => void;
   onShiftRest: (seconds: number) => void;
   onAnnounce: (text: string) => void;
+  phoneAction?: ReactNode;
+  receipt?: {
+    recorded?: WorkoutSetPosition;
+    next?: WorkoutSetPosition;
+    disabled: boolean;
+    onCorrect: (setId: string, values: SetCorrectionValues) => string | undefined;
+    onFinish?: () => void;
+  };
 };
 
 /** Одна нижняя стопка: «Отменить удаление» и таймер отдыха идут друг под другом в одном липком блоке. */
@@ -41,8 +52,28 @@ export function WorkoutUndoDock({
   onUndoError,
   onShiftRest,
   onAnnounce,
+  receipt,
+  phoneAction,
 }: Props) {
   const lastRemoval = draft.removals?.at(-1);
+  // Notification settings remain in the workout menu; don't give setup a full row in the receipt.
+  const timer = (
+    <WorkoutRestBar
+      draft={draft}
+      restSeconds={restSeconds}
+      restLabel={restLabel}
+      soundEnabled={soundEnabled}
+      reducedMotion={reducedMotion}
+      notificationState={notificationState}
+      onEnableNotifications={receipt ? undefined : onEnableNotifications}
+      onShift={onShiftRest}
+      onTogglePause={(rem) => onUpdate(draft.pausedRest !== null
+        ? { ...draft, restUntil: Date.now() + draft.pausedRest * 1000, pausedRest: null }
+        : { ...draft, pausedRest: rem, restUntil: null })}
+      onSkip={() => onUpdate({ ...draft, restUntil: null, pausedRest: null })}
+      onAnnounce={onAnnounce}
+    />
+  );
 
   return (
     <div className="workout-dock" ref={dockRef}>
@@ -114,29 +145,8 @@ export function WorkoutUndoDock({
           ) : null}
         </AnimatePresence>
       </div>
-      <WorkoutRestBar
-        draft={draft}
-        restSeconds={restSeconds}
-        restLabel={restLabel}
-        soundEnabled={soundEnabled}
-        reducedMotion={reducedMotion}
-        notificationState={notificationState}
-        onEnableNotifications={onEnableNotifications}
-        onShift={onShiftRest}
-        onTogglePause={(rem) =>
-          onUpdate(
-            draft.pausedRest !== null
-              ? {
-                  ...draft,
-                  restUntil: Date.now() + draft.pausedRest * 1000,
-                  pausedRest: null,
-                }
-              : { ...draft, pausedRest: rem, restUntil: null },
-          )
-        }
-        onSkip={() => onUpdate({ ...draft, restUntil: null, pausedRest: null })}
-        onAnnounce={onAnnounce}
-      />
+      {receipt ? <WorkoutReceiptPanel {...receipt} compact={!!phoneAction}>{timer}</WorkoutReceiptPanel> : timer}
+      {phoneAction ? <div className="gym-phone-action">{phoneAction}</div> : null}
     </div>
   );
 }

@@ -12,7 +12,9 @@ export type Draft = {
   workout: Workout;
   startedAt: number;
   editing: boolean;
-  clock: { elapsedMs: number; runningSince: number | null };
+  clock: { elapsedMs: number; runningSince: number | null; interrupted?: true; pausedByUser?: true };
+  /** Данные только черновика: отмеченный подход и время активного счётчика в этот момент. */
+  lastCompletedSet?: { setId: string; exerciseId?: string; at: number; elapsedMs: number };
   restFocus?: { exerciseId: string; setId: string };
   restUntil: number | null;
   pausedRest: number | null;
@@ -41,33 +43,41 @@ export function newDraft(
     manualDuration: editing,
   };
 }
-/** Разрыв до 2 часов считаем обычной паузой в зале (экран погас, переключили приложение). */
+/** Разрыв до 2 часов может быть обычной паузой в зале (экран погас, переключили приложение). */
 const ACTIVE_GAP_LIMIT_MS = 2 * 60 * 60 * 1000;
-/** Если тренировку забыли открытой дольше 2 часов — не накручиваем лишние часы. */
-const ABANDONED_TAIL_MS = 60_000;
+
+export function workoutClockGapExceeded(draft: Draft, now = Date.now()) {
+  return draft.clock.runningSince !== null && now - draft.clock.runningSince > ACTIVE_GAP_LIMIT_MS;
+}
 
 export function elapsedMs(draft: Draft, now = Date.now()) {
-  if (draft.clock.runningSince === null) return draft.clock.elapsedMs;
-  const gap = Math.max(0, now - draft.clock.runningSince);
-  return (
-    draft.clock.elapsedMs +
-    (gap > ACTIVE_GAP_LIMIT_MS ? ABANDONED_TAIL_MS : gap)
-  );
+  if (draft.clock.runningSince === null || workoutClockGapExceeded(draft, now)) return draft.clock.elapsedMs;
+  return draft.clock.elapsedMs + Math.max(0, now - draft.clock.runningSince);
 }
-export function checkpointDraft(
-  draft: Draft,
-  now = Date.now(),
-  pause = false,
-): Draft {
+
+export function checkpointDraft(draft: Draft, now = Date.now(), pause = false): Draft {
   if (draft.clock.runningSince === null) return draft;
-  const gap = Math.max(0, now - draft.clock.runningSince);
-  const abandoned = gap > ACTIVE_GAP_LIMIT_MS;
+  const interrupted = workoutClockGapExceeded(draft, now);
   return {
     ...draft,
     clock: {
-      elapsedMs:
-        draft.clock.elapsedMs + (abandoned ? ABANDONED_TAIL_MS : gap),
-      runningSince: pause || abandoned ? null : now,
+      elapsedMs: elapsedMs(draft, now),
+      runningSince: pause || interrupted ? null : now,
+      ...(pause ? { pausedByUser: true } : {}),
+      ...(interrupted || draft.clock.interrupted ? { interrupted: true } : {}),
+    },
+  };
+}
+
+export function resumeDraftClock(draft: Draft, now = Date.now()): Draft {
+  const current = checkpointDraft(draft, now);
+  return {
+    ...current,
+    restored: false,
+    clock: {
+      elapsedMs: current.clock.elapsedMs,
+      runningSince: now,
+      ...(current.clock.interrupted ? { interrupted: true } : {}),
     },
   };
 }
@@ -113,8 +123,24 @@ export function parseDraft(text: string | null, mode: "restore" | "handoff" = "r
       return null;
     const clockValid =
       d.clock && Number.isFinite(d.clock.elapsedMs) && d.clock.elapsedMs >= 0;
+    const last = d.lastCompletedSet;
+    const lastCompletedSet = last && typeof last.setId === "string" && last.setId.length > 0 && last.setId.length <= 100 &&
+      Number.isFinite(last.at) && last.at >= d.startedAt &&
+      Number.isFinite(last.elapsedMs) && last.elapsedMs >= 0 && last.elapsedMs <= last.at - d.startedAt
+      ? {
+          setId: last.setId as string,
+          ...(typeof last.exerciseId === "string" && last.exerciseId.length > 0 && last.exerciseId.length <= 160
+            ? { exerciseId: last.exerciseId as string } : {}),
+          at: last.at as number,
+          elapsedMs: last.elapsedMs as number,
+        }
+      : undefined;
+    const interrupted = clockValid && (d.clock.interrupted === true || (
+      mode === "restore" && Number.isFinite(d.clock.runningSince) && Date.now() - d.clock.runningSince > ACTIVE_GAP_LIMIT_MS
+    ));
     return {
       ...d,
+      lastCompletedSet,
       removals: Array.isArray(d.removals)
         ? d.removals
             .filter((value: unknown) => WorkoutUndo.valid(value))
@@ -129,6 +155,8 @@ export function parseDraft(text: string | null, mode: "restore" | "handoff" = "r
       clock: {
         elapsedMs: clockValid ? d.clock.elapsedMs : 0,
         runningSince: mode === "handoff" && clockValid && Number.isFinite(d.clock.runningSince) ? d.clock.runningSince : null,
+        ...(interrupted ? { interrupted: true } : {}),
+        ...(clockValid && d.clock.runningSince === null && d.clock.pausedByUser === true ? { pausedByUser: true } : {}),
       },
       restFocus:
         d.restFocus &&

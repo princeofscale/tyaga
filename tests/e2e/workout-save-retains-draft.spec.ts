@@ -97,9 +97,12 @@ test.describe("мобильный режим «В зале»", () => {
     await page.getByRole("button", { name: "Готово", exact: true }).tap();
     await page.getByRole("button", { name: "Режим «В зале»", exact: true }).tap();
 
-    const add = page.getByRole("button", { name: "Добавить рабочий подход", exact: true });
+    const selectAdd = async (name: string) => {
+      await page.getByRole("button", { name: `Действия упражнения: ${name}`, exact: true }).tap();
+      await page.getByRole("dialog", { name: `Действия · ${name}`, exact: true }).getByRole("button", { name: "Добавить рабочий подход", exact: true }).tap();
+    };
     const latest = () => page.getByRole("group", { name: "Рабочие подходы", exact: true }).getByRole("button").last();
-    await add.tap();
+    await selectAdd(assisted);
     await latest().tap();
     const current = page.getByRole("region", { name: "Текущий подход", exact: true });
     const assistance = current.getByLabel(/, помощь$/);
@@ -109,7 +112,7 @@ test.describe("мобильный режим «В зале»", () => {
     const list = page.getByRole("navigation", { name: "Упражнения тренировки", exact: true });
     await list.getByRole("button", { name: "Упражнения", exact: true }).tap();
     await list.getByRole("button", { name: timed.name, exact: true }).tap();
-    await add.tap();
+    await selectAdd(timed.name);
     await latest().tap();
     await eraseNumber(current.getByLabel(/, секунды$/), "45");
     await eraseNumber(current.getByLabel(/, дистанция, км$/), "0.5");

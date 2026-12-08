@@ -38,6 +38,7 @@ type Props = {
   gymMode: boolean;
   workoutId?: string;
   manualClock: boolean;
+  estimatedMinutes: number | null;
   soundEnabled: boolean;
   onToggleSound: () => void;
   wakeLockSupported: boolean;
@@ -65,6 +66,7 @@ type Props = {
   onMinimize: () => void;
   onRequestDiscard: () => void;
   onSave: () => void;
+  finishInDock?: boolean;
   onSaveAsTemplate?: () => void;
   savingTemplate?: boolean;
   notificationState?: RestTimerState | null;
@@ -88,6 +90,7 @@ export function WorkoutHeader({
   gymMode,
   workoutId,
   manualClock,
+  estimatedMinutes,
   soundEnabled,
   onToggleSound,
   wakeLockSupported,
@@ -115,6 +118,7 @@ export function WorkoutHeader({
   onMinimize,
   onRequestDiscard,
   onSave,
+  finishInDock,
   onSaveAsTemplate,
   savingTemplate = false,
   notificationState,
@@ -369,7 +373,8 @@ export function WorkoutHeader({
           <WorkoutLiveClock
             draft={draft}
             manualClock={manualClock}
-            saving={saving}
+            estimatedMinutes={estimatedMinutes}
+            saving={saving || readOnly}
             onTogglePause={onToggleClock}
           />
           <span className="hud-metric hud-working">
@@ -381,15 +386,17 @@ export function WorkoutHeader({
             <span className="hud-label">Тоннаж</span>
           </span>
         </div>
-        <button
-          type="button"
-          className="button primary finish-button"
-          aria-label={draft.editing ? "Сохранить изменения" : "Завершить тренировку"}
-          onClick={onSave}
-          disabled={saving || readOnly || doneWorking === 0}
-        >
-          {saving ? "…" : draft.editing ? "Сохранить" : "Завершить"}
-        </button>
+        {!finishInDock && (
+          <button
+            type="button"
+            className="button primary finish-button"
+            aria-label={draft.editing ? "Сохранить изменения" : "Завершить тренировку"}
+            onClick={onSave}
+            disabled={saving || readOnly || doneWorking === 0}
+          >
+            {saving ? "…" : draft.editing ? "Сохранить" : "Завершить"}
+          </button>
+        )}
         {gymMode && modeSwitch}
         <div className="workout-session-progress" aria-hidden="true">
           <m.div

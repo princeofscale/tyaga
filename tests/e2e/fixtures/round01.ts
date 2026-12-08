@@ -10,6 +10,8 @@ export const NOW = new Date("2026-11-10T12:00:00Z");
 const ZONE = "Europe/Saratov";
 
 export type Round01Options = {
+  /** Most form tests exercise the full list. Phone-first scenarios opt into the actual default. */
+  workoutMode?: "list" | "gym" | "auto";
   workouts?: Workout[];
   /** Программы пользователя (`/api/product`). */
   routines?: Routine[];
@@ -50,6 +52,10 @@ export function doneWorkout(
  */
 export async function round01Fixture(page: Page, options: Round01Options = {}) {
   await page.clock.setFixedTime(NOW);
+  if (options.workoutMode !== "auto") await page.addInitScript((mode) => {
+    const key = "tyaga_workout_view_mode";
+    if (!localStorage.getItem(key)) localStorage.setItem(key, mode);
+  }, options.workoutMode ?? "list");
   const workouts: Workout[] = (options.workouts ?? []).map((w) => ({ ...w, revision: 1 }));
   const errors: string[] = [];
   const unexpected: string[] = [];

@@ -29,6 +29,13 @@ type Props = {
   plateCalcTarget: { weight: number; ei: number } | null;
   swapTarget: { ei: number; exercise: Exercise } | null;
   historyTarget: { ei: number; entry: WorkoutExercise } | null;
+  noteEditor?: {
+    name: string;
+    value: string;
+    onChange: (value: string) => void;
+    onSave: () => void;
+    onClose: () => void;
+  };
   showCancelConfirm: boolean;
   onClosePlateCalc: () => void;
   onCloseSwap: () => void;
@@ -65,6 +72,7 @@ export function WorkoutModals({
   plateCalcTarget,
   swapTarget,
   historyTarget,
+  noteEditor,
   showCancelConfirm,
   onClosePlateCalc,
   onCloseSwap,
@@ -176,6 +184,29 @@ export function WorkoutModals({
             onCloseSwap();
           }}
         />
+      )}
+
+      {!readOnly && noteEditor && (
+        <Modal title={`Заметка · ${noteEditor.name}`} onClose={noteEditor.onClose}>
+          <form className="product-form" onSubmit={(event) => { event.preventDefault(); noteEditor.onSave(); }}>
+            <label>
+              Закреплённая заметка
+              <textarea
+                rows={3}
+                maxLength={300}
+                placeholder="Сиденье, высота блока, хват…"
+                aria-label={`Закреплённая заметка: ${noteEditor.name}`}
+                value={noteEditor.value}
+                data-autofocus
+                onChange={(event) => noteEditor.onChange(event.currentTarget.value)}
+              />
+            </label>
+            <div className="modal-actions">
+              <button type="button" className="button secondary" onClick={noteEditor.onClose}>Отмена</button>
+              <button type="submit" className="button primary">Сохранить</button>
+            </div>
+          </form>
+        </Modal>
       )}
 
       {historyTarget ? (() => {

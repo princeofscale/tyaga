@@ -1,14 +1,19 @@
-import { ArrowRight, Check, CheckCircle2, ChevronDown, Flame, List, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowRight, Check, CheckCircle2, ChevronDown, Ellipsis, Flame, History, List, Plus, RotateCcw, StickyNote, Trash2 } from "lucide-react";
 import { useId, useRef, useState, type ReactNode } from "react";
 import type { WorkoutFlow, WorkoutSetPosition } from "../domain/WorkoutFlow";
 import { entryName } from "../lib/model";
+import Modal from "./Modal";
 
 type Props = {
   flow: WorkoutFlow;
   selected: string | null;
   onSelect: (setId: string) => void;
   editor: (position: WorkoutSetPosition) => ReactNode;
-  headerExtra?: (position: WorkoutSetPosition) => ReactNode;
+  headerExtra?: (position: WorkoutSetPosition, close?: () => void) => ReactNode;
+  phone?: boolean;
+  onOpenHistory?: (position: WorkoutSetPosition) => void;
+  onOpenNote?: (position: WorkoutSetPosition) => void;
+  onUnmark?: (position: WorkoutSetPosition) => void;
   onAddSet: (exerciseIndex: number, warmup: boolean) => void;
   onRemoveSet: (position: WorkoutSetPosition) => void;
   onRemoveExercise: (exerciseIndex: number) => void;
@@ -83,9 +88,12 @@ function SetGroup({ positions, warmup, selected, onSelect }: {
   );
 }
 
-export default function WorkoutGym({ flow, selected, onSelect, editor, headerExtra, onAddSet, onRemoveSet, onRemoveExercise, onAddExercise, onCycleSetKind }: Props) {
+export default function WorkoutGym({ flow, selected, onSelect, editor, headerExtra, phone = false, onOpenHistory, onOpenNote, onUnmark, onAddSet, onRemoveSet, onRemoveExercise, onAddExercise, onCycleSetKind }: Props) {
   const [expanded, setExpanded] = useState(false);
+  const [actionFor, setActionFor] = useState<string | null>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const listId = useId();
+  const exerciseHeading = useRef<HTMLHeadingElement>(null);
   const disclosure = useRef<HTMLButtonElement>(null);
   const addWorking = useRef<HTMLButtonElement>(null);
   const current = flow.current(selected);
@@ -99,13 +107,25 @@ export default function WorkoutGym({ flow, selected, onSelect, editor, headerExt
   const selectExercise = (index: number) => {
     const position = flow.forExercise(index);
     if (!position) return;
-    if (disclosure.current?.getClientRects().length) disclosure.current.focus();
+    if (!phone && disclosure.current?.getClientRects().length) disclosure.current.focus();
     setExpanded(false);
     if (index !== exerciseIndex) onSelect(position.set.id);
+    if (phone) requestAnimationFrame(() => {
+      const heading = exerciseHeading.current;
+      if (!heading) return;
+      heading.focus({ preventScroll: true });
+      const top = heading.getBoundingClientRect().top;
+      const barBottom = heading.closest(".workout-screen")?.querySelector(".workout-bar")?.getBoundingClientRect().bottom ?? 0;
+      if (top < barBottom || top > window.innerHeight * 0.6) heading.scrollIntoView({ block: "start", behavior: "instant" });
+    });
   };
 
-  return (
-    <div className="workout-gym-layout">
+  const closeActions = () => {
+    setActionFor(null);
+    requestAnimationFrame(() => menuButton.current?.focus({ preventScroll: true }));
+  };
+  const exerciseName = entryName(entry);
+  const exerciseList = (
       <nav className="gym-exercises" aria-label="Упражнения тренировки">
         <h2 className="gym-exercises-heading">Упражнения <span>{flow.groups.length}</span></h2>
         <button
@@ -150,27 +170,49 @@ export default function WorkoutGym({ flow, selected, onSelect, editor, headerExt
           })}
         </ol>
       </nav>
+  );
+  const setNavigation = (
+    <div className="gym-set-nav">
+      <SetGroup positions={group.positions.filter(({ set }) => set.warmup)} warmup selected={set.id} onSelect={onSelect} />
+      <SetGroup positions={group.positions.filter(({ set }) => !set.warmup)} warmup={false} selected={set.id} onSelect={onSelect} />
+    </div>
+  );
 
+  return (
+    <div className="workout-gym-layout">
+      {!phone && exerciseList}
       <section className="workout-gym-card" aria-label="Текущий подход">
-        <div className="gym-set-heading" aria-live="polite" aria-atomic="true">
+        <div className="gym-set-heading">
           <div className="gym-set-heading-top">
-            <h2>{entryName(entry)}</h2>
-            <button
-              type="button"
-              className="gym-remove-exercise"
-              aria-label={`Убрать упражнение: ${entryName(entry)}`}
-              title="Убрать упражнение из тренировки"
-              onClick={() => onRemoveExercise(exerciseIndex)}
-            >
-              <Trash2 size={16} aria-hidden="true" />
-              <span>Убрать</span>
-            </button>
+            <h2 ref={exerciseHeading} tabIndex={phone ? -1 : undefined}>{exerciseName}</h2>
+            {phone ? (
+              <button
+                ref={menuButton}
+                type="button"
+                className="icon-button gym-set-menu-trigger"
+                aria-label={`Действия упражнения: ${exerciseName}`}
+                aria-haspopup="dialog"
+                onClick={() => setActionFor(entry.exerciseId)}
+              ><Ellipsis size={22} aria-hidden="true" /></button>
+            ) : (
+              <button
+                type="button"
+                className="gym-remove-exercise"
+                aria-label={`Убрать упражнение: ${exerciseName}`}
+                title="Убрать упражнение из тренировки"
+                onClick={() => onRemoveExercise(exerciseIndex)}
+              >
+                <Trash2 size={16} aria-hidden="true" />
+                <span>Убрать</span>
+              </button>
+            )}
           </div>
-          <div className="gym-active-set" data-warmup={set.warmup} data-kind={resolvedKind(set)}>
+          <div className="gym-active-set" aria-live="polite" aria-atomic="true" data-warmup={set.warmup} data-kind={resolvedKind(set)}>
+            <span className="sr-only">{exerciseName}</span>
             {set.warmup && <Flame size={15} aria-hidden="true" />}
-            <span>{setLabel(current)}</span>
+            <span>{phone && resolvedKind(set) === "normal" ? `Подход ${current.number} из ${current.count}` : setLabel(current)}</span>
             {set.done && <span className="gym-set-done"><Check size={14} aria-hidden="true" /> Выполнен</span>}
-            {onCycleSetKind ? (
+            {onCycleSetKind && !phone ? (
               <button
                 type="button"
                 className="gym-kind-switch"
@@ -184,13 +226,11 @@ export default function WorkoutGym({ flow, selected, onSelect, editor, headerExt
             ) : null}
           </div>
         </div>
-        <div className="gym-set-nav">
-          <SetGroup positions={group.positions.filter(({ set }) => set.warmup)} warmup selected={set.id} onSelect={onSelect} />
-          <SetGroup positions={group.positions.filter(({ set }) => !set.warmup)} warmup={false} selected={set.id} onSelect={onSelect} />
-        </div>
-        {headerExtra?.(current)}
+        {!phone && setNavigation}
+        {!phone && headerExtra?.(current)}
         {editor(current)}
-        <div className="gym-next-set" data-state={next?.wrapped ? "skipped" : next ? "next" : set.done ? "complete" : "last"}>
+        {phone && setNavigation}
+        {!phone && <div className="gym-next-set" data-state={next?.wrapped ? "skipped" : next ? "next" : set.done ? "complete" : "last"}>
           {next ? (
             <>
               {next.wrapped ? <RotateCcw size={16} aria-hidden="true" /> : <ArrowRight size={17} aria-hidden="true" />}
@@ -206,8 +246,8 @@ export default function WorkoutGym({ flow, selected, onSelect, editor, headerExt
               <strong>{set.done ? "Все подходы отмечены" : "Последний подход"}</strong>
             </>
           )}
-        </div>
-        <div className="gym-set-actions" role="group" aria-label="Изменить подходы">
+        </div>}
+        {!phone && <div className="gym-set-actions" role="group" aria-label="Изменить подходы">
           <button
             ref={addWorking}
             type="button"
@@ -242,8 +282,40 @@ export default function WorkoutGym({ flow, selected, onSelect, editor, headerExt
           >
             <Trash2 size={16} aria-hidden="true" /> Удалить
           </button>
-        </div>
+        </div>}
       </section>
+      {phone && exerciseList}
+      {phone && actionFor === entry.exerciseId ? (
+        <Modal title={`Действия · ${exerciseName}`} onClose={closeActions}>
+          <div className="gym-phone-actions">
+            {onOpenHistory ? <button type="button" className="button secondary" onClick={() => { setActionFor(null); onOpenHistory(current); }}>
+              <History size={17} aria-hidden="true" /> История
+            </button> : null}
+            {onOpenNote ? <button type="button" className="button secondary" onClick={() => { setActionFor(null); onOpenNote(current); }}>
+              <StickyNote size={17} aria-hidden="true" /> Заметка
+            </button> : null}
+            {onCycleSetKind ? <button type="button" className="button secondary" aria-label={`Сменить тип подхода (${setKindTitle(set)})`} onClick={() => onCycleSetKind(current)}>
+              <RotateCcw size={17} aria-hidden="true" /> Тип подхода: {setKindTitle(set)}
+            </button> : null}
+            <button type="button" className="button secondary" disabled={!canAdd} onClick={() => { closeActions(); onAddSet(exerciseIndex, false); }}>
+              <Plus size={17} aria-hidden="true" /> Добавить рабочий подход
+            </button>
+            <button type="button" className="button secondary" disabled={!canAdd} onClick={() => { closeActions(); onAddSet(exerciseIndex, true); }}>
+              <Flame size={17} aria-hidden="true" /> Добавить разминочный подход
+            </button>
+            {onUnmark && set.done ? <button type="button" className="button secondary" onClick={() => { closeActions(); onUnmark(current); }}>
+              <RotateCcw size={17} aria-hidden="true" /> Снять отметку выбранного подхода
+            </button> : null}
+            {headerExtra?.(current, closeActions)}
+            <button type="button" className="button secondary" disabled={!canRemove} onClick={() => { closeActions(); onRemoveSet(current); }}>
+              <Trash2 size={17} aria-hidden="true" /> Удалить выбранный подход
+            </button>
+            <button type="button" className="button secondary gym-phone-remove" aria-label={`Убрать упражнение: ${exerciseName}`} onClick={() => { closeActions(); onRemoveExercise(exerciseIndex); }}>
+              <Trash2 size={17} aria-hidden="true" /> Убрать упражнение
+            </button>
+          </div>
+        </Modal>
+      ) : null}
 
       <button type="button" className="button secondary gym-add-exercise" disabled={flow.groups.length >= 30} onClick={onAddExercise}>
         <Plus size={18} aria-hidden="true" /> Добавить упражнение

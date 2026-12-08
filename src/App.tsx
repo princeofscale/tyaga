@@ -57,10 +57,12 @@ import { quantity } from "./lib/quantity";
 import {
   DRAFT_KEY,
   checkpointDraft,
-  elapsedMs,
+  matchesDraft,
   newDraft,
   readDraft,
+  draftRecord,
   type Draft,
+  type DraftRecord,
 } from "./lib/draft";
 import type { AccountProfile } from "./lib/account";
 import type { InstallableRelease } from "./device/release";
@@ -69,7 +71,8 @@ import { productService } from "./services/ProductService";
 import { importService } from "./services/ImportService";
 import { friendsApi } from "./services/FriendsApi";
 import { BodyMass } from "./domain/BodyMass";
-import { BackdatedWorkout } from "./domain/BackdatedWorkout";
+import { WorkoutDuration, type DurationReview } from "./domain/WorkoutDuration";
+import { WorkoutFinishDialog } from "./components/workout/WorkoutFinishDialog";
 import { DeloadEngine } from "./domain/DeloadEngine";
 import { DeloadHint } from "./domain/DeloadHint";
 import { DeloadPlan, type DeloadPlanRecord } from "./domain/DeloadPlan";
@@ -170,6 +173,11 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
 
   const [legacyDraft, setLegacyDraft] = useState(() => readDraft(DRAFT_KEY));
   const [conflict, setConflict] = useState<{ current: Workout | null } | null>(null);
+  const [durationReview, setDurationReview] = useState<{
+    result: DurationReview;
+    draft: DraftRecord;
+    canConfirm: () => boolean;
+  } | null>(null);
   const [mapping, setMapping] = useState<"recorded" | "current">("recorded");
   const [progressTab, setProgressTab] = useState<ProgressTab>("analytics");
   const [supplements, setSupplements] = useState<SupplementsState>(() =>
@@ -654,6 +662,12 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
   const canEditWorkout = tabs.canEdit;
   const hasDraft = !!draft;
   const workoutReadOnly = hasDraft && tabs.role !== "owner";
+  const activeDurationReview = durationReview && draft && view === "workout" && !workoutReadOnly && matchesDraft(draft, durationReview.draft)
+    ? durationReview
+    : null;
+  useEffect(() => {
+    if (!activeDurationReview && durationReview) setDurationReview(null);
+  }, [activeDurationReview, durationReview]);
   useFriendPresence(account.id, draft, settings.timeZone ?? account.timeZone, releasedDraftId, demo, tabs.role === "owner");
   const workoutFrame = useRef<HTMLElement>(null);
   const updateWorkoutDraft = useCallback(
@@ -748,7 +762,8 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     ).exercises;
     if (name) workout.name = name;
     AppModals.preload();
-    setDraft({ ...newDraft(workout), ...(retro ? { retro: true } : {}) });
+    const fresh = newDraft(workout);
+    setDraft(retro ? { ...fresh, retro: true, clock: { elapsedMs: 0, runningSince: null } } : fresh);
     setConflict(null);
     setDemo(false);
     setSaveError("");
@@ -765,7 +780,8 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     onSetView: setView,
     onSetProgressTab: setProgressTab,
     onCloseTopLayer: () => {
-      if (conflict && draft) setConflict(null);
+      if (activeDurationReview) setDurationReview(null);
+      else if (conflict && draft) setConflict(null);
       else if (exerciseDetail) setExerciseDetail(null);
       else if (deleteId) setDeleteId(null);
       else if (detail) setDetail(null);
@@ -982,35 +998,39 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     go("overview");
   };
 
-  const saveWorkout = async () => {
+  const requestFinish = () => {
     if (!draft || saving) return;
-    const stillEditing = tabs.guardEdit();
-    if (!stillEditing) return;
-    setSaving(true);
-    setSaveError("");
+    const canConfirm = tabs.guardEdit();
+    if (!canConfirm) return;
     if (!new WorkoutSession(draft.workout).completedWorkingSets) {
       setSaveError("Отметь хотя бы один выполненный рабочий подход.");
-      setSaving(false);
       return;
     }
+    setSaveError("");
+    const result = WorkoutDuration.resolve(draft, settings.timeZone ?? account.timeZone);
+    if (result.kind === "review") {
+      setDurationReview({ result, draft: draftRecord(draft), canConfirm });
+    } else {
+      void saveWorkout(result.minutes, canConfirm);
+    }
+  };
+
+  const saveWorkout = async (minutes: number, stillEditing: () => boolean, confirmed = false) => {
+    if (!draft || saving || !WorkoutDuration.isValid(minutes) || !stillEditing()) return;
+    if (!new WorkoutSession(draft.workout).completedWorkingSets) {
+      setSaveError("Отметь хотя бы один выполненный рабочий подход.");
+      return;
+    }
+    if (confirmed) {
+      // Если API отклонит сохранение, введённое число останется в черновике для повторной попытки.
+      setDraft((current) => current && matchesDraft(current, draftRecord(draft))
+        ? { ...current, manualDuration: true, workout: { ...current.workout, duration: minutes } }
+        : current);
+    }
+    setSaving(true);
+    setSaveError("");
     const { workout: performed, removed } = new WorkoutSession(draft.workout).withoutUnperformed();
-    const isBackdated = BackdatedWorkout.isBackdated(draft, settings.timeZone);
-    const autoDuration = draft.editing
-      ? draft.workout.duration
-      : isBackdated
-        ? Math.max(
-            10,
-            Math.round(
-              performed.exercises.reduce(
-                (sum, ex) =>
-                  sum +
-                  ex.sets.reduce((sSum, s) => sSum + (s.done ? (s.warmup ? 1.5 : 3) : 0), 0),
-                0,
-              ),
-            ),
-          )
-        : Math.max(1, Math.round(elapsedMs(draft) / 60000));
-    const workout = new WorkoutSession(performed).completedWithDuration(autoDuration);
+    const workout = new WorkoutSession(performed).completedWithDuration(minutes);
     try {
       let result: { workout: Workout };
       try {
@@ -1591,7 +1611,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                         persistence={persistence}
                         onExport={exportDraft}
                         onPick={openPicker}
-                        onSave={() => void saveWorkout()}
+                        onSave={requestFinish}
                         onSaveAsTemplate={saveWorkoutAsTemplate}
                         onDiscard={discardDraft}
                         onMinimize={() => go("overview")}
@@ -1822,6 +1842,17 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
         onResume={() => go("workout")}
         onDismissToast={() => setToast("")}
       />
+
+      {activeDurationReview ? (
+        <WorkoutFinishDialog
+          review={activeDurationReview.result}
+          onContinue={() => setDurationReview(null)}
+          onConfirm={(minutes) => {
+            setDurationReview(null);
+            void saveWorkout(minutes, activeDurationReview.canConfirm, true);
+          }}
+        />
+      ) : null}
 
       {modal !== null ||
       detail !== null ||
