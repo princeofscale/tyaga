@@ -9,6 +9,7 @@ import {
 } from "../domain/LaidDupPlan";
 import { ExerciseAvoidStore, SubstitutionPolicy } from "../domain/SubstitutionPolicy";
 import { exerciseById } from "../lib/model";
+import { addCalendarDays } from "../lib/calendar";
 import { matchesSearch } from "../lib/search";
 import type { Exercise, LaidMaxes, Routine, Workout } from "../lib/types";
 import ExerciseSwapModal from "./ExerciseSwapModal";
@@ -44,7 +45,12 @@ export function LaidSubstitutionsModal({
   onSave,
   onClose,
 }: SubstitutionsModalProps) {
-  const first = cycle[0].periodization!;
+  const first = useMemo(
+    () => LaidDupPlan.cyclePeriodization(cycle) ?? cycle[0].periodization!,
+    [cycle],
+  );
+  const isTmVersion = first.version === "v2" || first.version === "v3";
+  const tmFactor = isTmVersion ? LaidDupPlan.V2_TM_FACTOR : null;
   const avoidedIds = useMemo(
     () => (accountId ? new ExerciseAvoidStore(accountId).ids() : undefined),
     [accountId],
@@ -121,6 +127,22 @@ export function LaidSubstitutionsModal({
     () => LaidDupPlan.estimates(workouts, today, activeSubs, first.version),
     [workouts, today, activeSubs, first.version],
   );
+  const calWindowSince = useMemo(() => {
+    const win = addCalendarDays(today, -LaidDupPlan.ESTIMATE_DAYS);
+    return first.startMonday < win ? first.startMonday : win;
+  }, [today, first.startMonday]);
+  const calEstimates = useMemo(
+    () =>
+      Object.fromEntries(
+        SUB_LIFTS.map((lift) => {
+          const exId = LaidDupPlan.liftExerciseId(lift, activeSubs, first.version);
+          return [lift, LaidDupPlan.calibrationEstimateForLift(workouts, exId, calWindowSince, today)];
+        }),
+      ) as Record<LaidLift, number | null>,
+    [workouts, calWindowSince, today, activeSubs, first.version],
+  );
+  const suggestedForEstimate = (est: number) =>
+    tmFactor ? LaidDupPlan.trainingMaxFrom1Rm(est, tmFactor) : est;
 
   const lastWeights = useMemo(() => {
     const map = new Map<string, string>();
@@ -182,9 +204,10 @@ export function LaidSubstitutionsModal({
         if (compat.prescriptionMode !== "percent_1rm") {
           setCalibrationLifts((prev) => (prev.includes(lift) ? prev : [...prev, lift]));
         }
-        const nextEst = LaidDupPlan.estimates(workouts, today, LaidDupPlan.normalizeSubstitutions(nextMap), first.version)[lift];
+        const nextSubsNorm = LaidDupPlan.normalizeSubstitutions(nextMap);
+        const nextEst = LaidDupPlan.estimates(workouts, today, nextSubsNorm, first.version)[lift];
         if (nextEst !== null) {
-          setMaxValues((prev) => ({ ...prev, [lift]: LaidDupPlan.kg(nextEst) }));
+          setMaxValues((prev) => ({ ...prev, [lift]: LaidDupPlan.kg(suggestedForEstimate(nextEst)) }));
         }
       }
     }
@@ -315,7 +338,10 @@ export function LaidSubstitutionsModal({
                   const curName = curDef?.name ?? slot.resolvedId;
                   const check = checks.find((c) => c.lift === lift)!;
                   const liftErr = shown && check.error ? check.error : "";
-                  const est = estimates[lift];
+                  const est = calibrationLifts.includes(lift)
+                    ? (calEstimates[lift] ?? estimates[lift])
+                    : (estimates[lift] ?? calEstimates[lift]);
+                  const targetEst = est !== null ? suggestedForEstimate(est) : null;
                   const lastText = lastWeights.get(slot.resolvedId);
                   const changedThisLift = slot.resolvedId !== LaidDupPlan.liftExerciseId(lift, normalizedInitial, first.version);
                   return (
@@ -359,11 +385,18 @@ export function LaidSubstitutionsModal({
                               type="button"
                               aria-pressed={calibrationLifts.includes(lift)}
                               className={`laid-mode-chip${calibrationLifts.includes(lift) ? " active" : ""}`}
-                              onClick={() =>
+                              onClick={() => {
+                                const wasCal = calibrationLifts.includes(lift);
                                 setCalibrationLifts((prev) =>
                                   prev.includes(lift) ? prev.filter((l) => l !== lift) : [...prev, lift],
-                                )
-                              }
+                                );
+                                if (wasCal) {
+                                  const fillTarget = targetEst ?? (first.maxes[lift] >= 1 ? first.maxes[lift] : null);
+                                  if (fillTarget !== null && !maxValues[lift].trim()) {
+                                    setMaxValues((prev) => ({ ...prev, [lift]: LaidDupPlan.kg(fillTarget) }));
+                                  }
+                                }
+                              }}
                             >
                               {calibrationLifts.includes(lift) ? "Калибровка по RIR: вкл" : "Режим калибровки"}
                             </button>
@@ -383,7 +416,7 @@ export function LaidSubstitutionsModal({
                           {!calibrationLifts.includes(lift) && !painFlags.includes(lift) ? (
                             <>
                               <label className="laid-subs-max-label">
-                                <span>1ПМ для {curName}</span>
+                                <span>{isTmVersion ? "ТМ (90 % 1ПМ)" : "1ПМ"} для {curName}</span>
                                 <span className="laid-input">
                                   <input
                                     inputMode="decimal"
@@ -396,24 +429,47 @@ export function LaidSubstitutionsModal({
                                   </span>
                                 </span>
                               </label>
-                              {est !== null && maxValues[lift] !== LaidDupPlan.kg(est) ? (
+                              {est !== null && targetEst !== null && maxValues[lift] !== LaidDupPlan.kg(targetEst) ? (
                                 <button
                                   type="button"
                                   className="laid-estimate"
-                                  onClick={() => setMaxValues({ ...maxValues, [lift]: LaidDupPlan.kg(est) })}
+                                  onClick={() => setMaxValues({ ...maxValues, [lift]: LaidDupPlan.kg(targetEst) })}
                                 >
                                   <Sparkles size={13} aria-hidden="true" />
-                                  <span>по истории ≈ {LaidDupPlan.kg(est)} кг</span>
+                                  <span>
+                                    {isTmVersion
+                                      ? `ТМ 90 % ≈ ${LaidDupPlan.kg(targetEst)} кг (1ПМ ${LaidDupPlan.kg(est)})`
+                                      : `по истории ≈ ${LaidDupPlan.kg(est)} кг`}
+                                  </span>
                                 </button>
                               ) : null}
                               {liftErr ? <p className="laid-error" role="alert">{liftErr}</p> : null}
                             </>
                           ) : (
-                            <p className="tiny laid-quiet-note">
-                              {painFlags.includes(lift)
-                                ? "Синглы 95 % отключены — работа по переносимому весу (RIR 2–3)."
-                                : "Калибровка по RIR без привязки к старому 1ПМ."}
-                            </p>
+                            <>
+                              {est !== null && targetEst !== null && calibrationLifts.includes(lift) && !painFlags.includes(lift) ? (
+                                <button
+                                  type="button"
+                                  className="laid-estimate"
+                                  onClick={() => {
+                                    setCalibrationLifts((prev) => prev.filter((l) => l !== lift));
+                                    setMaxValues((prev) => ({ ...prev, [lift]: LaidDupPlan.kg(targetEst) }));
+                                  }}
+                                >
+                                  <Sparkles size={13} aria-hidden="true" />
+                                  <span>
+                                    {isTmVersion
+                                      ? `По истории: ТМ 90 % ≈ ${LaidDupPlan.kg(targetEst)} кг (1ПМ ${LaidDupPlan.kg(est)}) — включить % DUP`
+                                      : `По истории ≈ ${LaidDupPlan.kg(est)} кг — включить % DUP`}
+                                  </span>
+                                </button>
+                              ) : null}
+                              <p className="tiny laid-quiet-note">
+                                {painFlags.includes(lift)
+                                  ? "Синглы 95 % отключены — работа по переносимому весу (RIR 2–3)."
+                                  : "Калибровка по RIR без привязки к старому 1ПМ."}
+                              </p>
+                            </>
                           )}
                         </div>
                       ) : null}

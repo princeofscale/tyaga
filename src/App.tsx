@@ -76,7 +76,7 @@ import { DeloadPlan, type DeloadPlanRecord } from "./domain/DeloadPlan";
 import { ImportUndo, type ImportRecord } from "./domain/ImportUndo";
 import { ImportUndoMessage } from "./domain/ImportUndoMessage";
 import { GymInventoryStore } from "./domain/GymInventory";
-import { LaidDupPlan, type LaidAutoUpdate } from "./domain/LaidDupPlan";
+import { LaidDupPlan, LAID_WEEKS, type LaidAutoUpdate } from "./domain/LaidDupPlan";
 import { inferEnergyAndBodyweight } from "./domain/SmartCoach";
 import { LiveBroadcastPolicy, LiveStateBuilder } from "./domain/LiveSession";
 import { MuscleCoverage } from "./domain/MuscleCoverage";
@@ -494,54 +494,79 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     const cycles = LaidDupPlan.cycles(product.routines);
     if (!cycles.length) return;
     const { energyStatus } = inferEnergyAndBodyweight(account.id, today, timeZone);
-    const due: { cycle: Routine[]; update: LaidAutoUpdate }[] = [];
+    const due: {
+      cycle: Routine[];
+      nextRoutines: Routine[];
+      notices: string[];
+    }[] = [];
     for (const cycle of cycles) {
-      const p = cycle[0].periodization;
+      const p = LaidDupPlan.cyclePeriodization(cycle);
       // Тихое автоповышение 1ПМ внутри цикла работает при явном согласии (`autoEscalate: true`),
       // а в DUP v2 автоадаптация ТМ включена по умолчанию (у подростков отключена внутри `autoMaxes`).
       if (!p || (!p.autoEscalate && p.version !== "v2")) continue;
+      let workingCycle = cycle;
+      const notices: string[] = [];
+      let changed = false;
+
+      if (!settings.minorMode && p.calibrationLifts?.length) {
+        const readyCal = LaidDupPlan.calibrationReady(p, workouts, today);
+        if (readyCal.length > 0) {
+          const st = LaidDupPlan.cycleState(workingCycle, workouts, today);
+          const calWeek = st.position.beforeStart
+            ? 0
+            : Math.min(LAID_WEEKS - 1, st.position.week + (st.isCurrentDeload ? 1 : 0));
+          const graduated = LaidDupPlan.graduateCalibration(workingCycle, readyCal, calWeek);
+          if (graduated.length) {
+            workingCycle = graduated;
+            changed = true;
+            const summary = readyCal
+              .map((g) => `${g.exerciseName}: ТМ ${LaidDupPlan.kg(g.suggestedTm)} кг`)
+              .join(", ");
+            const shownWeek = LaidDupPlan.rawWeekStart(graduated[0].periodization!, calWeek) + 1;
+            notices.push(`Калибровка завершена (${summary}). Проценты DUP включены с недели ${shownWeek}.`);
+          }
+        }
+      }
+
+      const workingP = LaidDupPlan.cyclePeriodization(workingCycle) ?? p;
       // тот же расчёт, что и в подсказке на карточке: пользователь видит ровно те числа,
       // которые приложение применит само (иначе автопересчёт молча занижал бы результат)
-      const next = LaidDupPlan.autoMaxes(p, workouts, today, {
+      const next: LaidAutoUpdate | null = LaidDupPlan.autoMaxes(workingP, workouts, today, {
         minorMode: settings.minorMode,
         energyStatus,
         accountId: account.id,
       });
-      if (next) due.push({ cycle, update: next });
+      if (next) {
+        changed = true;
+        workingCycle = workingCycle.map((routine) => ({
+          ...routine,
+          periodization: {
+            ...LaidDupPlan.withMaxes(routine.periodization!, next.maxes, next.fromWeek),
+            ...(workingP.substitutions ? { substitutions: workingP.substitutions } : {}),
+          },
+        }));
+        notices.push(
+          LaidDupPlan.autoNotice(next, workingP.substitutions, workingP.version),
+        );
+      }
+      if (changed) {
+        due.push({ cycle, nextRoutines: workingCycle, notices });
+      }
     }
     if (!due.length) return;
     laidAutoBusy.current = true;
     void (async () => {
       try {
         const saved: Routine[] = [];
-        for (const { cycle, update: u } of due)
-          for (const routine of cycle)
-            saved.push(
-              (
-                await productService.saveRoutine({
-                  ...routine,
-                  periodization: LaidDupPlan.withMaxes(
-                    routine.periodization!,
-                    u.maxes,
-                    u.fromWeek,
-                  ),
-                })
-              ).routine,
-            );
+        for (const item of due)
+          for (const routine of item.nextRoutines)
+            saved.push((await productService.saveRoutine(routine)).routine);
         setProduct((p) => ({
           ...p,
           routines: [...saved, ...p.routines.filter((r) => !saved.some((s) => s.id === r.id))],
         }));
         setNotice({
-          text: due
-            .map((item) =>
-              LaidDupPlan.autoNotice(
-                item.update,
-                item.cycle[0]?.periodization?.substitutions,
-                item.cycle[0]?.periodization?.version,
-              ),
-            )
-            .join(" "),
+          text: due.flatMap((item) => item.notices).join(" "),
           tone: "ok",
         });
       } catch {
@@ -1605,7 +1630,8 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                           if (p) {
                             const cycle = LaidDupPlan.cycleOf(product.routines, targetRoutine);
                             if (!cycle.length) return;
-                            const curSubs = { ...(p.substitutions ?? {}) };
+                            const canonical = LaidDupPlan.cyclePeriodization(cycle) ?? p;
+                            const curSubs = { ...(canonical.substitutions ?? {}) };
                             // Находим исходный слот (если упражнение уже было заменой)
                             const origSlot =
                               Object.entries(curSubs).find(([, v]) => v === oldExerciseId)?.[0] ?? oldExerciseId;

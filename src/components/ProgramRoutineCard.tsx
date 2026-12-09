@@ -27,8 +27,8 @@ export default function ProgramRoutineCard({ routine, workouts, timeZone, today,
   const periodization = LaidDupPlan.periodizationOf(routine);
   const laidLift =
     periodization &&
-    LaidDupPlan.liftExerciseId(
-      LaidDupPlan.liftForDay(periodization.day, periodization.version),
+    LaidDupPlan.dayLiftExerciseId(
+      periodization.day,
       periodization.substitutions,
       periodization.version,
     );

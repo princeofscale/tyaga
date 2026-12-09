@@ -167,7 +167,8 @@ export function useLaidCycleActions({
       const summary = graduations
         .map((g) => `${g.exerciseName}: ТМ ${LaidDupPlan.kg(g.suggestedTm)} кг`)
         .join(", ");
-      setNotice(`Проценты DUP включены (${summary}). Новые веса действуют с недели ${fromWeek + 1}.`);
+      const shownWeek = LaidDupPlan.rawWeekStart(updated[0].periodization!, fromWeek) + 1;
+      setNotice(`Проценты DUP включены (${summary}). Новые веса действуют с недели ${shownWeek}.`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось завершить калибровку");
     } finally {

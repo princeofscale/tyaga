@@ -520,12 +520,15 @@ export function LaidDupCard({
               type="button"
               className="button primary"
               disabled={busy}
-              onClick={() =>
-                onGraduateCalibration(calibrationReady, position.beforeStart ? 0 : position.week)
-              }
+              onClick={() => {
+                const calWeek = position.beforeStart
+                  ? 0
+                  : Math.min(LAID_WEEKS - 1, position.week + (isCurrentDeload ? 1 : 0));
+                onGraduateCalibration(calibrationReady, calWeek);
+              }}
             >
               <Sparkles size={15} aria-hidden="true" />
-              Включить % DUP с недели {position.beforeStart ? 1 : rawWeek + 1}
+              Включить % DUP с недели {position.beforeStart ? 1 : LaidDupPlan.rawWeekStart(first, Math.min(LAID_WEEKS - 1, position.week + (isCurrentDeload ? 1 : 0))) + 1}
             </button>
           </m.div>
         ) : null}

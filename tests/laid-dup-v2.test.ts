@@ -4,13 +4,16 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { GymInventoryStore } from "../src/domain/GymInventory";
 import { LaidDupPlan } from "../src/domain/LaidDupPlan";
+import { buildWeekGuide } from "../src/domain/laidDupGuidance";
 import { PeriodizationRules } from "../src/domain/PeriodizationRules";
 import { ProgressionEngine } from "../src/domain/ProgressionEngine";
 import { TrainingProgram } from "../src/domain/TrainingProgram";
 import { makeExerciseEntry } from "../src/lib/model";
 import { LAID_V2_STIMULUS } from "../src/domain/laidDupData";
 import { LaidDupCard } from "../src/components/LaidDupCard";
+import LaidDupModal from "../src/components/LaidDupModal";
 import { LaidDupSchedule } from "../src/components/LaidDupScheduleModal";
+import { LaidSubstitutionsModal } from "../src/components/LaidSubstitutionsModal";
 import { LaidRoutineLine } from "../src/components/LaidStatus";
 import type { Routine, Workout } from "../src/lib/types";
 
@@ -731,4 +734,215 @@ test("DUP v2 rescales wave aux incline-db weights via e1RM across 12->6->8 and a
   assert.equal(rowW2.sets[0].weight, 65);
   const previewPull2W2 = LaidDupPlan.dayExercisesPreview(pull2, 1, pull2History, "2026-12-13", { cycle });
   assert.match(previewPull2W2[0].weightLabel, /65/);
+});
+
+test("DUP v2 heals desynced cycle substitutions, graduates single-session once-a-week ohp-bar/deadlift-bar calibrations, and preserves later maxesFromWeek stages", () => {
+  const startMonday = "2026-11-30";
+  const baseCycle = LaidDupPlan.routines({
+    version: "v2",
+    maxes: { squat: 100, bench: 55, deadlift: 100, ohp: 100 },
+    extras: true,
+    light: true,
+    startMonday,
+    calibrationLifts: ["squat", "deadlift", "ohp"],
+  });
+
+  // Reproduce exact prod D1 split-brain state:
+  // - only pull1 has substitutions {"trap-bar-deadlift": "deadlift-bar"} while push1 (cycle[0]) has none
+  // - bench already scheduled to drop 55 -> 53.5 at maxesFromWeek = 2
+  // - legacy weekMode: "rolling" still lingering on routines
+  const desynced = baseCycle.map((r) => {
+    const p = r.periodization!;
+    const staged = LaidDupPlan.withMaxes(p, { squat: 100, bench: 53.5, deadlift: 100, ohp: 100 }, 2);
+    return {
+      ...r,
+      ...(p.day === "pull1"
+        ? {
+            exercises: r.exercises.map((e, i) => (i === 0 ? makeExerciseEntry("deadlift-bar") : e)),
+          }
+        : {}),
+      periodization: {
+        ...staged,
+        weekMode: "rolling" as const,
+        ...(p.day === "pull1" ? { substitutions: { "trap-bar-deadlift": "deadlift-bar" } } : {}),
+      },
+    };
+  });
+  // Sort like LaidDupPlan.cycles when push1 is Mon (0) and pull1 is Tue (1)
+  const reordered = desynced.map((r) => {
+    const map: Record<string, number> = { push1: 0, pull1: 1, legs1: 2, push2: 3, pull2: 4, legs2: 6 };
+    return { ...r, days: [map[r.periodization!.day]] };
+  });
+  const ordered = LaidDupPlan.cycles(reordered)[0];
+  assert.equal(ordered[0].periodization!.day, "push1");
+  assert.equal(ordered[0].periodization!.substitutions, undefined);
+
+  const canonical = LaidDupPlan.cyclePeriodization(ordered)!;
+  assert.deepEqual(canonical.substitutions, { "trap-bar-deadlift": "deadlift-bar" });
+  assert.equal(canonical.weekMode, undefined);
+
+  // One full Push 2 session (4 working sets of ohp-bar @ RIR 2) + one Pull 1 session (deadlift-bar @ RIR 2)
+  const ohpSession = makeCompletedLiftWorkout({
+    id: "ohp-cal-1",
+    date: "2026-12-03",
+    programDate: "2026-12-03",
+    routine: ordered.find((r) => r.periodization!.day === "push2")!,
+    exerciseId: "ohp-bar",
+    sets: [
+      { weight: 20, reps: 8, rir: 2 },
+      { weight: 20, reps: 6, rir: 2 },
+      { weight: 20, reps: 8, rir: 2 },
+      { weight: 20, reps: 8, rir: 2 },
+    ],
+  });
+  const dlSession = makeCompletedLiftWorkout({
+    id: "dl-cal-1",
+    date: "2026-12-08",
+    programDate: "2026-12-08",
+    routine: ordered.find((r) => r.periodization!.day === "pull1")!,
+    exerciseId: "deadlift-bar",
+    sets: [
+      { weight: 40, reps: 5, rir: 2 },
+      { weight: 40, reps: 6, rir: 2 },
+      { weight: 40, reps: 6, rir: 2 },
+    ],
+  });
+
+  const ready = LaidDupPlan.calibrationReady(canonical, [ohpSession, dlSession], "2026-12-09");
+  assert.deepEqual(
+    ready.map((g) => [g.lift, g.exerciseId, g.estimated1Rm, g.suggestedTm]),
+    [
+      ["deadlift", "deadlift-bar", 50.7, 45.5],
+      ["ohp", "ohp-bar", 26.7, 24],
+    ],
+  );
+
+  // Graduating at Week 2 (fromWeek = 1) keeps Week 3 bench drop (53.5 at fromWeek = 2) intact and propagates substitutions
+  const graduated = LaidDupPlan.graduateCalibration(ordered, ready, 1);
+  assert.equal(graduated.length, 6);
+  for (const r of graduated) {
+    assert.equal(PeriodizationRules.check(r.periodization).ok, true);
+    assert.deepEqual(r.periodization!.substitutions, { "trap-bar-deadlift": "deadlift-bar" });
+    assert.deepEqual(r.periodization!.calibrationLifts, ["squat"]);
+    assert.equal(r.periodization!.weekMode, undefined);
+    // Week 2 (index 1): ohp = 24, deadlift = 45.5, bench STILL 55!
+    assert.deepEqual(LaidDupPlan.maxesFor(r.periodization!, 1), {
+      squat: 100,
+      bench: 55,
+      deadlift: 45.5,
+      ohp: 24,
+    });
+    // Week 3 (index 2): ohp = 24, deadlift = 45.5, bench drops to 53.5!
+    assert.deepEqual(LaidDupPlan.maxesFor(r.periodization!, 2), {
+      squat: 100,
+      bench: 53.5,
+      deadlift: 45.5,
+      ohp: 24,
+    });
+  }
+
+  // Modal renders 10-week badge, defaults to TM 90% in update mode, and surfaces history estimate while calibrating
+  const modalUpdateHtml = renderToStaticMarkup(
+    createElement(LaidDupModal, {
+      mode: "update",
+      routines: ordered,
+      cycle: ordered,
+      workouts: [ohpSession, dlSession],
+      today: "2026-12-09",
+      onSave: async (r) => r,
+      onClose: () => {},
+      onDone: () => {},
+    }),
+  );
+  assert.match(modalUpdateHtml, /10 недель \(с разгрузкой\)/);
+  assert.match(modalUpdateHtml, /ТМ 90 % · вкл/);
+  assert.match(modalUpdateHtml, /По истории: ТМ 90 % ≈ 24 кг \(1ПМ 26,7\) — включить % DUP/);
+
+  // Create modal auto-fills 90% TM directly into values when matching exercise history exists
+  const trapSession = makeCompletedLiftWorkout({
+    id: "trap-cal-1",
+    date: "2026-12-08",
+    routine: ordered.find((r) => r.periodization!.day === "pull1")!,
+    exerciseId: "trap-bar-deadlift",
+    sets: [{ weight: 100, reps: 6, rir: 2 }], // Epley 100*(1+6/30)=120 -> TM 90% = 108 kg
+  });
+  const modalCreateHtml = renderToStaticMarkup(
+    createElement(LaidDupModal, {
+      mode: "create",
+      initialVersion: "v2",
+      routines: [],
+      workouts: [ohpSession, trapSession],
+      today: "2026-12-09",
+      onSave: async (r) => r,
+      onClose: () => {},
+      onDone: () => {},
+    }),
+  );
+  assert.match(modalCreateHtml, /value="23"/); // Epley 20*(1+8/30)=25.3 -> TM 90% = 23 kg
+  assert.match(modalCreateHtml, /value="108"/); // Epley 100*(1+6/30)=120 -> TM 90% = 108 kg
+
+  // Substitutions modal on v2 shows TM 90% calibration shortcuts while calibrating and TM (90% 1PM) label once graduated
+  const subsHtml = renderToStaticMarkup(
+    createElement(LaidSubstitutionsModal, {
+      cycle: ordered,
+      workouts: [ohpSession, dlSession],
+      today: "2026-12-09",
+      onSave: async () => {},
+      onClose: () => {},
+    }),
+  );
+  assert.match(subsHtml, /По истории: ТМ 90 % ≈ 45,5 кг \(1ПМ 50,7\) — включить % DUP/);
+  assert.match(subsHtml, /По истории: ТМ 90 % ≈ 24 кг \(1ПМ 26,7\) — включить % DUP/);
+
+  const graduatedSubsHtml = renderToStaticMarkup(
+    createElement(LaidSubstitutionsModal, {
+      cycle: graduated,
+      workouts: [ohpSession, dlSession],
+      today: "2026-12-09",
+      onSave: async () => {},
+      onClose: () => {},
+    }),
+  );
+  assert.match(graduatedSubsHtml, /ТМ \(90 % 1ПМ\) для Становая тяга со штангой/);
+});
+
+test("DUP v2 dayLiftExerciseId, upgradeCycleToV2 sub preservation, buildWeekGuide totalWeeks, and cross-cycle squat calibration", () => {
+  assert.equal(LaidDupPlan.dayLiftExerciseId("pull2", undefined, "v2"), "row-chest-supported");
+  assert.equal(LaidDupPlan.dayLiftExerciseId("legs2", undefined, "v3"), "rdl");
+
+  const v1WithSub = LaidDupPlan.routines({
+    maxes: MAXES,
+    extras: true,
+    light: false,
+    startMonday: "2026-11-30",
+    substitutions: { squat: "legpress" },
+    calibrationLifts: ["squat"],
+  });
+  const upgraded = LaidDupPlan.upgradeCycleToV2(v1WithSub);
+  assert.deepEqual(upgraded[0].periodization!.substitutions, { squat: "legpress" });
+
+  // Prior session within 182 days + 1 cycle session graduates cross-cycle 2-session squat calibration
+  const preCycleSquat = makeCompletedLiftWorkout({
+    id: "sq-pre",
+    date: "2026-11-25",
+    routine: v1WithSub[0],
+    exerciseId: "legpress",
+    sets: [{ weight: 150, reps: 8, rir: 2 }],
+  });
+  const inCycleSquat = makeCompletedLiftWorkout({
+    id: "sq-in",
+    date: "2026-12-01",
+    routine: v1WithSub[0],
+    exerciseId: "legpress",
+    sets: [{ weight: 160, reps: 8, rir: 2 }],
+  });
+  const sqReady = LaidDupPlan.calibrationReady(v1WithSub[0].periodization!, [preCycleSquat, inCycleSquat], "2026-12-03");
+  assert.equal(sqReady.length, 1);
+  assert.equal(sqReady[0].lift, "squat");
+  assert.equal(sqReady[0].sessions, 2);
+
+  // buildWeekGuide without explicit totalWeeks defaults to 10 on v2 and has consistent Wave 2 percentages
+  const w5Guide = buildWeekGuide(LaidDupPlan.weekPosition({ version: "v2", deloadWeeks: [6] }, 4), { version: "v2" });
+  assert.equal(w5Guide.totalWeeks, 10);
+  assert.match(w5Guide.summary, /1×5 @ 90 %/);
 });

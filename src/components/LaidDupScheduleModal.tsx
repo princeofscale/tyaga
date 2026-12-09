@@ -300,17 +300,17 @@ export function LaidDupSchedule({
                     {cycle.map((r) => {
                       const p = r.periodization!;
                       const plan = LaidDupPlan.day(p.day, week, maxes, {
-                        version: p.version,
-                        light: p.light,
-                        substitutions: p.substitutions,
-                        calibrationLifts: p.calibrationLifts,
-                        painFlags: p.painFlags,
-                        deloadWeeks: p.deloadWeeks,
+                        version: first.version,
+                        light: first.light,
+                        substitutions: subs ?? p.substitutions,
+                        calibrationLifts: first.calibrationLifts,
+                        painFlags: first.painFlags,
+                        deloadWeeks: first.deloadWeeks,
                         accountId,
                       });
                       const waveAux = isWeekDeload
                         ? null
-                        : LaidDupPlan.waveAuxSummary(p.day, inWave, p.substitutions, p.version);
+                        : LaidDupPlan.waveAuxSummary(p.day, inWave, subs ?? p.substitutions, first.version);
                       const isPercent = plan.prescriptionMode === "percent_1rm";
                       const meterRatio = isWeekDeload
                         ? 0.3
@@ -426,8 +426,8 @@ export function LaidDupSchedule({
             {cycle.map((r) => {
               const p = r.periodization!;
               const day = p.day;
-              const daySubs = p.substitutions;
-              const origMainId = LaidDupPlan.baseLiftExerciseId(LaidDupPlan.liftForDay(day, p.version), p.version);
+              const daySubs = subs ?? p.substitutions;
+              const origMainId = LaidDupPlan.dayLiftExerciseId(day, undefined, first.version ?? p.version);
               const origMainName =
                 p.version === "v3"
                   ? exerciseById(day === "legs2" ? "rdl" : origMainId)?.name ?? LaidDupPlan.ORIGINAL[day]

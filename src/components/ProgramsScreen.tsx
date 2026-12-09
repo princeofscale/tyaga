@@ -159,15 +159,17 @@ export default function ProgramsScreen(props: Props) {
   const laidEdited = editor ? LaidDupPlan.periodizationOf(editor) : undefined;
   /** R11-REQ04 / QA-R11-05: в копии Лейда подпись «Начнёшь с веса из истории» скрыта, только когда этот вес и так стоит в поле; иначе она объясняет, почему старт не с числа в поле. */
   const laidCopy = pendingNote !== "";
+  const laidEditedCycle = editor && laidEdited ? LaidDupPlan.cycleOf(props.routines, editor) : [];
+  const laidCanonical = laidEditedCycle.length ? LaidDupPlan.cyclePeriodization(laidEditedCycle) : undefined;
+  const laidMergedSubs = laidEdited?.substitutions ?? laidCanonical?.substitutions;
   /** Основной лифт программы Лейда: его подходы и веса считаются по неделе, плоской схемой не редактируются. */
   const laidLift = laidEdited
-    ? LaidDupPlan.liftExerciseId(
-        LaidDupPlan.liftForDay(laidEdited.day, laidEdited.version),
-        laidEdited.substitutions,
+    ? LaidDupPlan.dayLiftExerciseId(
+        laidEdited.day,
+        laidMergedSubs,
         laidEdited.version,
       )
     : null;
-  const laidEditedCycle = editor && laidEdited ? LaidDupPlan.cycleOf(props.routines, editor) : [];
   const laidPlanDate = editorDate ?? today;
   const laidPlan =
     editor && laidEdited
@@ -221,6 +223,19 @@ export default function ProgramsScreen(props: Props) {
             ? { ...editor, periodization: undefined }
             : editor,
       );
+      if (!asCopy && !broken && laidEdited && laidEditedCycle.length > 1) {
+        const origCycleSubs = LaidDupPlan.normalizeSubstitutions(laidCanonical?.substitutions);
+        const nextSubs = LaidDupPlan.normalizeSubstitutions(laidEdited.substitutions);
+        if (JSON.stringify(origCycleSubs ?? {}) !== JSON.stringify(nextSubs ?? {})) {
+          for (const sibling of laidEditedCycle) {
+            if (sibling.id === editor.id || !sibling.periodization) continue;
+            const nextP = { ...sibling.periodization, ...(nextSubs ? { substitutions: nextSubs } : {}) };
+            if (!nextSubs) delete nextP.substitutions;
+            if (nextP.version === "v2") delete nextP.weekMode;
+            await props.onSave({ ...sibling, periodization: nextP });
+          }
+        }
+      }
       setNotice(
         broken
           ? "Периодизация программы повреждена и убрана — программа сохранена как обычная."
@@ -1344,15 +1359,11 @@ export default function ProgramsScreen(props: Props) {
             const nextExercises = editor.exercises.map((e, i) => (i === swapIndex ? nextEntry : e));
             let nextPeriodization = editor.periodization;
             if (laidEdited) {
-              const dayLift = LaidDupPlan.liftForDay(laidEdited.day, laidEdited.version);
-              const origLift =
-                laidEdited.version === "v3" && laidEdited.day === "legs2"
-                  ? "rdl"
-                  : LaidDupPlan.baseLiftExerciseId(dayLift, laidEdited.version);
-              const currentLift = LaidDupPlan.liftExerciseId(dayLift, laidEdited.substitutions, laidEdited.version);
-              if (target.exerciseId === currentLift || (laidEdited.version === "v3" && laidEdited.day === "legs2" && target.exerciseId === (laidEdited.substitutions?.rdl || "rdl"))) {
+              const origLift = LaidDupPlan.dayLiftExerciseId(laidEdited.day, undefined, laidEdited.version);
+              const currentLift = LaidDupPlan.dayLiftExerciseId(laidEdited.day, laidMergedSubs, laidEdited.version);
+              if (target.exerciseId === currentLift) {
                 const merged = LaidDupPlan.normalizeSubstitutions({
-                  ...(laidEdited.substitutions ?? {}),
+                  ...(laidMergedSubs ?? {}),
                   [origLift]: nextEx.id,
                 });
                 nextPeriodization = { ...laidEdited, ...(merged ? { substitutions: merged } : {}) };
