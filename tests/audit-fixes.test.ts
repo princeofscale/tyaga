@@ -365,3 +365,37 @@ test("Domain fixes: AnalyticsFacts machine identity, RestorePlan signature, Biom
   assert.equal(list.length, 1);
   assert.equal(list[0].workouts, 1);
 });
+
+test("cloud gateway web cookie sessions slide expires_at and renew Set-Cookie on /api/auth/session", async () => {
+  const { db, d1 } = await freshD1();
+  try {
+    const env = { DB: d1 } as unknown as Env;
+    const ORIGIN = "https://tyaga.example";
+    const reg = await cloud.fetch(
+      new Request(ORIGIN + "/api/auth/register", {
+        method: "POST",
+        headers: { Origin: ORIGIN, "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "web-slide@example.test", password: "strong web passphrase", displayName: "Веб", timeZone: "UTC" }),
+      }),
+      env,
+    );
+    assert.equal(reg.status, 201);
+    const cookies = reg.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+    const dayMs = 86_400_000;
+    db.run("UPDATE sessions SET last_seen_at = ?, expires_at = ?", [Date.now() - 2 * dayMs, Date.now() + 2 * dayMs]);
+
+    const sessRes = await cloud.fetch(
+      new Request(ORIGIN + "/api/auth/session", { method: "GET", headers: { Cookie: cookies } }),
+      env,
+    );
+    assert.equal(sessRes.status, 200);
+    const sessJson = (await sessRes.json()) as { registered: boolean; profile: { email: string } | null };
+    assert.equal(sessJson.registered, true);
+    assert.equal(sessJson.profile?.email, "web-slide@example.test");
+    assert.equal(sessRes.headers.getSetCookie().length, 2);
+    const row = await d1.prepare("SELECT expires_at FROM sessions").first<{ expires_at: number }>();
+    assert.ok(row && row.expires_at > Date.now() + 29 * dayMs);
+  } finally {
+    db.close();
+  }
+});

@@ -20,11 +20,20 @@ export default function AccountGate() {
   const [error, setError] = useState("");
   const [recovery, setRecovery] = useState("");
   const refresh = useCallback(async () => {
+    const hadSession = !!offlineSnapshot.session() || !!lastAccount.current;
     try {
       const session = await api<AccountState>("/api/auth/session");
       // Копия профиля нужна только для запуска без связи; без входа её не бывает.
-      if (session.profile) { offlineSnapshot.saveSession(session.profile); deviceAccountData.purgeOthers(session.profile.id); } else { offlineSnapshot.clear(); deviceAccountData.wipeCaches(); }
-      setState(session); setError("");
+      if (session.profile) {
+        offlineSnapshot.saveSession(session.profile);
+        deviceAccountData.purgeOthers(session.profile.id);
+        setState(session);
+      } else {
+        offlineSnapshot.clear();
+        deviceAccountData.wipeCaches();
+        setState({ registered: session.registered || hadSession, profile: null });
+      }
+      setError("");
     }
     catch (e) {
       // Нет связи (а не отказ сервера): после первого входа приложение открывается с копией на устройстве.
