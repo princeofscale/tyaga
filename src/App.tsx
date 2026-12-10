@@ -1047,7 +1047,8 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
           );
           return;
         }
-        if (PendingWorkouts.isRetryable(e) && pending.enqueue(workout)) {
+        const needSignIn = PendingWorkouts.needsSignIn(e);
+        if ((PendingWorkouts.isRetryable(e) || needSignIn) && pending.enqueue(workout)) {
           if (!tabs.closeDraft()) {
             warn("Тренировка сохранена в очереди, но текущий черновик изменился в другом окне.");
             return;
@@ -1056,7 +1057,9 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
           setSaveError("");
           go("history");
           warn(
-            "Нет связи: тренировка сохранена на устройстве и ждёт отправки. Уйдёт сама, когда появится связь.",
+            needSignIn
+              ? "Сессия истекла: тренировка сохранена на устройстве и отправится после входа."
+              : "Нет связи: тренировка сохранена на устройстве и ждёт отправки. Уйдёт сама, когда появится связь.",
           );
           return;
         }

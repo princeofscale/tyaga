@@ -395,6 +395,62 @@ test("cloud gateway web cookie sessions slide expires_at and renew Set-Cookie on
     assert.equal(sessRes.headers.getSetCookie().length, 2);
     const row = await d1.prepare("SELECT expires_at FROM sessions").first<{ expires_at: number }>();
     assert.ok(row && row.expires_at > Date.now() + 29 * dayMs);
+
+    // Cloud gateway prefers strict primary cookie over a preceding stale embedded cookie.
+    const primaryCookie = reg.headers.getSetCookie()[0].split(";")[0];
+    const mixedRes = await cloud.fetch(
+      new Request(ORIGIN + "/api/auth/session", {
+        method: "GET",
+        headers: { Cookie: `__Host-tyaga_embedded=${"e".repeat(64)}; ${primaryCookie}` },
+      }),
+      env,
+    );
+    assert.equal(mixedRes.status, 200);
+    const mixedJson = (await mixedRes.json()) as { registered: boolean; profile: { email: string } | null };
+    assert.equal(mixedJson.profile?.email, "web-slide@example.test");
+    assert.equal(mixedRes.headers.getSetCookie().length, 2);
+
+    // Transient D1 error on first read retries cleanly instead of failing login with 503,
+    // and expired-session cleanup failures never block login either.
+    let failFirstQuery = true;
+    const flakyD1 = {
+      prepare(sql: string) {
+        const stmt = d1.prepare(sql);
+        return {
+          bind(...args: unknown[]) {
+            const bound = stmt.bind(...args);
+            return {
+              first: async <T,>() => {
+                if (failFirstQuery && sql.includes("FROM accounts WHERE email")) {
+                  failFirstQuery = false;
+                  throw new Error("D1_ERROR: transient reset");
+                }
+                return bound.first<T>();
+              },
+              all: <T,>() => bound.all<T>(),
+              run: async () => {
+                if (sql.includes("DELETE FROM sessions WHERE expires_at")) {
+                  throw new Error("D1_ERROR: cleanup lock");
+                }
+                return bound.run();
+              },
+              raw: () => bound.raw(),
+            };
+          },
+        };
+      },
+      batch: d1.batch.bind(d1),
+    } as unknown as D1Database;
+
+    const retryLogin = await cloud.fetch(
+      new Request(ORIGIN + "/api/auth/login", {
+        method: "POST",
+        headers: { Origin: ORIGIN, "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "web-slide@example.test", password: "strong web passphrase" }),
+      }),
+      { DB: flakyD1 } as unknown as Env,
+    );
+    assert.equal(retryLogin.status, 200);
   } finally {
     db.close();
   }

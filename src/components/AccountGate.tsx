@@ -36,8 +36,13 @@ export default function AccountGate() {
       setError("");
     }
     catch (e) {
-      // Нет связи (а не отказ сервера): после первого входа приложение открывается с копией на устройстве.
-      const cached = e instanceof ApiError ? null : offlineSnapshot.session();
+      // Отбрасываем офлайн-копию только при явном отказе доступа (401/403), но не при временной ошибке хранилища (503).
+      const unauthorized = e instanceof ApiError && (e.status === 401 || e.status === 403);
+      if (unauthorized) {
+        offlineSnapshot.clear();
+        deviceAccountData.wipeCaches();
+      }
+      const cached = unauthorized ? null : offlineSnapshot.session();
       if (cached) { setState({ registered: true, profile: cached }); setError(""); }
       else setError(e instanceof Error ? e.message : "Не удалось открыть аккаунт");
     }
@@ -100,11 +105,22 @@ function SignIn({ registered, onSignedIn }: { registered: boolean; onSignedIn: (
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); if (busy) return; const form = new FormData(event.currentTarget);
     setBusy(true); setError("");
+    const payload = {
+      email: form.get("email"), password: form.get("password"), displayName: form.get("displayName"),
+      timeZone: browserTimeZone(), recoveryCode: form.get("recoveryCode"),
+    };
     try {
-      const result = await api<{ profile: AccountProfile; recoveryCode?: string }>(`/api/auth/${mode}`, "POST", {
-        email: form.get("email"), password: form.get("password"), displayName: form.get("displayName"),
-        timeZone: browserTimeZone(), recoveryCode: form.get("recoveryCode"),
-      });
+      let result: { profile: AccountProfile; recoveryCode?: string };
+      try {
+        result = await api<{ profile: AccountProfile; recoveryCode?: string }>(`/api/auth/${mode}`, "POST", payload);
+      } catch (firstErr) {
+        if (mode === "login" && firstErr instanceof ApiError && firstErr.status === 503) {
+          await new Promise((resolve) => setTimeout(resolve, 350));
+          result = await api<{ profile: AccountProfile; recoveryCode?: string }>(`/api/auth/${mode}`, "POST", payload);
+        } else {
+          throw firstErr;
+        }
+      }
       onSignedIn(result.profile, result.recoveryCode, mode === "register");
     } catch (e) { setError(e instanceof Error ? e.message : "Не удалось войти"); }
     finally { setBusy(false); }
