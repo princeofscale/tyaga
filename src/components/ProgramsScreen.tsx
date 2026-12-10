@@ -261,6 +261,9 @@ export default function ProgramsScreen(props: Props) {
   async function saveOccurrence(destination: string | null | undefined) {
     if (!adjustment) return;
     const { routine, originalDate } = adjustment;
+    if (typeof destination === "string" && TrainingCalendar.v2DeloadCollision(props.routines, routine, originalDate, destination, props.workouts)) {
+      throw new Error("На разгрузке рядом уже есть подходы этого движения. Пропусти тяжёлый день или выбери дату без соседней тренировки.");
+    }
     await props.onSave(TrainingCalendar.withOverride(routine, originalDate, destination, props.workouts));
     setCalendarNotice(destination === undefined ? "Тренировка возвращена в план."
       : destination === null ? "Тренировка пропущена."
@@ -302,6 +305,9 @@ export default function ProgramsScreen(props: Props) {
     workouts: props.workouts,
     today,
     minorMode: props.minorMode,
+    accountId: props.accountId,
+    energyStatus: liveEnergyStatus,
+    manualDeload: !!props.deload && props.deload.until >= today,
     onSave: props.onSave,
     replaceRoutinesBatch,
     setBusy,

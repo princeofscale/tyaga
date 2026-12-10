@@ -1,3 +1,6 @@
+import { LaidV2Review } from "../domain/LaidV2Review";
+import { LaidV2Log } from "../domain/LaidV2Log";
+import { LaidV2Progression } from "../domain/LaidV2Progression";
 import { MuscleParticipation } from "../domain/MuscleParticipation";
 import { ExecutionIdentity } from "../domain/ExecutionIdentity";
 import { PreviousSets } from "../domain/PreviousSets";
@@ -362,7 +365,9 @@ export default function WorkoutView({
     () =>
       new Map(
         (exercises ?? []).flatMap((e)=>[e,...ExecutionIdentity.split(e)]).map((e) => {
-          const find = (pool: Workout[]) => lastEntry(pool, e, workoutId, draft?.workout.date, {timeZone:settings.timeZone});
+          const plan = e.sets.find((s) => s.laidV2?.plan)?.laidV2?.plan;
+          const find = (pool: Workout[]) => lastEntry(plan ? pool.filter((w) => w.routineId === draft?.workout.routineId &&
+            (w.programDate ?? w.date) < plan.scheduledDate && LaidV2Progression.regular(w)) : pool, e, workoutId, draft?.workout.date, {timeZone:settings.timeZone});
           // QA-R06-13: в обычной тренировке «прошлое» — последняя НЕразгрузочная запись; только разгрузочные — берём их.
           const last = DeloadEngine.isDeloadName(draft?.workout.name ?? "") ? find(history) : (find(DeloadEngine.regular(history)) ?? find(history));
           const sets = last?.sets.filter((s) => s.done) ?? [];
@@ -375,7 +380,7 @@ export default function WorkoutView({
           ];
         }),
       ),
-    [history, exercises, workoutId, draft?.workout.date, draft?.workout.name, settings.timeZone],
+    [history, exercises, workoutId, draft?.workout.date, draft?.workout.routineId, draft?.workout.name, settings.timeZone],
   );
   const prDetector = useMemo(
     () => new LivePrDetector(history, workoutId),
@@ -525,6 +530,9 @@ export default function WorkoutView({
       </div>
     );
   const w = draft.workout;
+  const isLaidV2 = activeLaidPeriodization?.version === "v2" || w.exercises.some((entry) => entry.sets.some((set) => !!set.laidV2?.plan));
+  const liveV2 = isLaidV2 && !draft.editing && !draft.retro;
+  const nextV2RestSet = draft.restFocus ? flow.positions.find(({ set }) => set.id === draft.restFocus?.setId && !set.done) : undefined;
   // R06-REQ02 + периодическая разгрузка: в разгрузочной тренировке «прошлые» числа подставляются с разгрузочным весом и RIR, а не с полным.
   const deloadNow: DeloadMode | undefined = DeloadEngine.isDeloadName(w.name)
     ? (deloadMode ?? "volume")
@@ -621,6 +629,7 @@ export default function WorkoutView({
   ) => {
     const spec = exercise.recording;
     if (
+      isLaidV2 ||
       inDeload ||
       isLaidTopLift ||
       spec.type === "duration" ||
@@ -669,6 +678,59 @@ export default function WorkoutView({
     isLaidTopLift: boolean,
   ) => {
     const spec = exercise.recording;
+    if (isLaidV2) {
+      if (!liveV2 || inDeload) return null;
+      const completed = entry.sets.filter((set) => LaidV2Log.working(entry, set) && !!set.laidV2?.plan)
+        .sort((a, b) => (b.laidV2?.endedAt ?? 0) - (a.laidV2?.endedAt ?? 0))[0];
+      const next = entry.sets.find((set) => !set.warmup && !set.done && !set.laidV2?.startedAt && !!set.laidV2?.plan);
+      if (!completed || !next) return null;
+      const key = `${w.id}:v2:${completed.id}:${next.id}:${completed.reps}:${completed.rir}:${LaidV2Log.load(entry, completed)}:${LaidV2Log.restClass(completed)}`;
+      if (dismissedAutoreg[key]) return null;
+      const advice = LaidV2Progression.restAdvice(entry, completed, next);
+      if (!advice) return null;
+      return (
+        <div className="intra-autoreg-bar" role="status">
+          <span>{advice.text}</span>
+          <div className="intra-autoreg-actions">
+            {advice.rest !== undefined ? (
+              <button type="button" className="button secondary" onClick={() => {
+                const seconds = advice.rest!;
+                const now = Date.now();
+                const sameTimer = draft.restFocus?.setId === next.id;
+                if (sameTimer && draft.pausedRest !== null) {
+                  update({ ...draft, pausedRest: Math.max(seconds, draft.pausedRest) });
+                } else {
+                  update({ ...draft, restFocus: { exerciseId: entry.exerciseId, setId: next.id },
+                    restUntil: Math.max(now + seconds * 1000, sameTimer ? draft.restUntil ?? 0 : 0), pausedRest: null });
+                }
+                setDismissedAutoreg((prev) => ({ ...prev, [key]: true }));
+              }}>Дать полную паузу</button>
+            ) : advice.decrease ? (() => {
+              const load = LaidV2Log.load(entry, next);
+              const lower = LaidV2Progression.nextLoad(entry, load, toProgressionInventory(GymInventoryStore.read(accountId)), false);
+              if (lower === load) return null;
+              return <button type="button" className="button secondary" onClick={() => {
+                patchExercise(ei, { sets: entry.sets.map((set) => set.id === next.id ? LaidV2Log.mod(entry, set, { loadKg: lower }, "adjusted") : set) });
+                setDismissedAutoreg((prev) => ({ ...prev, [key]: true }));
+              }}>Облегчить следующий</button>;
+            })() : null}
+            {advice.rest !== undefined && (() => {
+              const target = LaidV2Log.target(next)!;
+              const load = LaidV2Log.load(entry, next);
+              const alternate = target.min < target.reps ? { reps: target.min } :
+                { loadKg: LaidV2Progression.nextLoad(entry, load, toProgressionInventory(GymInventoryStore.read(accountId)), false) };
+              if ("loadKg" in alternate && alternate.loadKg === load) return null;
+              return <button type="button" className="button secondary" onClick={() => {
+                patchExercise(ei, { sets: entry.sets.map((set) => set.id === next.id ? LaidV2Log.mod(entry, set, alternate, "adjusted") : set) });
+                setDismissedAutoreg((prev) => ({ ...prev, [key]: true }));
+              }}>{"reps" in alternate ? `Нет времени: цель ${alternate.reps} повт.` : "Нет времени: легче"}</button>;
+            })()}
+            <button type="button" className="icon-button" aria-label="Скрыть подсказку"
+              onClick={() => setDismissedAutoreg((prev) => ({ ...prev, [key]: true }))}><X size={14} aria-hidden="true" /></button>
+          </div>
+        </div>
+      );
+    }
     if (spec.type === "duration" || spec.loadMode === "bodyweight") return null;
     if (isLaidTopLift && activeLaidPlan && activeLaidPlan.heavy.weightKg !== activeLaidPlan.work.weightKg) {
       return null;
@@ -771,15 +833,21 @@ export default function WorkoutView({
       const workingCount = entry.sets.filter((s) => !s.warmup).length;
 
       let sets = entry.sets.map((s) => {
-        if (s.done || s.warmup) return s;
+        if (s.done || s.warmup || s.laidV2?.startedAt) return s;
         const adj = IntraSessionAutoregulator.preSessionAdjustment({
           status: level,
           isCompoundAxial,
-          plannedWeight: s.weight,
+          plannedWeight: isLaidV2 ? LaidV2Log.load(entry, s) : s.weight,
           plannedSetsCount: workingCount,
           loadMode,
           inventory: inv,
         });
+        if (s.laidV2?.plan) {
+          const old = LaidV2Log.load(entry, s);
+          const loadKg = scalable && old > 0 || loadMode === "assisted_bodyweight" ? adj.adjustedWeight : old;
+          if (loadKg !== old) adjustedSets++;
+          return LaidV2Log.mod(entry, s, { loadKg, rir: Math.max(targetRir, LaidV2Log.target(s)?.rir ?? 0) }, "readiness");
+        }
         const nextWeight = scalable && s.weight > 0 ? adj.adjustedWeight : s.weight;
         if (nextWeight !== s.weight) adjustedSets++;
         return {
@@ -801,7 +869,7 @@ export default function WorkoutView({
         for (let k = 0; k < toRemove; k++) {
           let lastUndoneIdx = -1;
           for (let i = sets.length - 1; i >= 0; i--) {
-            if (!sets[i].warmup && !sets[i].done) {
+            if (!sets[i].warmup && !sets[i].done && !sets[i].laidV2?.startedAt) {
               lastUndoneIdx = i;
               break;
             }
@@ -837,14 +905,51 @@ export default function WorkoutView({
     return { kind: "normal", warmup: false };
   };
 
+  const beginV2Set = (ei: number, si: number) => {
+    if (!liveV2 || readOnly) return;
+    const entry = w.exercises[ei], set = entry.sets[si];
+    if (set.done || set.laidV2?.startedAt || w.exercises.some((e) => e.sets.some((s) => !s.done && s.laidV2?.startedAt))) return;
+    const laidV2 = LaidV2Log.begin(w, entry, set, Date.now());
+    update({
+      ...draft, restUntil: null, pausedRest: null,
+      workout: { ...w, exercises: w.exercises.map((e, i) => i === ei ? { ...e, sets: e.sets.map((s, j) => j === si ? { ...s, laidV2 } : s) } : e) },
+    });
+  };
+
   /** `propagate` — правка вес/повторы/RIR (набор, шаги, быстрый RIR, «прошлый результат»): ещё не тронутые строки ниже берут то же число. Кого считать нетронутым, решает снимок на начало правки (`followersRef`), см. SetPropagation. */
-  const changeSet = (ei: number, si: number, patch: Partial<SetEntry>, propagate = false) => {
+  const changeSet = (ei: number, si: number, patch: Partial<SetEntry>, propagate = false, rirCopied = false) => {
     if (patch.done && soundEnabled) {
       audioHaptics.playSetDone();
     }
 
     const targetEx = w.exercises[ei];
     const targetSet = targetEx.sets[si];
+    if (isLaidV2 && ("rir" in patch || "done" in patch)) {
+      const details = { ...targetSet.laidV2 };
+      if ("rir" in patch) {
+        if (patch.rir != null && !rirCopied) details.rirSource = "explicit";
+        else delete details.rirSource;
+        if (rirCopied) patch = { ...patch, rir: null };
+      }
+      if (patch.done === true && details.rirSource !== "explicit") patch = { ...patch, rir: null };
+      if (patch.done === true && liveV2) {
+        const now = Date.now();
+        const painLogs = JointPainStore.read(undefined, now, accountId);
+        if (readiness === "worse" || readiness === "hard" || painLogs.length && new JointGuardEngine()
+          .evaluateExerciseSafety(targetEx.exerciseId, painLogs, biomechanicsProfile.longLevers, now).action !== "allow") details.suppressed = true;
+        details.endedAt = now;
+        if (details.startedAt !== undefined && (now < details.startedAt || now - details.startedAt > 10 * 60_000)) {
+          delete details.startedAt;
+          if (details.rest?.source === "measured") delete details.rest;
+        }
+      } else if (patch.done === false) {
+        delete details.startedAt;
+        delete details.endedAt;
+        delete details.rest;
+        delete details.suppressed;
+      }
+      patch = { ...patch, laidV2: details };
+    }
     const transition = patch.done ? flow.after(targetSet.id) : undefined;
     const next = transition?.position;
     const isSupersetTransition = transition?.shortTransition === true;
@@ -862,14 +967,15 @@ export default function WorkoutView({
       fallbackSeconds: restSeconds,
       inDeload,
     }).recommend(exerciseForEntry(targetEx), targetSet);
-    const effectiveRest = isSupersetTransition ? 15 : (laidRest ?? smartRest.seconds);
+    const nextTarget = next ? LaidV2Log.target(next.set) : undefined;
+    const effectiveRest = isSupersetTransition ? 15 : (nextTarget?.restSeconds ?? laidRest ?? smartRest.seconds);
     if (patch.done) {
       setSmartRestMeta({
         seconds: effectiveRest,
         label: isSupersetTransition
           ? "Суперсет · 0:15"
-          : laidRest !== null
-            ? `План DUP · ${SmartRestPlanner.formatShort(laidRest)}`
+          : nextTarget || laidRest !== null
+            ? `План DUP · ${SmartRestPlanner.formatShort(effectiveRest)}`
             : smartRest.label,
       });
     }
@@ -896,7 +1002,10 @@ export default function WorkoutView({
             ? {
                 ...e,
                 sets: propagate
-                  ? SetPropagation.apply(e.sets, si, patch, followersRef.current)
+                  ? SetPropagation.apply(e.sets, si, isLaidV2 && "rir" in patch ? (() => {
+                      const { rir: _rir, ...nonRir } = patch;
+                      return nonRir;
+                    })() : patch, followersRef.current).map((s, j) => j === si && isLaidV2 ? { ...s, ...patch } : s)
                   : e.sets.map((s, j) => (j === si ? { ...s, ...patch } : s)),
               }
             : e,
@@ -1000,7 +1109,14 @@ export default function WorkoutView({
       deloadPlan.mode,
       (entry) => lastEntry(regular, entry, workoutId, w.date, { timeZone: settings.timeZone })?.sets.filter((s) => s.done && !s.warmup),
     );
-    if (result.changed) setWorkout(result.workout);
+    if (result.changed) setWorkout(!isLaidV2 ? result.workout : {
+      ...result.workout, exercises: result.workout.exercises.map((entry, ei) => ({
+        ...entry, sets: entry.sets.map((set, i) => {
+          const old = w.exercises[ei].sets[i];
+          return old.laidV2?.plan ? LaidV2Log.mod(entry, old, { loadKg: LaidV2Log.load(entry, set), rir: 4, restSeconds: 120 }, "deload") : set;
+        }),
+      })),
+    });
     const skipped = result.skipped ? ` Тренажёры и вес тела пропущены: ${result.skipped} упр.` : "";
     onToast?.(
       result.changed
@@ -1103,7 +1219,12 @@ export default function WorkoutView({
             { deload: inDeload },
           )
         : null;
-    const rirPlaceholder = set.warmup
+    const target = LaidV2Log.target(set);
+    const showStart = liveV2 && !set.done && (gym || isActive || nextV2RestSet?.set.id === set.id || flow.current(null)?.set.id === set.id);
+    const startedRest = set.laidV2?.startedAt ? LaidV2Log.restClass(set) : undefined;
+    const observed = showStart && target && (!startedRest || startedRest === "normal")
+      ? LaidV2Review.observedRange(history, entry, set, w.date) : null;
+    const rirPlaceholder = target ? fmt(target.rir) : set.warmup
       ? "—"
       : inDeload
         ? String(periodicDeloadRir ?? (deloadNow ? DELOAD_PRESETS[deloadNow].targetRir : 4))
@@ -1249,7 +1370,7 @@ export default function WorkoutView({
               : "Прошлого результата нет"}
             onClick={(event) => {
               event.stopPropagation();
-              if (fromLast) changeSet(ei, si, PreviousSets.patch(fromLast, { timed, assistance }), true);
+              if (fromLast) changeSet(ei, si, PreviousSets.patch(fromLast, { timed, assistance }), true, true);
             }}
           >
             {gym ? `Прошлый: ${shownPrevText}` : wrapSafe(shownPrevText)}
@@ -1362,6 +1483,31 @@ export default function WorkoutView({
             </div>
           );
         })() : null}
+        {showStart && (
+          <div className="v2-set-context">
+            {set.laidV2?.startedAt ? <button type="button" className="button secondary" onClick={() => {
+              changeSet(ei, si, { laidV2: { ...set.laidV2, startedAt: undefined, rest: undefined } });
+            }}>Отменить начало</button> : <button type="button" className="button secondary" aria-label={`Начать подход: ${name}`} onClick={() => beginV2Set(ei, si)}>Начать подход</button>}
+            {target && <span>Цель: {target.min === target.max ? target.reps : `${target.min}–${target.max}`} повт. · RIR {String(target.rir).replace(".", ",")}</span>}
+            {target && set.laidV2?.plan?.role === "top" && !set.laidV2.startedAt && !entry.sets.some((s) => s.warmup && s.done && s.laidV2?.endedAt) && <span>Для нового ТМ нужны отметка окончания разминки и старт топ-сета после паузы.</span>}
+            {observed && <span>При плановой паузе: {observed[0] === observed[1] ? observed[0] : observed.join("–")} повт. по истории</span>}
+            {startedRest === "short" && target && <span>Пауза короче плана. Не добирай повторы ценой RIR.</span>}
+          </div>
+        )}
+        {liveV2 && set.done && target && (
+          <div className="v2-set-context">
+            {set.laidV2?.rest?.source === "measured" ? <span>Пауза: {LaidV2Log.restClass(set) === "unknown" ? "несопоставима" :
+              `${LaidV2Log.measuredSeconds(set)} с`}</span> : (
+              <label>Пауза <select aria-label={`Фактическая пауза: ${name}`}
+                value={set.laidV2?.rest?.source === "manual" ? set.laidV2.rest.category : ""}
+                onChange={(ev) => {
+                  const category = ev.target.value;
+                  const rest: NonNullable<SetEntry["laidV2"]>["rest"] = category === "short" || category === "normal" || category === "long" ? { source: "manual", category } : undefined;
+                  changeSet(ei, si, { laidV2: { ...set.laidV2, rest } });
+                }}><option value="">Не знаю</option><option value="short">Короче плана</option><option value="normal">Как в плане</option><option value="long">Дольше плана</option></select></label>
+            )}
+          </div>
+        )}
         {missing && <p id={hintId} className="set-hint" role="alert">{SetCompleteness.message(missing)}</p>}
         {isActive ? quickControls : null}
       </div>

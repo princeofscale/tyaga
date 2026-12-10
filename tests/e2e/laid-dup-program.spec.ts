@@ -887,3 +887,53 @@ test.describe("Motion UI & улучшенный план Лейда (без redu
     expect(errors).toEqual([]);
   });
 });
+
+test("DUP v2 records a real rest from Start and saves RIR separately from the target", async ({ page }) => {
+  const cycle = LaidDupPlan.routines({ version: "v2", maxes: { ...MAXES, bench: 108 }, extras: true, light: true, startMonday: "2026-11-09" });
+  await laidApp(page, { routines: cycle });
+  await startAndRead(page, cycle[1].name, "Жим штанги лёжа", 1);
+  const top = page.locator(".set-row-wrapper").filter({ has: page.getByLabel("Жим штанги лёжа, подход 1, вес", { exact: true }) });
+  await expect(top.getByLabel(/, вес$/)).toHaveValue(/102[.,]5/);
+  await expect(top.getByLabel(/, RIR$/)).toHaveValue("");
+  await top.getByLabel(/, RIR$/).fill("3");
+  await top.getByRole("button", { name: /Отметить выполненным/ }).click();
+  const backoff = page.locator(".set-row-wrapper").filter({ has: page.getByLabel("Жим штанги лёжа, подход 2, вес", { exact: true }) });
+  await page.clock.setFixedTime(new Date("2026-11-10T12:04:00Z"));
+  await backoff.getByRole("button", { name: "Начать подход: Жим штанги лёжа, подход 2", exact: true }).click();
+  await page.clock.setFixedTime(new Date("2026-11-10T12:04:20Z"));
+  await backoff.getByRole("button", { name: /Отметить выполненным/ }).click();
+  await expect(backoff).toContainText("Пауза: 240 с");
+  const sent = page.waitForRequest((req) => req.method() === "PUT" && req.url().endsWith("/api/workouts"));
+  await page.getByRole("button", { name: "Завершить тренировку", exact: true }).click();
+  const workout = (await sent).postDataJSON() as Workout;
+  assertV2Saved(workout);
+});
+
+function assertV2Saved(workout: Workout) {
+  const [a, b] = workout.exercises.find((e) => e.exerciseId === "bench")!.sets;
+  expect(a.laidV2?.plan?.target.rir).toBe(2.5);
+  expect(a.rir).toBe(3);
+  expect(a.laidV2?.rirSource).toBe("explicit");
+  expect(a.laidV2?.rest).toBeUndefined();
+  expect(b.rir).toBeNull();
+  expect(b.laidV2?.rest).toMatchObject({ source: "measured", sameSeconds: 240 });
+}
+
+test("DUP v2 converts entered 1RM once and preserves a manual training max", async ({ page }) => {
+  const { puts } = await laidApp(page);
+  await openPrograms(page);
+  await page.getByRole("button", { name: /Дэвид Лейд · DUP/ }).click();
+  const d = dialog(page);
+  await d.getByRole("button", { name: "Улучшить программу", exact: true }).click();
+  await d.getByRole("combobox", { name: "Источник максимума: жим лёжа", exact: true }).selectOption("tested");
+  await fillMaxes(page, { ...MAXES, bench: 120 });
+  await expect(d.getByText(/ТМ 108 кг · 95 % ТМ = 102,6 кг/)).toBeVisible();
+  await d.getByRole("button", { name: "Создать программу", exact: true }).click();
+  await expect.poll(() => puts.length).toBe(6);
+  for (const r of puts) {
+    expect(r.periodization!.maxes.bench).toBe(108);
+    expect(r.periodization!.maxes.squat).toBe(100);
+    expect(r.periodization!.v2TmAnchors!.bench).toEqual({ mode: "tested", kg: 120 });
+    expect(r.periodization!.v2TmAnchors!.squat).toEqual({ mode: "manual", kg: 100 });
+  }
+});

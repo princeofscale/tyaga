@@ -95,6 +95,9 @@ const ModalFallback = () => (
 
 function GymInventorySettings() {
   const [inv, setInv] = useState<GymInventory>(() => GymInventoryStore.read());
+  const [rack, setRack] = useState(() => inv.dumbbellStepsKg?.join("; ") ?? "");
+  const [stack, setStack] = useState(() => inv.stackStepKg?.toString() ?? "");
+  const [inventoryNote, setInventoryNote] = useState("");
   const update = (patch: Partial<GymInventory>) => {
     setInv((prev) => GymInventoryStore.save({ ...prev, ...patch }));
   };
@@ -137,6 +140,22 @@ function GymInventorySettings() {
           ))}
         </div>
       </div>
+      <div className="settings-inventory-row">
+        <label>Гантели, кг на одну <input value={rack} placeholder="10; 12,5; 15" onChange={(e) => setRack(e.target.value)} /></label>
+        <label>Шаг стека, кг <input inputMode="decimal" value={stack} placeholder="5" onChange={(e) => setStack(e.target.value)} /></label>
+        <button type="button" className="button secondary" onClick={() => {
+          const weights = rack.trim() ? rack.split(";").map((item) => Number(item.trim().replace(",", "."))) : [];
+          const step = stack.trim() ? Number(stack.trim().replace(",", ".")) : undefined;
+          if (weights.length > 60 || weights.some((kg) => !Number.isFinite(kg) || kg < 0.25 || kg > 200) ||
+            (step !== undefined && (!Number.isFinite(step) || step < 0.5 || step > 50))) {
+            setInventoryNote("Укажи веса через точку с запятой и допустимый шаг стека.");
+            return;
+          }
+          update({ dumbbellStepsKg: weights, stackStepKg: step });
+          setInventoryNote("Ряд гантелей и шаг стека сохранены.");
+        }}>Сохранить веса инвентаря</button>
+      </div>
+      {inventoryNote && <p className="tiny" role="status">{inventoryNote}</p>}
     </section>
   );
 }

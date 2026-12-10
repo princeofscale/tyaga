@@ -531,14 +531,15 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     }[] = [];
     for (const cycle of cycles) {
       const p = LaidDupPlan.cyclePeriodization(cycle);
-      // Тихое автоповышение 1ПМ внутри цикла работает при явном согласии (`autoEscalate: true`),
-      // а в DUP v2 автоадаптация ТМ включена по умолчанию (у подростков отключена внутри `autoMaxes`).
+      // DUP v2 can gather calibrated estimates independently; changing TM without a tap is opt-in.
       if (!p || (!p.autoEscalate && p.version !== "v2")) continue;
       let workingCycle = cycle;
       const notices: string[] = [];
       let changed = false;
 
-      if (!settings.minorMode && p.calibrationLifts?.length) {
+      const v2Frozen = p.version === "v2" && (cycle.some((r) => r.id === draft?.workout.routineId) || !!deload && deload.until >= today ||
+        LaidDupPlan.cycleReturnState(cycle, workouts, today).plan.active);
+      if (!settings.minorMode && !v2Frozen && p.calibrationLifts?.length) {
         const readyCal = LaidDupPlan.calibrationReady(p, workouts, today);
         if (readyCal.length > 0) {
           const st = LaidDupPlan.cycleState(workingCycle, workouts, today);
@@ -561,7 +562,8 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
       const workingP = LaidDupPlan.cyclePeriodization(workingCycle) ?? p;
       // тот же расчёт, что и в подсказке на карточке: пользователь видит ровно те числа,
       // которые приложение применит само (иначе автопересчёт молча занижал бы результат)
-      const next: LaidAutoUpdate | null = LaidDupPlan.autoMaxes(workingP, workouts, today, {
+      const v2Paused = v2Frozen || workingP.version === "v2" && workingP.autoEscalate !== true;
+      const next: LaidAutoUpdate | null = v2Paused ? null : LaidDupPlan.autoMaxes(workingP, workouts, today, {
         minorMode: settings.minorMode,
         energyStatus,
         accountId: account.id,
@@ -571,7 +573,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
         workingCycle = workingCycle.map((routine) => ({
           ...routine,
           periodization: {
-            ...LaidDupPlan.withMaxes(routine.periodization!, next.maxes, next.fromWeek),
+            ...LaidDupPlan.applyAutoMaxes(routine.periodization!, next),
             ...(workingP.substitutions ? { substitutions: workingP.substitutions } : {}),
           },
         }));
@@ -608,7 +610,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
         laidAutoBusy.current = false;
       }
     })();
-  }, [workouts, product.routines, loading, demo, offlineData, today, settings.minorMode, account.id, timeZone]);
+  }, [workouts, product.routines, loading, demo, offlineData, today, settings.minorMode, account.id, timeZone, deload, draft?.workout.routineId]);
 
   const programWorkout = useCallback(
     (routine: Routine, slot?: ScheduledTraining) => {
@@ -628,12 +630,13 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
           cycle: laidCycle,
           accountId: account.id,
           manualDeload: !!deload && deload.until >= date,
+          bodyMassKg: laidPlan?.version === "v2" ? weights.massAt(date, null, 30) ?? undefined : undefined,
         }),
-        deload,
+        deload && deload.until >= date ? deload : null,
         program.isDeload(workouts, phaseDate) || !!laidPlan?.isDeload,
       );
     },
-    [deload, workouts, product.routines, timeZone, today, account.id],
+    [deload, workouts, product.routines, timeZone, today, account.id, weights],
   );
   const todaySlots = useMemo(
     () => TrainingCalendar.onDate(product.routines, today),
@@ -810,7 +813,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
       template ?? makeWorkout(ids, DeloadEngine.regular(workouts), settings.timeZone, true);
     workout.exercises = BodyMass.workout(
       workout,
-      weights.massAt(workout.date, account.bodyMassKg),
+      workout.exercises.some((e) => e.sets.some((s) => s.laidV2?.plan)) ? weights.massAt(workout.date, null, 30) : weights.massAt(workout.date, account.bodyMassKg),
     ).exercises;
     if (name) workout.name = name;
     AppModals.preload();
