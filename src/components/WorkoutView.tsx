@@ -94,6 +94,7 @@ import { restTimerService, type RestTimerState } from "../services/RestTimerServ
 import { setsWord } from "../lib/quantity";
 import type { DeloadPlanRecord } from "../domain/DeloadPlan";
 import LaidExerciseGuidanceBar from "./LaidExerciseGuidanceBar";
+import Select from "./Select";
 import WorkoutGym from "./WorkoutGym";
 import WorkoutPhaseBanner from "./WorkoutPhaseBanner";
 import { WorkoutAutoDuration } from "./workout/WorkoutLiveClock";
@@ -150,6 +151,11 @@ const setCheckFeedback = {
   idle: { pathLength: 1 },
   complete: { pathLength: [0, 1] },
 };
+const UNILATERAL_SIDE_OPTIONS = [
+  { value: "both", label: "Обе стороны" },
+  { value: "left", label: "Только левая" },
+  { value: "right", label: "Только правая" },
+];
 
 export default function WorkoutView({
   focusRequest, notificationError, notificationState, onOpenRestNotifications, readOnly = false,
@@ -1722,6 +1728,21 @@ export default function WorkoutView({
                     </button>
                   ) : null}
                   {gymCue ? <p className="lever-cue">{gymCue}</p> : null}
+                  {!readOnly && exDef?.recording.laterality === "unilateral" ? (
+                    <div className="unilateral-sides-row">
+                      <span className="unilateral-sides-label">Стороны</span>
+                      <Select
+                        aria-label="Выполненные стороны"
+                        value={entry.performedSides ?? "both"}
+                        options={UNILATERAL_SIDE_OPTIONS}
+                        onChange={(val) =>
+                          patchExercise(exerciseIndex, {
+                            performedSides: val as WorkoutExercise["performedSides"],
+                          })
+                        }
+                      />
+                    </div>
+                  ) : null}
                   {gymDdpLine}
                   {gymAutoregBar}
                   {gymGuidance ? (() => {
@@ -2200,6 +2221,21 @@ export default function WorkoutView({
                   {hint}
                 </p>
               ) : null}
+              {!readOnly && spec.laterality === "unilateral" ? (
+                <div className="unilateral-sides-row">
+                  <span className="unilateral-sides-label">Стороны</span>
+                  <Select
+                    aria-label="Выполненные стороны"
+                    value={we.performedSides ?? "both"}
+                    options={UNILATERAL_SIDE_OPTIONS}
+                    onChange={(val) =>
+                      patchExercise(ei, {
+                        performedSides: val as WorkoutExercise["performedSides"],
+                      })
+                    }
+                  />
+                </div>
+              ) : null}
 
               {(() => {
                 const cue = BiomechanicsProfileStore.techniqueCue(exercise, biomechanicsProfile);
@@ -2288,15 +2324,7 @@ export default function WorkoutView({
                                     ? { ...s, weight: sw.estimatedWorkingWeightKg }
                                     : s;
                                 });
-                                const renamed: WorkoutExercise = {
-                                  ...we,
-                                  exerciseId: targetEx.id,
-                                  displayNameSnapshot: targetEx.name,
-                                  catalogRevision: targetEx.catalogRevision,
-                                  recordingSpecRevision: targetEx.catalogRevision,
-                                  muscleMappingRevision: targetEx.catalogRevision,
-                                  ...(targetEx.source || targetEx.custom ? { externalDefinition: targetEx } : { externalDefinition: undefined }),
-                                };
+                                const renamed = ExerciseSwap.rename(we, targetEx);
                                 setWorkout({
                                   ...w,
                                   exercises: w.exercises.map((item, idx) =>
