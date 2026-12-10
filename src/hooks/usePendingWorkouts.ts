@@ -21,32 +21,32 @@ export function usePendingWorkouts(
   const callbacks = useRef({ onSent, notify });
   callbacks.current = { onSent, notify };
 
-  /** `manual` — «Отправить сейчас»: повторяет и тренировки, которым сервер раньше отказал. */
+  const [storageError, setStorageError] = useState(false);
+  useEffect(() => {
+    const changed = (event: StorageEvent) => {
+      if (event.key === null || event.key === PendingWorkouts.key(accountId)) sync();
+    };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, [accountId, sync]);
+
   const flush = useCallback(async (manual = false) => {
     if (busy.current) return;
     busy.current = true;
-    let sent = 0;
     try {
-      for (const item of queue.list()) {
-        if (item.error && !manual) continue;
-        try {
-          const result = await api<{ workout: Workout }>("/api/workouts", "PUT", item.workout);
-          queue.remove(item.workout.id, item.queuedAt);
-          callbacks.current.onSent(result.workout);
-          sent++;
-        } catch (e) {
-          if (PendingWorkouts.isRetryable(e) || PendingWorkouts.needsSignIn(e)) break;
-          queue.fail(item.workout.id, e instanceof Error ? e.message : "Сервер не принял тренировку");
-        }
-      }
+      const { sent, storageError } = await queue.send(
+        async (workout) => (await api<{ workout: Workout }>("/api/workouts", "PUT", workout)).workout,
+        (workout) => callbacks.current.onSent(workout), manual,
+      );
+      setStorageError(storageError);
+      if (sent) callbacks.current.notify(sent === 1 ? "Тренировка отправлена" : `Отправлено тренировок: ${sent}`);
     } finally {
       busy.current = false;
       sync();
     }
-    if (sent) callbacks.current.notify(sent === 1 ? "Тренировка отправлена" : `Отправлено тренировок: ${sent}`);
   }, [queue, sync]);
 
-  const count = items.length;
+  const count = items.filter((i) => !i.error && !i.conflict).length;
   useEffect(() => {
     if (!count) return;
     const retry = () => void flush();
@@ -67,5 +67,5 @@ export function usePendingWorkouts(
     return saved;
   }, [queue, sync]);
 
-  return { items, ids: useMemo(() => new Set(items.map((i) => i.workout.id)), [items]), enqueue, flush, queue, sync };
+  return { items, storageError, ids: useMemo(() => new Set(items.map((i) => i.workout.id)), [items]), enqueue, flush, queue, sync };
 }

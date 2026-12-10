@@ -69,7 +69,7 @@ function LiveDraftChip({ draft, timeZone }: { draft: Draft; timeZone?: string })
   return (
     <span className={`hero-live-timer${running ? " is-running" : ""}`}>
       <Clock size={13} aria-hidden="true" />
-      <span>{text}</span>
+      <span>{draft.idleReview ? `Автопауза · ${text}` : text}</span>
     </span>
   );
 }

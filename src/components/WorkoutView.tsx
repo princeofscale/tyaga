@@ -3,6 +3,8 @@ import { ExecutionIdentity } from "../domain/ExecutionIdentity";
 import { PreviousSets } from "../domain/PreviousSets";
 import { DELOAD_PRESETS, DeloadEngine, type DeloadMode } from "../domain/DeloadEngine";
 import { SetCompleteness, type MissingField } from "../domain/SetCompleteness";
+import { ManualSetEdits } from "../domain/ManualSetEdits";
+import Modal from "./Modal";
 import { WorkoutUndo } from "../domain/WorkoutUndo";
 import { WorkoutFlow, type WorkoutSetPosition } from "../domain/WorkoutFlow";
 import { SetPropagation, type SetFollowers } from "../domain/SetPropagation";
@@ -229,6 +231,7 @@ export default function WorkoutView({
     gymToggleRef.current?.focus({ preventScroll: true });
   }, [gymMode]);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
+  const [reviewWorkoutId, setReviewWorkoutId] = useState<string | null>(null);
   const [collapsedCards, setCollapsedCards] = useState<Record<string, boolean>>({});
   const [notesRevision, setNotesRevision] = useState(0);
   const [editingNote, setEditingNote] = useState<{
@@ -249,6 +252,7 @@ export default function WorkoutView({
     setPlateCalcTarget(null);
     setSwapTarget(null);
     setShowCancelConfirm(false);
+    setReviewWorkoutId(null);
     setEditingNote(null);
   }, [readOnly]);
   const cardIdentityKey = (entry: WorkoutExercise, ei: number) => entry.sets[0]?.id ?? `${entry.exerciseId}-${ei}`;
@@ -347,6 +351,7 @@ export default function WorkoutView({
   const restSeconds = draft?.workout.restSeconds ?? settings.restSeconds;
   const exercises = draft?.workout.exercises;
   const flow = useMemo(() => new WorkoutFlow(exercises ?? []), [exercises]);
+  const uncheckedEdits = useMemo(() => ManualSetEdits.unchecked(flow.positions, draft?.manualSetEdits), [flow, draft?.manualSetEdits]);
   const previous = useMemo(
     () =>
       new Map(
@@ -834,12 +839,9 @@ export default function WorkoutView({
 
     const targetEx = w.exercises[ei];
     const targetSet = targetEx.sets[si];
-    const next = patch.done ? flow.after(targetSet.id)?.position : undefined;
-    const isSupersetTransition =
-      patch.done &&
-      targetEx?.supersetId &&
-      w.exercises[ei + 1]?.supersetId === targetEx.supersetId &&
-      w.exercises[ei + 1].sets.some((s) => !s.warmup && !s.done);
+    const transition = patch.done ? flow.after(targetSet.id) : undefined;
+    const next = transition?.position;
+    const isSupersetTransition = transition?.shortTransition === true;
     const workingIdx = targetEx.sets.slice(0, si).filter((s) => !s.warmup).length;
     const laidRest =
       activeLaidPlan && activeLaidPeriodization && !targetSet.warmup
@@ -874,6 +876,7 @@ export default function WorkoutView({
 
     update({
       ...draft,
+      manualSetEdits: ManualSetEdits.record(draft.manualSetEdits, targetEx.exerciseId, targetSet, patch),
       ...(shouldAutoResume
         ? {
             restored: false,
@@ -1442,7 +1445,10 @@ export default function WorkoutView({
         onToggleClock={toggleSessionClock}
         onMinimize={onMinimize}
         onRequestDiscard={requestDiscard}
-        onSave={onSave}
+        onSave={() => {
+          if (uncheckedEdits.length) setReviewWorkoutId(w.id);
+          else onSave();
+        }}
         onSaveAsTemplate={onSaveAsTemplate ? () => void handleSaveAsTemplate() : undefined}
         savingTemplate={savingTemplate}
         notificationState={notificationState}
@@ -2540,7 +2546,7 @@ export default function WorkoutView({
                 <div className="connector-line" />
                 <span className="connector-tag">
                   <Zap size={12} className="text-accent" aria-hidden="true" />
-                  Суперсет · без отдыха
+                  Суперсет · 15 с на переход
                 </span>
                 <div className="connector-line" />
               </div>
@@ -2608,6 +2614,36 @@ export default function WorkoutView({
         {announcement}
       </span>
 
+      {!readOnly && reviewWorkoutId === w.id && (
+        <Modal title="Есть неотмеченные подходы" onClose={() => setReviewWorkoutId(null)}>
+          <p>Ты менял эти подходы, но не отметил их. В итог тренировки они не войдут.</p>
+          <ul>
+            {uncheckedEdits.map(({ entry, set, number }) => (
+              <li key={set.id}>{entryName(entry)} · {set.warmup ? "разминка" : "подход"} {number}: {previousLabel(entry, set)}{set.rir != null ? ` · RIR ${fmt(set.rir)}` : ""}{set.distanceKm != null ? ` · ${fmt(set.distanceKm)} км` : ""}</li>
+            ))}
+          </ul>
+          <div className="modal-actions">
+            <button type="button" className="button primary" data-autofocus onClick={() => {
+              setReviewWorkoutId(null);
+              const first = uncheckedEdits[0];
+              if (!first) return;
+              if (gymMode) selectGymSet(first.set.id);
+              else {
+                const key = cardIdentityKey(first.entry, first.exerciseIndex);
+                setCollapsedCards((cards) => ({ ...cards, [key]: false }));
+                setActiveSetKey(first.set.id);
+              }
+              requestAnimationFrame(() => {
+                screenRef.current?.querySelector<HTMLButtonElement>(`[data-set-id="${CSS.escape(first.set.id)}"] button[aria-pressed]`)?.focus();
+              });
+            }}>Вернуться к подходам</button>
+            <button type="button" className="button secondary" disabled={saving} onClick={() => {
+              setReviewWorkoutId(null);
+              onSave();
+            }}>Завершить без отметки</button>
+          </div>
+        </Modal>
+      )}
       <WorkoutModals
         readOnly={readOnly}
         draft={draft}

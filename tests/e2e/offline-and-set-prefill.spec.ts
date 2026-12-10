@@ -442,13 +442,11 @@ const comeBack = (page: Page) => page.evaluate(() => window.dispatchEvent(new Ev
 
 /** Запись тренировки — единственный отказывающий запрос: журнал, профиль и остальное отвечают как обычно. */
 async function workoutsLink(page: Page) {
-  const state = { mode: "down" as "down" | "up" | "conflict", puts: 0, attempts: 0 };
+  const state = { mode: "down" as "down" | "up", puts: 0, attempts: 0 };
   await page.route("**/api/workouts", async (route) => {
     if (route.request().method() !== "PUT") return route.fallback();
     state.attempts++;
     if (state.mode === "down") return route.abort("internetdisconnected");
-    if (state.mode === "conflict")
-      return route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "Тренировка изменена на другом устройстве", current: null }) });
     state.puts++;
     return route.fallback();
   });
@@ -538,31 +536,42 @@ test.describe("Доработка 2 / R03-REQ04: очередь отправки
     expect(f.workouts.filter((w) => w.id === queued.id)).toHaveLength(1);
   });
 
-  test("отказ сервера (409) — данные не теряются: понятная ошибка, тренировка остаётся в очереди, «Отправить сейчас» потом уходит", async ({ page }) => {
-    const f = await round01Fixture(page);
-    const link = await workoutsLink(page);
-    await oneSet(page);
-    await finish(page).click();
-    await expect(page.locator(".pending-banner")).toContainText("Ждёт отправки: 1");
-    link.mode = "conflict";
-    await comeBack(page);
-    const banner = page.locator(".pending-banner");
-    await expect(banner).toContainText("Сервер не принял: Тренировка изменена на другом устройстве");
-    await expect(banner).toContainText("осталась на устройстве");
-    expect(await stored(page, PENDING_KEY)).not.toBeNull();
+  for (const deleted of [false, true]) test(`409 офлайн-правки: ${deleted ? "удалённая запись → отдельная копия" : "сравнение → оставить серверную"}`, async ({ page }) => {
+    const mine = { ...benchHistory()[0], revision: 1, notes: "Моя офлайн-правка жима" };
+    const server = { ...mine, revision: 2, notes: "Изменено на планшете" };
+    const f = await round01Fixture(page, { workouts: deleted ? [] : [server] });
+    if (!deleted) f.workouts[0].revision = 2;
+    let originalPuts = 0;
+    await page.route("**/api/workouts", (route) => {
+      if (route.request().method() !== "PUT" || route.request().postDataJSON().id !== mine.id) return route.fallback();
+      originalPuts++;
+      return route.fulfill({ status: 409, json: { error: "Конфликт", current: deleted ? null : server } });
+    });
+    await page.evaluate(({ key, workout }) => localStorage.setItem(key, JSON.stringify([{ workout, queuedAt: new Date().toISOString() }])), { key: PENDING_KEY, workout: mine });
+    await page.reload();
+    await expect(page.getByRole("button", { name: /^Сравнить версии:/ })).toBeVisible();
     await page.reload();
     await nav(page, "История").click();
-    await expect(page.locator(".session-item .pending-badge")).toHaveText("Ждёт отправки");
-    // Молча отказ не повторяется: пока человек не нажал, лишних запросов нет.
-    const attempts = link.attempts;
-    await comeBack(page);
-    await page.waitForTimeout(400);
-    expect(link.attempts).toBe(attempts);
-    link.mode = "up";
-    await page.getByRole("button", { name: "Отправить сейчас", exact: true }).click();
-    await expect.poll(() => f.savedBodies.length).toBe(1);
+    await page.locator(".session-item").filter({ hasText: "Сравнить версии" }).click();
+    const dialog = page.getByRole("dialog", { name: "Сравнить версии тренировки" });
+    await expect(dialog).toContainText(mine.notes);
+    await expect(dialog).toContainText(deleted ? "Запись удалена на сервере" : server.notes);
+    if (deleted) {
+      await dialog.getByRole("button", { name: "Сохранить мою отдельной копией" }).click();
+      await expect.poll(() => f.savedBodies.length).toBe(1);
+      expect(f.savedBodies[0]).toMatchObject({ notes: mine.notes, exercises: mine.exercises, duration: mine.duration, revision: 0 });
+      expect(f.savedBodies[0].id).not.toBe(mine.id);
+    } else {
+      await dialog.getByRole("button", { name: /Оставить серверную/ }).click();
+      expect(f.savedBodies).toEqual([]);
+    }
     await expect(page.locator(".pending-banner")).toHaveCount(0);
     await expect(page.locator(".session-item")).toHaveCount(1);
+    await expect(dialog).toHaveCount(0);
+    await page.reload();
+    expect(await stored(page, PENDING_KEY)).toBeNull();
+    expect(originalPuts).toBe(1);
+    expect(f.workouts).toHaveLength(1);
   });
 
   test("ожидающую тренировку нельзя править до отправки; её можно удалить — она снимается с очереди", async ({ page }) => {

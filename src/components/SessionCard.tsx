@@ -19,6 +19,7 @@ type Props = {
   currentYear: string;
   /** Тренировки, которые ещё ждут отправки на сервер. */
   pendingIds: Set<string>;
+  hasConflict?: boolean;
   /** Упражнения, где в этой тренировке побит прежний расчётный 1ПМ. */
   records?: string[];
   /** Общий вход экрана: уважает «уменьшить движение». */
@@ -34,6 +35,7 @@ const SessionCard = memo(function SessionCard({
   index = 0,
   currentYear,
   pendingIds,
+  hasConflict = false,
   records = [],
   enter,
   onOpen,
@@ -67,7 +69,7 @@ const SessionCard = memo(function SessionCard({
               {records.length > 1 ? `Рекорды · ${records.length}` : "Рекорд"}
             </span>
           ) : null}
-          {pendingIds.has(w.id) ? <span className="pending-badge">Ждёт отправки</span> : null}
+          {pendingIds.has(w.id) ? <span className="pending-badge">{hasConflict ? "Сравнить версии" : "Ждёт отправки"}</span> : null}
         </h3>
         <p>
           {w.exercises.length} упр. <span>·</span> {workingSets([w])} подх.{" "}

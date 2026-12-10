@@ -1,5 +1,10 @@
 @layer tokens, base, layout, components, screens, utilities;
 @layer screens {
+  .idle-clock-review { display: grid; gap: .75rem; padding: 1rem; margin-bottom: 1rem; }
+  .idle-clock-review :is(h2, p) { margin: 0; }
+  .idle-clock-review label { display: grid; gap: .3rem; max-width: 13rem; }
+  .idle-clock-review .button-group { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .idle-clock-review small { color: var(--muted); }
   .workout-detail-meta {
     display: flex;
     align-items: center;

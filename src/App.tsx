@@ -80,11 +80,14 @@ import { LaidDupPlan, LAID_WEEKS, type LaidAutoUpdate } from "./domain/LaidDupPl
 import { inferEnergyAndBodyweight } from "./domain/SmartCoach";
 import { LiveBroadcastPolicy, LiveStateBuilder } from "./domain/LiveSession";
 import { MuscleCoverage } from "./domain/MuscleCoverage";
-import { PendingWorkouts } from "./domain/PendingWorkouts";
+import { PendingWorkouts, type PendingDecision } from "./domain/PendingWorkouts";
+import PendingConflictModal from "./components/PendingConflictModal";
 import { SupplementsStore, type SupplementsState } from "./domain/Supplements";
 import { TrainingCalendar, calendarWeekday, type ScheduledTraining } from "./domain/TrainingCalendar";
 import { DAY_NAMES, TrainingProgram } from "./domain/TrainingProgram";
 import { VolumeLandmarksCalculator } from "./domain/VolumeLandmarks";
+import { WorkoutIdleClock } from "./domain/WorkoutIdleClock";
+import { IdleClockReview } from "./components/workout/IdleClockReview";
 import { WorkoutSession } from "./domain/WorkoutSession";
 import TodayDashboard from "./components/TodayDashboard";
 import SessionCard from "./components/SessionCard";
@@ -210,7 +213,34 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
       ),
     (text) => setNotice({ text, tone: "ok" }),
   );
-  const pendingError = pending.items.find((i) => i.error)?.error ?? "";
+  const [pendingConflictKey, setPendingConflictKey] = useState<string | null>(null);
+  const conflicts = pending.items.filter((i) => i.conflict);
+  const selectedConflict = conflicts.find((i) => i.conflict?.copyId === pendingConflictKey);
+  const sendable = pending.items.filter((i) => !i.conflict);
+  const pendingError = sendable.find((i) => i.error)?.error ?? "";
+  const resolvePending = (choice: PendingDecision) => {
+    if (!selectedConflict?.conflict) return "stale";
+    const result = pending.queue.resolve(selectedConflict, choice);
+    if (result === "failed") return result;
+    pending.sync();
+    if (result === "stale") { warn("Эта правка уже изменилась в другом окне."); return result; }
+    const id = selectedConflict.workout.id;
+    const current = selectedConflict.conflict.current;
+    const reconcile = (rows: Workout[]) => {
+      const existing = rows.find((w) => w.id === id);
+      if (current && existing && (existing.revision ?? 0) > (current.revision ?? 0)) return rows;
+      const others = rows.filter((w) => w.id !== id);
+      return current ? [current, ...others].sort((a, b) => b.date.localeCompare(a.date)) : others;
+    };
+    setWorkouts(reconcile);
+    const snapshot = offlineSnapshot.data(account.id);
+    if (snapshot) offlineSnapshot.saveData(account.id, { ...snapshot, workouts: reconcile(snapshot.workouts) });
+    if (choice === "copy") {
+      setToast("Копия сохранена на устройстве и ждёт отправки.");
+      void pending.flush();
+    } else setToast(current ? "Оставлена версия сервера." : "Запись оставлена удалённой.");
+    return result;
+  };
   const mutationQueue = useMemo(() => new OfflineMutationQueue(account.id), [account.id]);
   const [queuedMutations, setQueuedMutations] = useState(() => mutationQueue.read().length);
   const hasLoadedRef = useRef(false);
@@ -688,19 +718,30 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     [canEditWorkout],
   );
 
+  const editTimedDraft = useCallback((change: SetStateAction<Draft | null>) => {
+    const now = Date.now();
+    updateWorkoutDraft((previous) => {
+      if (!previous) return previous;
+      const next = typeof change === "function" ? change(previous) : change;
+      return next && next !== previous && next.workout.id === previous.workout.id && next.startedAt === previous.startedAt
+        ? WorkoutIdleClock.edited(previous, next, now) : previous;
+    });
+  }, [updateWorkoutDraft]);
+
   useEffect(() => {
     if (!hasDraft || workoutReadOnly) return;
     const checkpoint = () =>
       updateWorkoutDraft((d) => (d ? checkpointDraft(d, Date.now(), false) : d));
-    const onVisibility = () => {
-      updateWorkoutDraft((d) => (d ? checkpointDraft(d, Date.now(), false) : d));
-    };
     const id = setInterval(checkpoint, 15000);
-    document.addEventListener("visibilitychange", onVisibility);
+    document.addEventListener("visibilitychange", checkpoint);
+    window.addEventListener("pageshow", checkpoint);
+    window.addEventListener("focus", checkpoint);
     window.addEventListener("pagehide", checkpoint);
     return () => {
       clearInterval(id);
-      document.removeEventListener("visibilitychange", onVisibility);
+      document.removeEventListener("visibilitychange", checkpoint);
+      window.removeEventListener("pageshow", checkpoint);
+      window.removeEventListener("focus", checkpoint);
       window.removeEventListener("pagehide", checkpoint);
     };
   }, [hasDraft, workoutReadOnly, updateWorkoutDraft]);
@@ -747,7 +788,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
   const restNotification = useRestNotifications(
     account.id,
     draft,
-    updateWorkoutDraft,
+    editTimedDraft,
     () => go("workout"),
     view === "workout" && !workoutReadOnly,
     tabs.role === "owner",
@@ -784,13 +825,14 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
   useHistoryNavigation({
     layered:
       view !== "overview" ||
-      !!(modal || detail || exerciseDetail || deleteId || (conflict && draft)),
+      !!(modal || detail || exerciseDetail || deleteId || selectedConflict || (conflict && draft)),
     draft,
     onStartEmpty: () => start([]),
     onSetView: setView,
     onSetProgressTab: setProgressTab,
     onCloseTopLayer: () => {
-      if (conflict && draft) setConflict(null);
+      if (selectedConflict) setPendingConflictKey(null);
+      else if (conflict && draft) setConflict(null);
       else if (exerciseDetail) setExerciseDetail(null);
       else if (deleteId) setDeleteId(null);
       else if (detail) setDetail(null);
@@ -810,7 +852,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
       draft.workout.exercises.length >= 30
     )
       return;
-    setDraft((d) =>
+    editTimedDraft((d) =>
       d
         ? {
             ...d,
@@ -1009,6 +1051,11 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
 
   const saveWorkout = async () => {
     if (!draft || saving) return;
+    if (draft.idleReview || WorkoutIdleClock.due(draft, Date.now())) {
+      updateWorkoutDraft((d) => d ? WorkoutIdleClock.pause(d) : d);
+      go("workout");
+      return;
+    }
     const stillEditing = tabs.guardEdit();
     if (!stillEditing) return;
     setSaving(true);
@@ -1156,10 +1203,18 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
   const deleteWorkout = async () => {
     if (!deleteId || saving) return;
     if (pending.ids.has(deleteId)) {
-      pending.queue.remove(deleteId);
+      const observed = pending.items.find((i) => i.workout.id === deleteId)!;
+      const result = pending.queue.remove(deleteId, observed.queuedAt);
+      if (result === "failed") { warn("Не удалось удалить запись из очереди на устройстве."); return; }
       pending.sync();
       setDeleteId(null);
       setDetail(null);
+      if (result === "stale") {
+        const linked = pending.queue.list().find((i) => i.workout.id === deleteId)?.conflict;
+        if (linked) setPendingConflictKey(linked.copyId);
+        else warn("Запись уже изменилась. Проверь историю.");
+        return;
+      }
       setToast("Тренировка удалена");
       return;
     }
@@ -1317,8 +1372,13 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
       records={records}
       currentYear={currentYear}
       pendingIds={pending.ids}
+      hasConflict={conflicts.some((i) => i.workout.id === w.id)}
       enter={enter}
-      onOpen={setDetail}
+      onOpen={(workout) => {
+        const linked = conflicts.find((i) => i.workout.id === workout.id)?.conflict;
+        if (linked) setPendingConflictKey(linked.copyId);
+        else setDetail(workout);
+      }}
       onRepeat={onRepeatWorkout}
     />
   );
@@ -1399,7 +1459,16 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                 </button>
               </div>
             ) : null}
-            {pending.items.length ? (
+            {selectedConflict && <PendingConflictModal key={pendingConflictKey} item={selectedConflict} onDecide={resolvePending} onClose={() => setPendingConflictKey(null)} />}
+            {conflicts.map((item) => (
+              <div className="error-banner pending-banner" role="status" key={item.workout.id}>
+                <Info size={18} />
+                <span>{item.workout.name} · {item.workout.date}. {item.conflict?.current ? "Запись изменена на сервере." : "Запись удалена на сервере."} Местная правка сохранена.</span>
+                <button className="text-button" aria-label={`Сравнить версии: ${item.workout.name}, ${item.workout.date}`} onClick={() => setPendingConflictKey(item.conflict!.copyId)}>Сравнить версии</button>
+              </div>
+            ))}
+            {pending.storageError && <p className="error-banner" role="alert">Не удалось обновить очередь на устройстве. Проверь доступ к хранилищу и повтори отправку.</p>}
+            {sendable.length ? (
               <div
                 className={
                   pendingError ? "error-banner pending-banner" : "offline-banner pending-banner"
@@ -1408,9 +1477,9 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
               >
                 <Info size={18} />
                 <span>
-                  {pending.items.length === 1
+                  {sendable.length === 1
                     ? "Ждёт отправки: 1 тренировка."
-                    : `Ждут отправки: ${pending.items.length}.`}{" "}
+                    : `Ждут отправки: ${sendable.length}.`}{" "}
                   {pendingError
                     ? `Сервер не принял: ${pendingError.replace(/[.\s]+$/, "")}. Тренировка осталась на устройстве.`
                     : "Она сохранена на устройстве и уйдёт сама, когда появится связь."}
@@ -1593,10 +1662,14 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                         </div>
                       </div>
                     ) : null}
+                    {draft?.idleReview && !workoutReadOnly && (
+                      <IdleClockReview key={`${draft.workout.id}:${draft.activity?.at}`} elapsedMs={draft.clock.elapsedMs}
+                        onResolve={(minutes, resume) => updateWorkoutDraft((d) => d ? WorkoutIdleClock.resolve(d, minutes, resume, Date.now()) : d)} />
+                    )}
                     <section
                       className="workout-edit-frame"
                       ref={workoutFrame}
-                      inert={workoutReadOnly}
+                      inert={workoutReadOnly || !!draft?.idleReview}
                       tabIndex={-1}
                       aria-label="Редактор тренировки"
                     >
@@ -1611,7 +1684,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                         onOpenRestNotifications={() => setModal("rest_notifications")}
                         draft={draft}
                         readOnly={workoutReadOnly}
-                        update={updateWorkoutDraft}
+                        update={editTimedDraft}
                         settings={settings}
                         history={workouts}
                         saving={saving}

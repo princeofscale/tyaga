@@ -29,6 +29,16 @@ test("Ответ 400 не удаляет незавершённые подход
   const finish = page.getByRole("button", { name: "Завершить тренировку", exact: true });
   await title.fill("");
   await finish.click();
+  const review = page.getByRole("dialog", { name: "Есть неотмеченные подходы" });
+  const confirm = review.getByRole("button", { name: "Завершить без отметки" });
+  await expect(review).toContainText(`${SQUAT} · подход 1: 72 × 7`);
+  await expect(review).not.toContainText(`${SQUAT} · подход 2`); // Проставлен автоматически.
+  await expect(review).not.toContainText(`${BENCH} · подход 1`); // Уже выполнен.
+  await review.getByRole("button", { name: "Вернуться к подходам" }).click();
+  expect(fixture.savedBodies).toHaveLength(0);
+  await expect(benchWeight).toHaveValue("65");
+  await finish.click();
+  await confirm.click();
   await expect(page.getByRole("alert").filter({ hasText: VALIDATION_ERROR })).toBeVisible();
 
   const expectDraftRows = async () => {
@@ -44,6 +54,8 @@ test("Ответ 400 не удаляет незавершённые подход
 
   await title.fill("Проверка сохранения");
   await finish.click();
+  await expect(review).toContainText(`${SQUAT} · подход 1: 72 × 7`);
+  await confirm.click();
   await expect(page.getByRole("heading", { name: "История тренировок", exact: true })).toBeVisible();
   expect(fixture.savedBodies).toHaveLength(1);
   expect(fixture.savedBodies[0].exercises).toMatchObject([
