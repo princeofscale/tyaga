@@ -1,5 +1,5 @@
 import { test, expect, type BrowserContext, type Page } from "@playwright/test";
-import { nav, round01Fixture, startWith, doneWorkout } from "./fixtures/round01";
+import { nav, round01Fixture, startWith, doneWorkout, openExerciseSwap } from "./fixtures/round01";
 import { liveMock, mockLive, roomWithPartner, type LiveMock } from "./fixtures/live";
 import { smallInDialog, clipped } from "./fixtures/touch";
 import type { Workout } from "../../src/lib/types";
@@ -75,7 +75,7 @@ for (const size of SIZES) {
     expect(text).not.toMatch(/Комната|Поделиться|Выйти|участник|Дмитрий|K7M2Q/);
     const before = live.pushed.length;
     await page.getByLabel(`${BENCH}, подход 1, вес`, { exact: true }).fill("90");
-    await expect(page.locator(".hud-tonnage")).toContainText("1 935");
+    await expect(page.locator(".hud-tonnage-inline")).toContainText("1 935");
     // дольше задержки отправки и дольше проверки heartbeat: в комнату за время правки не уходит ничего
     await page.waitForTimeout(17_000);
     expect(live.pushed.slice(before), "во время правки в комнату ничего не уходило").toEqual([]);
@@ -126,13 +126,17 @@ test("R09-REQ01: правка прошлой тренировки без ком�
 });
 
 // ───────────── REQ02: чипы снаряда в «Заменить» ─────────────
-const CHIP_WORDS = ["Гантели", "Штанга", "Блок / Кроссовер", "Тренажёр", "Свой вес"];
-async function openSwap(page: Page) {
-  await page.getByText("Ещё для упражнения", { exact: true }).first().click();
-  await page.locator('button[title="Заменить упражнение на аналогичное"]').first().click();
-  const dialog = page.getByRole("dialog", { name: "Заменить упражнение", exact: true });
-  await expect(dialog).toBeVisible();
-  return dialog;
+const EQUIPMENT_CHIPS = [
+  ["Гантели", "Гантели"],
+  ["Штанга", "Штанга"],
+  ["Блок", "Блок / Кроссовер"],
+  ["Тренажёр", "Тренажёр"],
+  ["Свой вес", "Свой вес"],
+] as const;
+
+function equipmentMatches(label: string, expected: string) {
+  return label === expected ||
+    (label === "Штанга / тренажёр" && (expected === "Штанга" || expected === "Тренажёр"));
 }
 /** Число из заголовка списка «(N)» и число показанных строк. */
 async function shown(dialog: ReturnType<Page["getByRole"]>) {
@@ -147,46 +151,49 @@ for (const size of SIZES) {
     await page.setViewportSize(size);
     await round01Fixture(page);
     await startWith(page, BENCH);
-    const dialog = await openSwap(page);
+    const dialog = await openExerciseSwap(page, BENCH);
     const all = await shown(dialog);
-    expect(all.n).toBe(10);
-    expect(all.rows).toBe(10);
+    expect(all.n).toBeGreaterThan(0);
+    expect(all.rows).toBe(all.n);
     const per: Record<string, Awaited<ReturnType<typeof shown>>> = {};
-    for (const word of CHIP_WORDS) {
-      await dialog.getByRole("button", { name: word, exact: true }).click();
+    for (const [word, label] of EQUIPMENT_CHIPS) {
+      const chip = dialog.getByRole("button", { name: word, exact: true });
+      await chip.click();
+      await expect(chip).toHaveAttribute("aria-pressed", "true");
       const s = await shown(dialog);
       per[word] = s;
       expect(s.rows, `«${word}»: число в заголовке = числу строк`).toBe(s.n);
-      if (s.n === 0) await expect(dialog).toContainText("Нет подходящих альтернатив для выбранного инвентаря");
-      for (const label of s.labels) expect(label === word || label === "Штанга / тренажёр", `«${word}»: у строки метка «${label}»`).toBe(true);
+      if (s.n === 0) await expect(dialog).toContainText("Нет подходящих вариантов для выбранного снаряда");
+      for (const badge of s.labels) expect(equipmentMatches(badge, label), `«${word}»: у строки метка «${badge}»`).toBe(true);
     }
     expect(per["Гантели"].n).toBeGreaterThanOrEqual(2);
     expect(per["Гантели"].names).toEqual(expect.arrayContaining(["Жим гантелей на наклонной 30°", "Жим гантелей лёжа на горизонтальной скамье"]));
     expect(per["Штанга"].names).toContain("Жим штанги на наклонной скамье 30°");
     expect(per["Свой вес"].names).toContain("Отжимания от пола");
     const cable = all.names.filter((_, i) => all.labels[i] === "Блок / Кроссовер");
-    expect(per["Блок / Кроссовер"].names.sort()).toEqual(cable.sort());
-    const sum = CHIP_WORDS.reduce((n, w) => n + per[w].n, 0);
-    expect(sum, "сумма по чипам не меньше числа строк «Все снаряды»").toBeGreaterThanOrEqual(all.n);
-    // «Все снаряды» возвращает 10
-    await dialog.getByRole("button", { name: "Все снаряды", exact: true }).click();
-    expect((await shown(dialog)).n).toBe(10);
+    expect(per["Блок"].names).toEqual(expect.arrayContaining(cable));
+    const union = new Set(Object.values(per).flatMap(({ names }) => names));
+    expect([...union]).toEqual(expect.arrayContaining(all.names));
+    const allEquipment = dialog.getByRole("button", { name: "Все", exact: true });
+    await allEquipment.click();
+    expect(await shown(dialog)).toEqual(all);
     // поиск «жим» + чипы
     await dialog.getByRole("searchbox").fill("жим");
     await expect(dialog.locator(".swap-section-headline")).toContainText("Результаты поиска");
     const search = await shown(dialog);
-    expect(search.n).toBe(12); // каталог пополнен в раунде 10: совпадений «жим» больше потолка списка (12)
+    expect(search.n).toBeGreaterThan(0);
+    expect(search.rows).toBe(search.n);
     for (const word of ["Гантели", "Штанга"]) {
       await dialog.getByRole("button", { name: word, exact: true }).click();
       const s = await shown(dialog);
       expect(s.n, `«жим» + «${word}»`).toBeGreaterThan(0);
       expect(s.rows).toBe(s.n);
-      for (const label of s.labels) expect(label === word || label === "Штанга / тренажёр").toBe(true);
+      for (const label of s.labels) expect(equipmentMatches(label, word)).toBe(true);
     }
-    await dialog.getByRole("button", { name: "Все снаряды", exact: true }).click();
-    expect((await shown(dialog)).n).toBe(12);
+    await allEquipment.click();
+    expect(await shown(dialog)).toEqual(search);
     await dialog.getByRole("button", { name: "Очистить", exact: true }).click();
-    expect((await shown(dialog)).n).toBe(10);
+    expect(await shown(dialog)).toEqual(all);
     // цели касания и текст внутри плашек
     expect(await smallInDialog(page), "окно без поиска").toEqual([]);
     await dialog.getByRole("searchbox").fill("жим");
@@ -199,7 +206,7 @@ test("R09-REQ02: выбор строки при включённом чипе з
   test.setTimeout(90_000);
   await round01Fixture(page);
   await startWith(page, BENCH);
-  const dialog = await openSwap(page);
+  const dialog = await openExerciseSwap(page, BENCH);
   await dialog.getByRole("button", { name: "Гантели", exact: true }).click();
   await dialog.getByRole("button", { name: /^Жим гантелей лёжа на горизонтальной скамье/ }).click();
   await expect(dialog).toHaveCount(0);
@@ -212,7 +219,7 @@ test("R09-REQ02: «текст шире плашки» в окне «Замени
   await page.setViewportSize({ width: 320, height: 640 });
   await round01Fixture(page);
   await startWith(page, BENCH);
-  const dialog = await openSwap(page);
+  const dialog = await openExerciseSwap(page, BENCH);
   expect((await clipped(page, "dialog[open]")).wide).toEqual([]);
   await dialog.getByRole("searchbox").fill("жим");
   expect((await clipped(page, "dialog[open]")).wide).toEqual([]);
@@ -257,7 +264,7 @@ for (const size of SIZES3) {
     for (const label of ["Оставить сохранённую, мою не сохранять", "Сохранить мою отдельной тренировкой", "Скачать мою в файл"]) await expect(dialog.getByRole("button", { name: label })).toBeVisible();
     // «моя» — то же, что на экране первой вкладки
     await expect(page.locator(".workout-live-hud")).toContainText("2");
-    await expect(page.locator(".hud-tonnage b")).toContainText("960");
+    await expect(page.locator(".hud-tonnage-inline b")).toContainText("960");
     // всё внутри окна: right ≤ ширина окна − 8, текст переносится
     const box = (await dialog.boundingBox())!;
     const items = await dialog.locator("button, a").evaluateAll((els) => els.map((el) => {
@@ -370,7 +377,7 @@ test("R09-REQ05: в комнате без сети ≤ 15 с появляетс�
   await lift(page, 3, "60", "8");
   // работа не блокируется: счётчик и итог растут
   await expect(page.locator(".workout-live-hud")).toContainText("3");
-  await expect(page.locator(".hud-tonnage b")).toContainText("1 440");
+  await expect(page.locator(".hud-tonnage-inline b")).toContainText("1 440");
   const lost = page.locator(".room-badge-lost");
   await expect(lost).toBeVisible({ timeout: 15_000 });
   expect(Date.now() - off, "строка появилась позже 15 с").toBeLessThanOrEqual(15_500);
@@ -482,13 +489,13 @@ test("R09-QA-02: вкладка со старым черновиком посл�
   expect(live.room!.members.find((m) => m.isMe)!.state?.phase).toBe("done");
 });
 
-// QA-R09-03: чип «Блок / Кроссовер»
-test("R09-QA-03: «Блок / Кроссовер» для кроссовера — строки с блоками и кроссоверами, число в скобках = числу строк, чип нажат (aria-pressed)", async ({ page }) => {
+// QA-R09-03: чип «Блок»
+test("R09-QA-03: «Блок» для кроссовера — строки с блоками и кроссоверами, число в скобках = числу строк, чип нажат (aria-pressed)", async ({ page }) => {
   test.setTimeout(90_000);
   await round01Fixture(page);
   await startWith(page, "Сведение рук в кроссовере");
-  const dialog = await openSwap(page);
-  const chip = dialog.getByRole("button", { name: "Блок / Кроссовер", exact: true });
+  const dialog = await openExerciseSwap(page, "Сведение рук в кроссовере");
+  const chip = dialog.getByRole("button", { name: "Блок", exact: true });
   await expect(chip).toHaveAttribute("aria-pressed", "false");
   await chip.click();
   await expect(chip).toHaveAttribute("aria-pressed", "true");

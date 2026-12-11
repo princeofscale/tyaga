@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { nav, round01Fixture, startWith, mark, doneWorkout } from "./fixtures/round01";
+import { nav, round01Fixture, startWith, mark, doneWorkout, openExerciseSwap } from "./fixtures/round01";
 import { smallTargets, clipped } from "./fixtures/touch";
 import type { Workout } from "../../src/lib/types";
 import { EXERCISES } from "../../src/lib/catalog";
@@ -29,11 +29,9 @@ function gobletHistory(): Workout {
   return w;
 }
 
-/** Открыть «Заменить» у первого упражнения и выбрать замену через поиск. */
-async function swapTo(page: Page, search: string, name: string) {
-  await page.getByText("Ещё для упражнения", { exact: true }).first().click();
-  await page.locator('button[title="Заменить упражнение на аналогичное"]').first().click();
-  const dialog = page.getByRole("dialog", { name: "Заменить упражнение", exact: true });
+/** Открыть «Заменить» у указанного упражнения и выбрать замену через поиск. */
+async function swapTo(page: Page, current: string, search: string, name: string) {
+  const dialog = await openExerciseSwap(page, current);
   await dialog.getByRole("searchbox").fill(search);
   await dialog.getByRole("button", { name: new RegExp(`^${name}`) }).first().click();
   await expect(dialog).toHaveCount(0);
@@ -49,8 +47,8 @@ for (const size of SIZES) {
     await startWith(page, SQUAT);
     await mark(page, 1, SQUAT, "95", "11");
     await expect(page.locator(".set-row.done")).toHaveCount(1);
-    await expect(page.locator(".hud-tonnage")).toContainText("1 045");
-    await swapTo(page, "гоблет", GOBLET);
+    await expect(page.locator(".hud-tonnage-inline")).toContainText("1 045");
+    await swapTo(page, SQUAT, "гоблет", GOBLET);
     await expect(page.getByText("Заменено: вес и отметки не перенесены — другое упражнение")).toBeVisible();
     for (const [n, kg, reps] of [[1, "10", "9"], [2, "10", "9"], [3, "10", "8"]] as const) {
       await expect(weightOf(page, GOBLET, n)).toHaveValue(kg);
@@ -60,7 +58,7 @@ for (const size of SIZES) {
     const hud = (await page.locator(".workout-live-hud").innerText()).replace(/\s+/g, " ");
     expect(hud).toContain("0 / 3");
     expect(hud).not.toContain("1 045");
-    expect(await page.locator(".hud-tonnage b").innerText()).toMatch(/^0\s*кг/);
+    expect(await page.locator(".hud-tonnage-inline b").innerText()).toMatch(/^0\s*кг/);
   });
 }
 
@@ -69,7 +67,7 @@ test("R08-REQ01: после «Завершить» в сохранённой т�
   const f = await round01Fixture(page, { workouts: [gobletHistory()] });
   await startWith(page, SQUAT);
   await mark(page, 1, SQUAT, "95", "11");
-  await swapTo(page, "гоблет", GOBLET);
+  await swapTo(page, SQUAT, "гоблет", GOBLET);
   await mark(page, 1, GOBLET, "10", "9");
   await page.getByRole("button", { name: "Завершить тренировку", exact: true }).click();
   await expect(page.getByRole("button", { name: "Завершить тренировку", exact: true })).toHaveCount(0);
@@ -91,7 +89,7 @@ for (const size of SIZES) {
     await startWith(page, BENCH);
     await expect(weightOf(page, BENCH, 1)).toHaveValue("80");
     await expect(weightOf(page, BENCH, 2)).toHaveValue("82.5");
-    await swapTo(page, "отжимания", PUSHUP);
+    await swapTo(page, BENCH, "отжимания", PUSHUP);
     for (const n of [1, 2, 3]) await expect(weightOf(page, PUSHUP, n)).toHaveValue(/^(|0)$/);
     const values = await page.locator(".workout-main input").evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
     expect(values).not.toContain("80");
@@ -105,7 +103,7 @@ test("R08-REQ01: замена на то же правило веса (штанг
   await round01Fixture(page);
   await startWith(page, BENCH);
   await mark(page, 1, BENCH, "80", "8");
-  await swapTo(page, "наклонной", "Жим штанги на наклонной скамье");
+  await swapTo(page, BENCH, "наклонной", "Жим штанги на наклонной скамье");
   await expect(page.getByText("Заменено: вес и отметки не перенесены")).toHaveCount(0);
   const name = "Жим штанги на наклонной скамье 30°";
   await expect(weightOf(page, name, 1)).toHaveValue("80");
@@ -118,21 +116,13 @@ const IDENTIFIERS = /\b(gym|quads|glutes|dumbbells|dumbbell|bodyweight|chest|tri
 /** Латинские слова, допустимые в окне: из названий каталога («EZ», «Smith»…) и сама марка «Smith». */
 const CATALOG_LATIN = new Set(EXERCISES.flatMap((e) => (e.name.match(/[A-Za-z]{3,}/g) ?? []).map((x) => x.toLowerCase())));
 
-async function openSwap(page: Page) {
-  await page.getByText("Ещё для упражнения", { exact: true }).first().click();
-  await page.locator('button[title="Заменить упражнение на аналогичное"]').first().click();
-  const dialog = page.getByRole("dialog", { name: "Заменить упражнение", exact: true });
-  await expect(dialog).toBeVisible();
-  return dialog;
-}
-
 for (const size of SIZES) {
   test(`R08-REQ02: окно «Заменить» — подписи снаряда и мышц по-русски, без gym / quads / dumbbells ${size.width}×${size.height}`, async ({ page }) => {
     test.setTimeout(120_000);
     await page.setViewportSize(size);
     await round01Fixture(page);
     await startWith(page, SQUAT);
-    const dialog = await openSwap(page);
+    const dialog = await openExerciseSwap(page, SQUAT);
     // блок «Текущее упражнение»
     await expect(dialog.locator(".swap-ex-meta")).toHaveText("Штанга · Квадрицепс, Ягодицы");
     const latin = async () => {

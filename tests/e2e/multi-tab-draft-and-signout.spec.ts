@@ -2,7 +2,7 @@ import { test, expect, type BrowserContext, type Page } from "@playwright/test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { nav, round01Fixture, startWith } from "./fixtures/round01";
+import { nav, round01Fixture, startWith, openExerciseSwap } from "./fixtures/round01";
 import { smallTargets, clipped } from "./fixtures/touch";
 import type { Draft } from "../../src/lib/draft";
 import type { PendingItem } from "../../src/domain/PendingWorkouts";
@@ -781,9 +781,7 @@ test("R11-REQ05: «Заменить» и «Добавить упражнение
   test.setTimeout(120_000);
   await round01Fixture(page);
   await startWith(page, BENCH);
-  await page.getByText("Ещё для упражнения", { exact: true }).first().click();
-  await page.locator('button[title="Заменить упражнение на аналогичное"]').first().click();
-  const swap = page.getByRole("dialog", { name: "Заменить упражнение", exact: true });
+  const swap = await openExerciseSwap(page, BENCH);
   for (const query of ["пек-дек", "пекдек", "peck", "бабочка", "reverse fly", "rear delt"]) {
     await swap.getByRole("searchbox").fill(query);
     await expect(swap.getByRole("button", { name: new RegExp(`^${REAR}`) }).first(), query).toBeVisible({ timeout: 1500 });

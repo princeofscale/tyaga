@@ -62,6 +62,10 @@ export function smallInDialog(page: Page, scope = "dialog[open]") {
     if (!rootEl) return [{ tag: "none", text: "окно не найдено", w: 0, h: 0, covered: false }];
     const out: { tag: string; text: string; w: number; h: number; covered: boolean }[] = [];
     rootEl.querySelectorAll<HTMLElement>("button, a, input:not([type=hidden]), select, summary").forEach((el) => {
+      // Chromium can give closed disclosure content a box even though it cannot be hit.
+      for (let ancestor = el.closest("details:not([open])"); ancestor; ancestor = ancestor.parentElement?.closest("details:not([open])") ?? null) {
+        if (!ancestor.querySelector(":scope > summary")?.contains(el)) return;
+      }
       const style = getComputedStyle(el);
       if (style.visibility === "hidden" || style.display === "none") return;
       const r = el.getBoundingClientRect();
