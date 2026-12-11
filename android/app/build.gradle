@@ -1,5 +1,23 @@
 apply plugin: 'com.android.application'
 
+// Keep Robolectric's SDK files in Gradle's cache, not on the app or test classpath.
+// Separate configurations prevent Gradle from picking only the newer version.
+def robolectricSdks = [
+    '15-robolectric-13954326-i7', // Runtime SDK (@Config(sdk=35)).
+    '16-robolectric-13921718-i7', // Compile-time resources with Robolectric 4.16.1.
+].collect { version ->
+    def sdk = configurations.detachedConfiguration(
+        dependencies.create("org.robolectric:android-all-instrumented:$version@jar")
+    )
+    sdk.transitive = false
+    sdk
+}
+def robolectricSdkDir = layout.buildDirectory.dir('robolectric-sdk')
+def prepareRobolectricSdk = tasks.register('prepareRobolectricSdk', Sync) {
+    from robolectricSdks
+    into robolectricSdkDir
+}
+
 android {
     namespace = "app.tyaga.journal"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -18,9 +36,9 @@ android {
     }
     testOptions {
         unitTests.includeAndroidResources = true
-        // Robolectric resolves the test SDK outside Gradle. Use the same Maven Central host.
         unitTests.all {
-            systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+            dependsOn prepareRobolectricSdk
+            systemProperty 'robolectric.dependency.dir', robolectricSdkDir.get().asFile.absolutePath
         }
     }
     signingConfigs {
