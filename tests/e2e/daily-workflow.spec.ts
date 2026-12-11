@@ -1,10 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { mockLive } from "./fixtures/live";
 import { mockImportRuns } from "./fixtures/importRuns";
-import {
-  TeamChallengeProgress,
-  type TeamChallenge,
-} from "../../src/domain/TeamChallenge";
 import { test, expect, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import { DEFAULT_SETTINGS, makeWorkout } from "../../src/lib/model";
@@ -77,8 +73,6 @@ async function fixture(page: Page, weights = weightFixture(), data = social()) {
       });
       return json({ profile });
     }
-    if (path === "/api/challenges" && method === "GET")
-      return json({ accountId: profile.id, challenges: [] });
     if (path === "/api/preferences") {
       return method === "PUT"
         ? json({
@@ -107,52 +101,6 @@ async function fixture(page: Page, weights = weightFixture(), data = social()) {
       });
       return json({ ok: true });
     }
-    if (path === "/api/friends/goal") {
-      data.me.weeklyTarget = r.postDataJSON().target;
-      return json({ ok: true });
-    }
-    if (path === "/api/friends/meetups" && method === "POST") {
-      const input = r.postDataJSON();
-      data.meetups!.push({
-        id: input.id,
-        hostId: data.me.id,
-        hostName: data.me.displayName,
-        name: input.name,
-        gym: input.gym,
-        startsAt: input.startsAt,
-        cancelled: false,
-        myResponse: "accepted",
-        participants: [
-          {
-            id: data.me.id,
-            displayName: "Саша",
-            response: "accepted",
-            gym: input.gym,
-          },
-          { id: "friend", displayName: "Дима", response: "invited", gym: "" },
-        ],
-      });
-      return json({ id: input.id });
-    }
-    if (path.startsWith("/api/friends/meetups/") && method === "PUT") {
-      const input = r.postDataJSON(),
-        room = data.meetups!.find((m) => m.id === path.split("/").at(-1))!;
-      if (input.action === "finish") {
-        const w = workouts.find((w) => w.id === input.workoutId)!;
-        room.myResponse = "finished";
-        Object.assign(room.participants[0], {
-          response: "finished",
-          summary: {
-            name: w.name,
-            duration: w.duration,
-            setsCount: 1,
-            volumeKg: 600,
-          },
-        });
-      }
-      if (input.action === "cancel") room.cancelled = true;
-      return json({ ok: true });
-    }
     unexpected.push(`${method} ${path}`);
     return json({ error: "Unmocked request; nothing forwarded" }, 503);
   });
@@ -164,7 +112,6 @@ async function fixture(page: Page, weights = weightFixture(), data = social()) {
     page.getByRole("heading", { name: "Сегодня", exact: true }),
   ).toBeVisible();
   return {
-    data,
     weights,
     workouts,
     profile,
@@ -331,82 +278,6 @@ test("undo survives reload and minimization, preserves edited sets and the tools
     page.getByLabel("Жим штанги лёжа, подход 1, повторы", { exact: true }),
   ).toBeFocused();
   await shot(page, "workout-input-390");
-  f.clean();
-});
-
-test.fixme("personal goals, meetup invitation, workout start and shared completion are connected", async ({
-  page,
-}) => {
-  // UI встреч (TrainingMeetups) снят из FriendsScreen в редизайне 03ff1d0 (см. docs/audit/AUDIT-2026-11-24.md P0-2).
-  const f = await fixture(page);
-  await nav(page, "Друзья").click();
-  await page.getByLabel("Моя цель на неделю", { exact: true }).fill("4");
-  await page
-    .getByRole("button", { name: "Сохранить цель", exact: true })
-    .click();
-  await expect(
-    page.getByLabel("Моя цель на неделю", { exact: true }),
-  ).toHaveValue("4");
-  await page
-    .getByRole("button", { name: "Позвать на тренировку", exact: true })
-    .click();
-  const dialog = page.getByRole("dialog", {
-    name: "Позвать на тренировку",
-    exact: true,
-  });
-  await dialog
-    .getByLabel("Название тренировки", { exact: true })
-    .fill("Вечерняя тренировка");
-  await dialog
-    .getByLabel("Дата и время", { exact: true })
-    .fill("2026-11-10T15:59");
-  await dialog.getByLabel("Твой зал", { exact: true }).fill("Зал у дома");
-  await dialog.getByLabel("Дима", { exact: true }).check();
-  await dialog
-    .getByRole("button", { name: "Отправить приглашение", exact: true })
-    .click();
-  await expect(dialog).not.toBeVisible();
-  await page
-    .getByRole("button", { name: "Начать вместе", exact: true })
-    .click();
-  await expect(
-    page.getByLabel("Название тренировки", { exact: true }),
-  ).toHaveValue("Вечерняя тренировка");
-  await page
-    .getByRole("button", { name: "Добавить упражнение", exact: true })
-    .click();
-  await page
-    .getByRole("button", { name: "Добавить Жим штанги лёжа", exact: true })
-    .click();
-  await page.getByRole("button", { name: "Готово", exact: true }).click();
-  await page
-    .getByLabel("Жим штанги лёжа, подход 1, вес", { exact: true })
-    .fill("60");
-  await page.getByLabel("Жим штанги лёжа, подход 1, повторы", { exact: true }).fill("8");
-  await page
-    .getByRole("button", {
-      name: "Отметить выполненным: Жим штанги лёжа, подход 1",
-      exact: true,
-    })
-    .click();
-  await page
-    .getByRole("button", { name: "Завершить тренировку", exact: true })
-    .click();
-  await expect(
-    page.getByRole("heading", { name: "История тренировок", exact: true }),
-  ).toBeVisible();
-  await nav(page, "Друзья").click();
-  await expect(
-    page.getByText("Общий итог: 1 участник", { exact: true }),
-  ).toBeVisible();
-  await shot(page, "meetup-1440");
-  await page.setViewportSize({ width: 390, height: 844 });
-  expect(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth - innerWidth,
-    ),
-  ).toBeLessThanOrEqual(1);
-  await shot(page, "meetup-390");
   f.clean();
 });
 
@@ -579,109 +450,6 @@ test("full restore previews weights and keeps existing conflicting dates unless 
   await openWeight(page);
   await expect(page.locator(".weight-history-row").first()).toContainText("80");
   await expect(page.locator(".weight-history-row")).toHaveCount(2);
-  f.clean();
-});
-
-test.fixme("four-week challenge creation, individual goals, compact friends layout and result card", async ({
-  page,
-}) => {
-  // UI челленджей (TeamChallenges) снят из FriendsScreen в редизайне 03ff1d0 (см. docs/audit/AUDIT-2026-11-24.md P0-2).
-  const f = await fixture(page),
-    rooms: TeamChallenge[] = [];
-  await page.route("**/api/challenges**", (route) => {
-    const req = route.request(),
-      input = req.method() === "GET" ? null : req.postDataJSON();
-    const json = (body: unknown) =>
-      route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(body),
-      });
-    if (req.method() === "GET")
-      return json({ accountId: f.data.me.id, challenges: rooms });
-    if (req.method() === "POST") {
-      rooms.push({
-        id: input.id,
-        name: input.name,
-        hostId: f.data.me.id,
-        startDate: input.startDate,
-        endDate: "2026-12-06",
-        today: "2026-11-10",
-        cancelled: false,
-        myResponse: "accepted",
-        participants: [
-          {
-            id: f.data.me.id,
-            displayName: "Саша",
-            response: "accepted",
-            target: input.target,
-            weeks: TeamChallengeProgress.weeks(
-              input.startDate,
-              "2026-11-10",
-              input.target,
-              [{ date: "2026-11-10", n: 2 }],
-            ),
-          },
-          { id: "friend", displayName: "Дима", response: "invited", target: 3 },
-        ],
-      });
-      return json({ id: input.id });
-    }
-    rooms[0].cancelled = true;
-    return json({ ok: true });
-  });
-  await nav(page, "Друзья").click();
-  await page
-    .getByRole("button", { name: "Создать челлендж", exact: true })
-    .click();
-  const dialog = page.getByRole("dialog", {
-    name: "Челлендж на четыре недели",
-    exact: true,
-  });
-  await dialog.getByLabel("Название", { exact: true }).fill("Ноябрь в ритме");
-  await dialog
-    .getByLabel("Начало — понедельник", { exact: true })
-    .fill("2026-11-09");
-  await dialog
-    .getByLabel("Моя цель: тренировок в неделю", { exact: true })
-    .fill("2");
-  await dialog.getByLabel("Дима", { exact: true }).check();
-  await dialog
-    .getByRole("button", { name: "Пригласить на четыре недели", exact: true })
-    .click();
-  await expect(dialog).toHaveCount(0);
-  const room = page.locator(".challenge-card");
-  await expect(room).toContainText("Ноябрь в ритме");
-  rooms[0].participants[1] = {
-    id: "friend",
-    displayName: "Дима",
-    response: "accepted",
-    target: 4,
-    weeks: TeamChallengeProgress.weeks("2026-11-09", "2026-11-10", 4, [
-      { date: "2026-11-10", n: 1 },
-    ]),
-  };
-  await page
-    .getByRole("button", { name: "Обновить челленджи", exact: true })
-    .click();
-  await expect(room).toContainText("4 в неделю");
-  await expect(room.locator(".challenge-score")).toContainText("1 / 8");
-  const download = page.waitForEvent("download");
-  await page
-    .getByRole("button", { name: "Моя карточка прогресса", exact: true })
-    .click();
-  expect((await download).suggestedFilename()).toMatch(/\.svg$/);
-  await shot(page, "challenges-1440");
-  await page.setViewportSize({ width: 390, height: 844 });
-  expect(
-    (await page.locator(".friends-hero").boundingBox())!.height,
-  ).toBeLessThan(120);
-  expect(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth - innerWidth,
-    ),
-  ).toBeLessThanOrEqual(1);
-  await shot(page, "challenges-390");
   f.clean();
 });
 
