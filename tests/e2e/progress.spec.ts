@@ -144,11 +144,19 @@ async function shot(page: Page, name: string) {
   });
 }
 async function noOverflow(page: Page) {
-  expect(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth - innerWidth,
-    ),
-  ).toBeLessThanOrEqual(1);
+  const { width, overflow, elements } = await page.evaluate(() => {
+    const width = document.documentElement.clientWidth;
+    const overflow = document.documentElement.scrollWidth - width;
+    const elements = overflow <= 1 ? [] : Array.from(document.querySelectorAll("main *"))
+      .filter((el) => {
+        const right = el.getBoundingClientRect().right;
+        return right > width + 1 && right <= width + overflow + 1;
+      })
+      .slice(0, 8)
+      .map((el) => `${el.tagName}.${el.getAttribute("class") ?? ""}`);
+    return { width, overflow, elements };
+  });
+  expect(overflow, `Переполнение страницы на ${width}px: ${elements.join(", ")}`).toBeLessThanOrEqual(1);
 }
 
 test("bodyweight: remote goal keeps a compact chart, long notes and point selection stay readable", async ({
@@ -168,6 +176,8 @@ test("bodyweight: remote goal keeps a compact chart, long notes and point select
   await expect(page.locator(".progress-chart-readout strong")).toContainText(
     "60,5",
   );
+  await page.setViewportSize({ width: 320, height: 844 });
+  await noOverflow(page);
   await page.getByLabel("Выбрать запись", { exact: true }).selectOption("2026-11-10");
   await expect(page.locator(".progress-chart-note")).toHaveText(weightNote);
   await expect(page.locator(".bw-history-note")).toHaveText(weightNote);

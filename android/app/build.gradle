@@ -18,6 +18,10 @@ android {
     }
     testOptions {
         unitTests.includeAndroidResources = true
+        // Robolectric resolves the test SDK outside Gradle. Use the same Maven Central host.
+        unitTests.all {
+            systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+        }
     }
     signingConfigs {
         release {
