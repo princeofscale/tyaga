@@ -333,8 +333,8 @@ for (const size of REST_SIZES) {
     expect(first.textRight, "последняя цифра правее левого края «−15»").toBeLessThanOrEqual(first.minusLeft);
     if (size.width === 360) expect(first.client).toBeGreaterThanOrEqual(102);
     if (size.width === 390) expect(first.client).toBeGreaterThanOrEqual(132);
-    // три «+15»: цифры по-прежнему целиком
-    for (let i = 0; i < 3; i++) await bar.getByRole("button", { name: "Плюс 15 секунд" }).click();
+    // три «+30»: цифры по-прежнему целиком
+    for (let i = 0; i < 3; i++) await bar.getByRole("button", { name: "Плюс 30 секунд" }).click();
     const grown = await measure();
     expect(grown.text).not.toBe(first.text);
     expect(grown.scroll).toBeLessThanOrEqual(grown.client);
@@ -347,7 +347,7 @@ for (const size of REST_SIZES) {
       return r;
     });
     expect(widest.scroll, "«08:88»").toBeLessThanOrEqual(widest.client);
-    for (const name of ["Минус 15 секунд", "Плюс 15 секунд", /^(Приостановить|Продолжить) таймер$/, "Пропустить отдых"]) {
+    for (const name of ["Минус 15 секунд", "Плюс 30 секунд", /^(Приостановить|Продолжить) таймер$/, "Пропустить отдых"]) {
       const b = (await bar.getByRole("button", { name }).boundingBox())!;
       expect(b.width, `${name}`).toBeGreaterThanOrEqual(43.99);
       expect(b.height, `${name}`).toBeGreaterThanOrEqual(43.99);

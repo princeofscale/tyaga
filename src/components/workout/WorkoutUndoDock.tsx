@@ -1,6 +1,7 @@
 import type { RefObject } from "react";
 import { AnimatePresence, m } from "motion/react";
 import { RotateCcw, Trash2, X } from "lucide-react";
+import { WorkoutRestTimer } from "../../domain/WorkoutRestTimer";
 import { WorkoutUndo } from "../../domain/WorkoutUndo";
 import type { Draft } from "../../lib/draft";
 import type { RestTimerState } from "../../services/RestTimerService";
@@ -20,7 +21,6 @@ type Props = {
   onEnableNotifications?: () => void;
   onUpdate: (draft: Draft) => void;
   onUndoError: (msg: string) => void;
-  onShiftRest: (seconds: number) => void;
   onAnnounce: (text: string) => void;
 };
 
@@ -39,7 +39,6 @@ export function WorkoutUndoDock({
   onEnableNotifications,
   onUpdate,
   onUndoError,
-  onShiftRest,
   onAnnounce,
 }: Props) {
   const lastRemoval = draft.removals?.at(-1);
@@ -115,26 +114,17 @@ export function WorkoutUndoDock({
         </AnimatePresence>
       </div>
       <WorkoutRestBar
-        draft={draft}
+        restUntil={draft.restUntil}
+        pausedRest={draft.pausedRest}
         restSeconds={restSeconds}
         restLabel={restLabel}
         soundEnabled={soundEnabled}
         reducedMotion={reducedMotion}
         notificationState={notificationState}
         onEnableNotifications={onEnableNotifications}
-        onShift={onShiftRest}
-        onTogglePause={(rem) =>
-          onUpdate(
-            draft.pausedRest !== null
-              ? {
-                  ...draft,
-                  restUntil: Date.now() + draft.pausedRest * 1000,
-                  pausedRest: null,
-                }
-              : { ...draft, pausedRest: rem, restUntil: null },
-          )
-        }
-        onSkip={() => onUpdate({ ...draft, restUntil: null, pausedRest: null })}
+        onShift={(seconds) => onUpdate(WorkoutRestTimer.shift(draft, seconds, Date.now()))}
+        onTogglePause={() => onUpdate(WorkoutRestTimer.togglePause(draft, Date.now()))}
+        onSkip={() => onUpdate(WorkoutRestTimer.stop(draft))}
         onAnnounce={onAnnounce}
       />
     </div>

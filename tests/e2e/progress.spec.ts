@@ -6,6 +6,8 @@ import { mkdir } from "node:fs/promises";
 import { makeWorkout, DEFAULT_SETTINGS } from "../../src/lib/model";
 import { DateText } from "../../src/domain/DateText";
 
+const weightNote = `После зала: ${"длиннаязаметка".repeat(10)}`;
+
 async function setup(page: Page, empty = false) {
   await page.clock.setFixedTime(new Date("2026-11-10T12:00:00Z"));
   const errors: string[] = [],
@@ -33,7 +35,7 @@ async function setup(page: Page, empty = false) {
     return w;
   });
   await page.addInitScript(
-    ({ id, empty }) => {
+    ({ id, empty, note }) => {
       const key = `tyaga-bodyweight:${id}`;
       if (localStorage.getItem(key) === null)
         localStorage.setItem(
@@ -52,7 +54,7 @@ async function setup(page: Page, empty = false) {
                     id: "two",
                     date: "2026-11-10",
                     weightKg: 61.5,
-                    note: "До ужина, после зала. Длинная заметка для проверки переноса текста без перекрытия графика.",
+                    note,
                     createdAt: 2,
                   },
                 ],
@@ -64,7 +66,7 @@ async function setup(page: Page, empty = false) {
           JSON.stringify({ targetWeightKg: 70, startWeightKg: 60.5 }),
         );
     },
-    { id: profile.id, empty },
+    { id: profile.id, empty, note: weightNote },
   );
   await page.route("**/api/**", (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -166,8 +168,15 @@ test("bodyweight: remote goal keeps a compact chart, long notes and point select
   await expect(page.locator(".progress-chart-readout strong")).toContainText(
     "60,5",
   );
+  await page.getByLabel("Выбрать запись", { exact: true }).selectOption("2026-11-10");
+  await expect(page.locator(".progress-chart-note")).toHaveText(weightNote);
+  await expect(page.locator(".bw-history-note")).toHaveText(weightNote);
   for (const width of [320, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: width < 960 ? 844 : 1080 });
+    for (const selector of [".progress-chart-note", ".bw-history-note"]) {
+      const overflow = await page.locator(selector).evaluate((el) => el.scrollWidth - el.clientWidth);
+      expect(overflow, `Перенос заметки (${selector}) на ${width}px`).toBeLessThanOrEqual(1);
+    }
     await noOverflow(page);
     if (width === 390 || width === 1440) await shot(page, `weight-${width}`);
   }

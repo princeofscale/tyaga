@@ -9,6 +9,7 @@ import { SetCompleteness, type MissingField } from "../domain/SetCompleteness";
 import { ManualSetEdits } from "../domain/ManualSetEdits";
 import Modal from "./Modal";
 import { WorkoutUndo } from "../domain/WorkoutUndo";
+import { WorkoutRestTimer } from "../domain/WorkoutRestTimer";
 import { WorkoutFlow, type WorkoutSetPosition } from "../domain/WorkoutFlow";
 import { SetPropagation, type SetFollowers } from "../domain/SetPropagation";
 import { WorkoutDiscard } from "../domain/WorkoutDiscard";
@@ -694,15 +695,9 @@ export default function WorkoutView({
           <div className="intra-autoreg-actions">
             {advice.rest !== undefined ? (
               <button type="button" className="button secondary" onClick={() => {
-                const seconds = advice.rest!;
-                const now = Date.now();
-                const sameTimer = draft.restFocus?.setId === next.id;
-                if (sameTimer && draft.pausedRest !== null) {
-                  update({ ...draft, pausedRest: Math.max(seconds, draft.pausedRest) });
-                } else {
-                  update({ ...draft, restFocus: { exerciseId: entry.exerciseId, setId: next.id },
-                    restUntil: Math.max(now + seconds * 1000, sameTimer ? draft.restUntil ?? 0 : 0), pausedRest: null });
-                }
+                update(WorkoutRestTimer.ensureMinimum(draft, advice.rest!, Date.now(), {
+                  exerciseId: entry.exerciseId, setId: next.id,
+                }));
                 setDismissedAutoreg((prev) => ({ ...prev, [key]: true }));
               }}>Дать полную паузу</button>
             ) : advice.decrease ? (() => {
@@ -911,7 +906,7 @@ export default function WorkoutView({
     if (set.done || set.laidV2?.startedAt || w.exercises.some((e) => e.sets.some((s) => !s.done && s.laidV2?.startedAt))) return;
     const laidV2 = LaidV2Log.begin(w, entry, set, Date.now());
     update({
-      ...draft, restUntil: null, pausedRest: null,
+      ...WorkoutRestTimer.stop(draft),
       workout: { ...w, exercises: w.exercises.map((e, i) => i === ei ? { ...e, sets: e.sets.map((s, j) => j === si ? { ...s, laidV2 } : s) } : e) },
     });
   };
@@ -986,13 +981,17 @@ export default function WorkoutView({
       draft.restored === true &&
       draft.clock.runningSince === null;
 
+    const now = Date.now();
+    const nextDraft = patch.done ? WorkoutRestTimer.start(draft, effectiveRest, now,
+      next ? { exerciseId: next.entry.exerciseId, setId: next.set.id } : undefined,
+    ) : draft;
     update({
-      ...draft,
+      ...nextDraft,
       manualSetEdits: ManualSetEdits.record(draft.manualSetEdits, targetEx.exerciseId, targetSet, patch),
       ...(shouldAutoResume
         ? {
             restored: false,
-            clock: { ...draft.clock, runningSince: Date.now() },
+            clock: { ...draft.clock, runningSince: now },
           }
         : {}),
       workout: {
@@ -1011,13 +1010,6 @@ export default function WorkoutView({
             : e,
         ),
       },
-      ...(patch.done
-        ? {
-            restFocus: next ? { exerciseId: next.entry.exerciseId, setId: next.set.id } : undefined,
-            restUntil: Date.now() + effectiveRest * 1000,
-            pausedRest: null,
-          }
-        : {}),
     });
     return next;
   };
@@ -1518,15 +1510,6 @@ export default function WorkoutView({
     if (WorkoutDiscard.needsConfirmation(draft)) setShowCancelConfirm(true);
     else onDiscard();
   };
-  const shiftRest = (seconds: number) =>
-    update(
-      draft.pausedRest !== null
-        ? { ...draft, pausedRest: Math.max(0, draft.pausedRest + seconds) }
-        : {
-            ...draft,
-            restUntil: Math.max(Date.now(), draft.restUntil ?? 0) + seconds * 1000,
-          },
-    );
   const modeSwitch = (
     <button
       ref={gymToggleRef}
@@ -2781,7 +2764,6 @@ export default function WorkoutView({
         }}
         onUpdate={update}
         onUndoError={setUndoError}
-        onShiftRest={shiftRest}
         onAnnounce={setAnnouncement}
       />
       <span className="sr-only" role="status" aria-live="polite">
