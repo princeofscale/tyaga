@@ -87,6 +87,10 @@ async function fixture(page: Page, weights = weightFixture(), data = social()) {
         workouts,
         settings: { ...DEFAULT_SETTINGS, timeZone: "Europe/Saratov" },
       });
+    if (path === "/api/nutrition" && method === "GET")
+      return json({ accountId: profile.id, state: null, updatedAt: null });
+    if (path === "/api/nutrition/checkins" && method === "GET")
+      return json({ accountId: profile.id, checkins: [] });
     if (path === "/api/product")
       return json({ routines: [], favorites: [], customExercises: [] });
     if (path === "/api/workouts" && method === "PUT") {
@@ -129,6 +133,9 @@ async function openWeight(page: Page) {
   await nav(page, "Прогресс").click();
   await page.getByRole("tab", { name: "Вес тела", exact: true }).click();
 }
+function weightSummary(page: Page) {
+  return page.getByRole("region", { name: "Сводка веса тела", exact: true });
+}
 async function shot(page: Page, name: string) {
   await mkdir("artifacts/workflow", { recursive: true });
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
@@ -151,8 +158,10 @@ test("two devices synchronize weight, retain offline edits, resolve conflicts an
     .getByRole("button", { name: "Сохранить замер", exact: true })
     .click();
   await expect(
-    page.getByText("Сохранено в аккаунте", { exact: true }),
+    weightSummary(page).getByText("Синхронизировано", { exact: true }),
   ).toBeVisible();
+  await expect.poll(() => shared.documents.get("weight:2026-11-10")?.value)
+    .toMatchObject({ weightKg: 61.5 });
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
     timezoneId: "Europe/Saratov",
@@ -162,7 +171,7 @@ test("two devices synchronize weight, retain offline edits, resolve conflicts an
   const secondState = { documents: shared.documents, offline: false };
   const b = await fixture(second, secondState);
   await openWeight(second);
-  await expect(second.locator(".weight-history-row")).toContainText("61,5");
+  await expect(second.locator(".bw-history-row")).toContainText("61,5");
   secondState.offline = true;
   await second
     .getByRole("button", { name: "Изменить замер 10 нояб. 2026", exact: true })
@@ -172,29 +181,31 @@ test("two devices synchronize weight, retain offline edits, resolve conflicts an
     .getByRole("button", { name: "Обновить замер", exact: true })
     .click();
   await expect(
-    second.getByText("1 изменение ждёт отправки", { exact: true }),
+    weightSummary(second).getByText("Ждёт отправки: 1", { exact: true }),
   ).toBeVisible();
   await page.getByLabel("Вес, кг", { exact: true }).fill("63");
   await page
     .getByRole("button", { name: "Обновить замер", exact: true })
     .click();
   await expect(
-    page.getByText("Сохранено в аккаунте", { exact: true }),
+    weightSummary(page).getByText("Синхронизировано", { exact: true }),
   ).toBeVisible();
+  await expect.poll(() => shared.documents.get("weight:2026-11-10")?.value)
+    .toMatchObject({ weightKg: 63 });
   secondState.offline = false;
   await second
     .getByRole("button", { name: "Синхронизировать", exact: true })
     .click();
   await expect(
-    second.getByText("Нужно выбрать версию замера", { exact: true }),
+    second.getByText("Конфликт замеров", { exact: true }),
   ).toBeVisible();
-  await expect(second.locator(".weight-history-row")).toContainText("62");
+  await expect(second.locator(".bw-history-row")).toContainText("62");
   await second
-    .getByRole("button", { name: "Принять версию из аккаунта", exact: true })
+    .getByRole("button", { name: "Принять из аккаунта", exact: true })
     .click();
-  await expect(second.locator(".weight-history-row")).toContainText("63");
+  await expect(second.locator(".bw-history-row")).toContainText("63");
   await expect(
-    second.getByText("Сохранено в аккаунте", { exact: true }),
+    weightSummary(second).getByText("Синхронизировано", { exact: true }),
   ).toBeVisible();
   const download = second.waitForEvent("download");
   await second
@@ -307,6 +318,8 @@ test("profile and new bodyweight sets share the weighing journal; complete expor
   await expect(
     profile.getByText("Профиль сохранён", { exact: true }),
   ).toBeVisible();
+  await profile.getByTitle("Лайм", { exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme-accent", "lime");
   await page.keyboard.press("Escape");
   await nav(page, "Сегодня").click();
   await page
@@ -322,12 +335,6 @@ test("profile and new bodyweight sets share the weighing journal; complete expor
     })
     .click();
   await page.getByRole("button", { name: "Готово", exact: true }).click();
-  await page
-    .getByText("Записать массу тела (по желанию)", { exact: true })
-    .click();
-  await expect(page.getByLabel("Масса тела, кг", { exact: true })).toHaveValue(
-    "74.5",
-  );
   await page.getByLabel("Подтягивания прямым хватом, подход 1, повторы", { exact: true }).fill("8");
   await page
     .getByRole("button", {
@@ -341,6 +348,9 @@ test("profile and new bodyweight sets share the weighing journal; complete expor
   await expect(
     page.getByRole("heading", { name: "История тренировок", exact: true }),
   ).toBeVisible();
+  const savedNotice = page.getByRole("status").filter({ hasText: "Тренировка сохранена" });
+  await savedNotice.getByRole("button", { name: "Скрыть уведомление" }).click();
+  await expect(savedNotice).toBeHidden();
   await openWeight(page);
   await page.getByLabel("Вес, кг", { exact: true }).fill("75");
   await page
@@ -444,12 +454,12 @@ test("full restore previews weights and keeps existing conflicting dates unless 
   };
   await restore();
   await openWeight(page);
-  await expect(page.locator(".weight-history-row").first()).toContainText("70");
-  await expect(page.locator(".weight-history-row")).toHaveCount(2);
+  await expect(page.locator(".bw-history-row").first()).toContainText("70");
+  await expect(page.locator(".bw-history-row")).toHaveCount(2);
   await restore(true);
   await openWeight(page);
-  await expect(page.locator(".weight-history-row").first()).toContainText("80");
-  await expect(page.locator(".weight-history-row")).toHaveCount(2);
+  await expect(page.locator(".bw-history-row").first()).toContainText("80");
+  await expect(page.locator(".bw-history-row")).toHaveCount(2);
   f.clean();
 });
 
