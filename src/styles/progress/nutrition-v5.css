@@ -230,6 +230,16 @@
     font-size: 0.84rem;
   }
 
+  .nut-checkin-bar > .button {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    white-space: normal;
+  }
+
+  .nut-checkin-bar > .button svg {
+    flex-shrink: 0;
+  }
+
   /* Phase choice cards: transparent 2px border so selection never causes layout shift */
   .nut-phase-fieldset {
     border: 0;

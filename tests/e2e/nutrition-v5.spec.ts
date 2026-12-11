@@ -57,7 +57,8 @@ test("nutrition supports Lite and Pro on desktop and narrow mobile screens", asy
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   await expect(panel.locator(".nut-kpi")).toHaveCount(4);
   await expect(panel.locator(".nut-log-form")).toBeVisible();
-  for (const selector of [".nut-kpi", ".nut-log-form"]) {
+  await expect(panel.getByRole("button", { name: "Сохранить снимок расчёта" })).toBeVisible();
+  for (const selector of [".nut-kpi", ".nut-log-form", ".nut-checkin-bar"]) {
     const overflow = await panel.locator(selector).evaluateAll((elements) =>
       Math.max(...elements.map((element) => element.scrollWidth - element.clientWidth)),
     );
