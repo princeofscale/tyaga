@@ -152,7 +152,7 @@ test("R01-REQ04: касание выделяет число, набор «100» 
     await expect(check(page, n)).toHaveAttribute("aria-pressed", "false");
     await mark(page, n);
   }
-  await expect(page.locator(".hud-tonnage b")).toContainText("2 400");
+  await expect(page.locator(".hud-tonnage-inline b")).toContainText("2 400");
 });
 
 test("R01-REQ04: поправленная вручную строка не перезаписывается, нетронутые следуют за правкой", async ({ page }) => {

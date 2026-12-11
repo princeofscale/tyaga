@@ -326,6 +326,13 @@ export async function startWith(page: Page, ...names: string[]) {
   await page.getByRole("button", { name: "Готово", exact: true }).click();
 }
 
+export async function openExerciseSwap(page: Page, exercise: string) {
+  await page.getByRole("button", { name: `Заменить ${exercise}`, exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Заменить упражнение", exact: true });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
 /**
  * Отметить подход ✓ так, как это делает человек: подход без веса и повторов не записывается (R03-REQ01),
  * поэтому пустые поля сначала заполняются, а введённые значения не трогаются.
