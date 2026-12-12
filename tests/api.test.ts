@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile, readdir } from "node:fs/promises";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import { applyD1Migrations } from "./fixtures/d1-migrations";
 import {
   makeWorkout,
   DEFAULT_SETTINGS,
@@ -23,17 +23,7 @@ async function sandbox(
     cf: false,
   }));
   const db = await mf.getD1Database("DB");
-  const migrations = (await readdir("drizzle"))
-    .filter((p) => p.endsWith(".sql"))
-    .sort();
-  for (const [i, file] of migrations.entries()) {
-    const sql = await readFile("drizzle/" + file, "utf8");
-    for (const statement of sql
-      .split("--> statement-breakpoint")
-      .filter((s) => s.trim()))
-      await db.prepare(statement.trim()).run();
-    if (i === 0 && beforeUpgrade) await beforeUpgrade(db);
-  }
+  await applyD1Migrations(db, beforeUpgrade);
   const base = "http://localhost";
   const cookies = new Map<string, Promise<string>>();
   const accountCookie = (owner: string) => {

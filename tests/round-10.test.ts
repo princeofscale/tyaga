@@ -5,8 +5,8 @@ import { TrainingProgram } from "../src/domain/TrainingProgram";
 import { WarmupPlanner } from "../src/domain/WarmupPlanner";
 import { PlateLoadingCalculator } from "../src/domain/PlateLoadingCalculator";
 import { EXERCISES, exerciseById, makeWorkout } from "../src/lib/model";
-import { readFile, readdir } from "node:fs/promises";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import { applyD1Migrations } from "./fixtures/d1-migrations";
 import { InputError, validPeriodization, validRoutine } from "../server/validation";
 import { JournalBackup } from "../src/domain/JournalBackup";
 import type { LaidDay, LaidMaxes, Routine, SetEntry, Workout } from "../src/lib/types";
@@ -485,9 +485,7 @@ async function sandbox() {
     cf: false,
   }));
   const db = await mf.getD1Database("DB");
-  for (const file of (await readdir("drizzle")).filter((f) => f.endsWith(".sql")).sort())
-    for (const statement of (await readFile("drizzle/" + file, "utf8")).split("--> statement-breakpoint").filter((x) => x.trim()))
-      await db.prepare(statement.trim()).run();
+  await applyD1Migrations(db);
   const base = "http://localhost";
   const cookies = new Map<string, Promise<string>>();
   const cookie = (owner: string) => {

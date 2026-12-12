@@ -11,7 +11,7 @@ import { HistoryFilter } from "../src/domain/HistoryFilter";
 import { ProgressOverview } from "../src/domain/ProgressOverview";
 import { exerciseById } from "../src/lib/model";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
-import { readdir, readFile } from "node:fs/promises";
+import { applyD1Migrations } from "./fixtures/d1-migrations";
 import { ApiError } from "../src/services/ApiClient";
 import { ImportService } from "../src/services/ImportService";
 import type { Exercise, Workout } from "../src/lib/types";
@@ -303,9 +303,7 @@ async function worker() {
     cf: false,
   }));
   const db = await mf.getD1Database("DB");
-  for (const file of (await readdir("drizzle")).filter((p) => p.endsWith(".sql")).sort())
-    for (const statement of (await readFile("drizzle/" + file, "utf8")).split("--> statement-breakpoint").filter((x) => x.trim()))
-      await db.prepare(statement.trim()).run();
+  await applyD1Migrations(db);
   const base = "http://localhost";
   const headers = (cookie = "") => ({ "oai-authenticated-user-id": "owner", Cookie: cookie, Origin: base, "Content-Type": "application/json" });
   const reg = await mf.dispatchFetch(base + "/api/auth/register", { method: "POST", headers: headers(),

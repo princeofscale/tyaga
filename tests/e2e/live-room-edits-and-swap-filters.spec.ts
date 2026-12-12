@@ -1,5 +1,5 @@
 import { test, expect, type BrowserContext, type Page } from "@playwright/test";
-import { nav, round01Fixture, startWith, doneWorkout, openExerciseSwap } from "./fixtures/round01";
+import { nav, NOW, round01Fixture, startWith, doneWorkout, openExerciseSwap } from "./fixtures/round01";
 import { liveMock, mockLive, roomWithPartner, type LiveMock } from "./fixtures/live";
 import { smallInDialog, clipped } from "./fixtures/touch";
 import type { Workout } from "../../src/lib/types";
@@ -49,6 +49,7 @@ for (const size of SIZES) {
   test(`R09-REQ01: правка сохранённой тренировки в комнате — «Закончил» остаётся, 0 т не уходит, итог пересчитывается, шапки комнаты нет ${size.width}×${size.height}`, async ({ page }) => {
     test.setTimeout(150_000);
     await page.setViewportSize(size);
+    await page.clock.install({ time: NOW });
     await round01Fixture(page);
     const live = await liveWithMyState(page);
     await page.reload();
@@ -76,8 +77,8 @@ for (const size of SIZES) {
     const before = live.pushed.length;
     await page.getByLabel(`${BENCH}, подход 1, вес`, { exact: true }).fill("90");
     await expect(page.locator(".hud-tonnage-inline")).toContainText("1 935");
-    // дольше задержки отправки и дольше проверки heartbeat: в комнату за время правки не уходит ничего
-    await page.waitForTimeout(17_000);
+    // Проигрываем все таймеры окна за 17 с, включая отложенную отправку и проверку heartbeat.
+    await page.clock.runFor(17_000);
     expect(live.pushed.slice(before), "во время правки в комнату ничего не уходило").toEqual([]);
     expect(live.pushed.slice(before).some((s) => s.phase === "idle" && s.tonnageKg === 0)).toBe(false);
     expect(live.room!.members.find((m) => m.isMe)!.state).toMatchObject({ phase: "done", tonnageKg: 1885 });
@@ -321,12 +322,27 @@ for (const size of REST_SIZES) {
     await lift(page, 1, "60", "8");
     const bar = page.locator(".rest-bar");
     await expect(bar).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.fonts.status)).toBe("loaded");
     const digits = bar.locator(".rest-digits");
-    const measure = () => page.evaluate(() => {
-      const d = document.querySelector(".rest-bar .rest-digits")!;
-      const minus = document.querySelector<HTMLElement>('.rest-bar [aria-label="Минус 15 секунд"]')!;
-      return { scroll: d.scrollWidth, client: d.clientWidth, right: d.getBoundingClientRect().right, textRight: (() => { const r = document.createRange(); r.selectNodeContents(d); return r.getBoundingClientRect().right; })(), minusLeft: minus.getBoundingClientRect().left, text: d.textContent };
-    });
+    const measure = (checkWidest = false) => bar.evaluate((el, withWidest) => {
+      const digits = el.querySelector(".rest-digits")!;
+      const minus = el.querySelector('[aria-label="Минус 15 секунд"]')!;
+      const range = document.createRange();
+      range.selectNodeContents(digits);
+      const text = digits.textContent ?? "";
+      const result = {
+        scroll: digits.scrollWidth, client: digits.clientWidth,
+        textRight: range.getBoundingClientRect().right, minusLeft: minus.getBoundingClientRect().left,
+        text, widest: null as { scroll: number; client: number } | null,
+      };
+      if (withWidest) {
+        // «08:88» — широкая комбинация цифр с табличным начертанием.
+        digits.textContent = "08:88";
+        result.widest = { scroll: digits.scrollWidth, client: digits.clientWidth };
+        digits.textContent = text;
+      }
+      return result;
+    }, checkWidest, { timeout: 5000 });
     const first = await measure();
     expect(first.text).toMatch(/^\d{2}:\d{2}$/);
     expect(first.scroll, `«${first.text}»: содержимое ${first.scroll} px в блоке ${first.client} px`).toBeLessThanOrEqual(first.client);
@@ -335,18 +351,14 @@ for (const size of REST_SIZES) {
     if (size.width === 390) expect(first.client).toBeGreaterThanOrEqual(132);
     // три «+30»: цифры по-прежнему целиком
     for (let i = 0; i < 3; i++) await bar.getByRole("button", { name: "Плюс 30 секунд" }).click();
-    const grown = await measure();
+    // Время в фикстуре фиксировано: ждём обновлённый таймер до измерения.
+    const [minutes, seconds] = first.text.split(":").map(Number);
+    const extended = minutes * 60 + seconds + 90;
+    await expect(digits).toHaveText(`${String(Math.floor(extended / 60)).padStart(2, "0")}:${String(extended % 60).padStart(2, "0")}`);
+    const grown = await measure(true);
     expect(grown.text).not.toBe(first.text);
     expect(grown.scroll).toBeLessThanOrEqual(grown.client);
-    // эталон ширины «08:88»: самая широкая комбинация цифр с табличным начертанием
-    const widest = await digits.evaluate((el) => {
-      const before = el.textContent;
-      el.textContent = "08:88";
-      const r = { scroll: el.scrollWidth, client: el.clientWidth };
-      el.textContent = before;
-      return r;
-    });
-    expect(widest.scroll, "«08:88»").toBeLessThanOrEqual(widest.client);
+    expect(grown.widest!.scroll, "«08:88»").toBeLessThanOrEqual(grown.widest!.client);
     for (const name of ["Минус 15 секунд", "Плюс 30 секунд", /^(Приостановить|Продолжить) таймер$/, "Пропустить отдых"]) {
       const b = (await bar.getByRole("button", { name }).boundingBox())!;
       expect(b.width, `${name}`).toBeGreaterThanOrEqual(43.99);
@@ -510,6 +522,16 @@ test("R09-QA-03: «Блок» для кроссовера — строки с б
   for (const label of found.labels) expect(label).toBe("Блок / Кроссовер");
 });
 
+/** Считаем успешные ответы, а не попытки опроса или секунды ожидания. */
+function roomReads(page: Page) {
+  let count = 0;
+  page.on("response", (response) => {
+    if (!response.ok() || response.request().method() !== "GET" || new URL(response.url()).pathname !== "/api/friends/live") return;
+    void response.json().then(({ room }) => { if (room) count++; }).catch(() => undefined);
+  });
+  return () => count;
+}
+
 // QA-R09-04: потеря связи в простое и при молчащем воркере; QA-R09-07: одна строка на 390/360/320
 for (const size of SIZES3) {
   test(`R09-QA-04/07: в простое (без нажатий) «Нет связи» ≤ 15 с и в одну строку; со связью исчезает ${size.width}×${size.height}`, async ({ page }) => {
@@ -518,12 +540,13 @@ for (const size of SIZES3) {
     await round01Fixture(page);
     const net: { left: number; down: boolean } = { left: 0, down: false };
     const live = await liveWithMyState(page, net);
+    const reads = roomReads(page);
     await page.reload();
     await startWith(page, BENCH);
     await lift(page, 1, "60", "8");
     await expect.poll(() => live.pushed.at(-1)?.setsDone).toBe(1);
     // два опроса комнаты подряд успели пройти: связь «известна», дальше тишина без нажатий
-    await page.waitForTimeout(6000);
+    await expect.poll(reads, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
     net.down = true;
     const off = Date.now();
     const lost = page.locator(".room-badge-lost");
@@ -549,11 +572,12 @@ test("R09-QA-04: молчащий воркер (запросы висят) — �
   await round01Fixture(page);
   const net: { left: number; down: boolean; hang: boolean } = { left: 0, down: false, hang: false };
   const live = await liveWithMyState(page, net);
+  const reads = roomReads(page);
   await page.reload();
   await startWith(page, BENCH);
   await lift(page, 1, "60", "8");
   await expect.poll(() => live.pushed.at(-1)?.setsDone).toBe(1);
-  await page.waitForTimeout(6000);
+  await expect.poll(reads, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
   net.hang = true;
   const off = Date.now();
   await expect(page.locator(".room-badge-lost")).toBeVisible({ timeout: 20_000 });
@@ -586,22 +610,26 @@ for (const mode of ["putHang", "put503"] as const) {
     await round01Fixture(page);
     const net: { left: number; putHang: boolean; put503: boolean } = { left: 0, putHang: false, put503: false };
     const live = await liveWithMyState(page, net);
+    const reads = roomReads(page);
     await page.reload();
     await startWith(page, BENCH);
     await lift(page, 1, "60", "8");
     await expect.poll(() => live.pushed.at(-1)?.setsDone).toBe(1);
-    await page.waitForTimeout(6000);
+    await expect.poll(reads, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
     await expect(page.locator(".room-badge-lost")).toHaveCount(0);
     net[mode] = true;
-    const polls = { n: 0 };
-    await page.route("**/api/friends/live", (route) => { if (route.request().method() === "GET") polls.n++; return route.fallback(); });
+    const before = reads();
     const tap = Date.now();
     await lift(page, 2, "60", "8");
     await expect(page.locator(".room-badge-lost")).toBeVisible({ timeout: 20_000 });
     expect(Date.now() - tap, "при отказе записи строка позже 15 с").toBeLessThanOrEqual(15_500);
-    expect(polls.n, "опрос комнаты всё это время проходил").toBeGreaterThan(0);
-    // строка не гаснет сама от удавшихся опросов
-    await page.waitForTimeout(6000);
+    expect(reads(), "опрос комнаты всё это время проходил").toBeGreaterThan(before);
+    // Подход напарника может появиться только после очередного удачного чтения.
+    // Оно не должно погасить предупреждение, пока запись недоступна.
+    const partner = live.room!.members.find((member) => !member.isMe)!;
+    partner.state = { ...partner.state!, setsDone: 3 };
+    await expect(page.getByRole("region", { name: "Напарники в комнате" }))
+      .toContainText("Жим штанги лёжа · 3/4", { timeout: 10_000 });
     await expect(page.locator(".room-badge-lost")).toBeVisible();
     // запись вернулась: отправка проходит, строка исчезает, у напарника свежее состояние
     net[mode] = false;

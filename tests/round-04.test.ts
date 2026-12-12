@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile, readdir } from "node:fs/promises";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import { applyD1Migrations } from "./fixtures/d1-migrations";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DecimalInput } from "../src/domain/DecimalInput";
@@ -169,9 +169,7 @@ async function sandbox(email = "r4@example.test") {
     cf: false,
   }));
   const db = await mf.getD1Database("DB");
-  for (const file of (await readdir("drizzle")).filter((p) => p.endsWith(".sql")).sort())
-    for (const statement of (await readFile("drizzle/" + file, "utf8")).split("--> statement-breakpoint").filter((s) => s.trim()))
-      await db.prepare(statement.trim()).run();
+  await applyD1Migrations(db);
   const base = "http://localhost";
   const owner = "user-r4";
   const headers = (cookie = "") => ({ "oai-authenticated-user-id": owner, Origin: base, "Content-Type": "application/json", ...(cookie ? { Cookie: cookie } : {}) });
