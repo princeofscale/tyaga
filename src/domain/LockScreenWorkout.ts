@@ -8,9 +8,11 @@ import { BiomechanicsProfileStore } from "./BiomechanicsProfile";
 import { DeloadEngine } from "./DeloadEngine";
 import { ExecutionIdentity } from "./ExecutionIdentity";
 import { LaidDupPlan } from "./LaidDupPlan";
+import { LaidV2Log } from "./LaidV2Log";
 import { SetCompleteness } from "./SetCompleteness";
 import { WorkoutFlow, type WorkoutSetPosition } from "./WorkoutFlow";
 import { WorkoutIdleClock } from "./WorkoutIdleClock";
+import { WorkoutRestTimer } from "./WorkoutRestTimer";
 import { WorkoutSetRest, type WorkoutRestContext } from "./WorkoutSetRest";
 
 /** Android only confirms these displayed values: no input, guesses or independent planning in Java. */
@@ -55,7 +57,11 @@ export class LockScreenWorkout {
       inDeload: DeloadEngine.isDeloadName(w.name) || /Разгрузочная неделя/i.test(w.notes) || !!plan?.isDeload };
   }
 
-  private static step(p: WorkoutSetPosition, restSeconds: number): LockScreenStep | null {
+  private static usesV2(w: Workout) {
+    return w.exercises.some(({ sets }) => sets.some((s) => !!s.laidV2?.plan));
+  }
+
+  private static step(p: WorkoutSetPosition, restSeconds: number, v2: boolean): LockScreenStep | null {
     const { entry, set } = p;
     const exercise = exerciseForEntry(entry);
     if (!exercise?.recording || !idValid(entry.exerciseId) || !idValid(set.id) || !Number.isInteger(restSeconds) ||
@@ -81,14 +87,15 @@ export class LockScreenWorkout {
       details.push(`${load} × ${set.reps} повт.${spec.repsMode === "per_side" ? " на сторону" : ""}`);
     }
     if (sides) details.push(sides === "left" ? "левая" : sides === "right" ? "правая" : "обе стороны");
-    if (set.rir !== null) details.push(`RIR ${number(set.rir)}`);
+    const rir = v2 ? LaidV2Log.actualRir(set) : set.rir;
+    if (rir != null) details.push(`RIR ${number(rir)}`);
     const kind = set.warmup ? "разминка" : set.kind === "myorep" ? "мио-подход" : set.kind === "dropset" ? "дроп-сет" : "подход";
     const label = `${entryName(entry)} · ${kind} ${p.number}/${p.count}`;
     const detail = details.join(" · ");
     // Equality, not a short collision-prone hash. Preserve identity, row revisions, numbers and rest shown when tapped.
     const signature = JSON.stringify([1, entry.exerciseId, set.id, ExecutionIdentity.key(entry, set), entry.bodyMassKg,
-      entry.recordingSpecRevision, entry.supersetId, p.exerciseIndex, p.setIndex, set.weight, set.reps, set.assistanceKg, set.durationSeconds, set.distanceKm, set.rir,
-      label, detail, restSeconds]);
+      entry.recordingSpecRevision, entry.supersetId, p.exerciseIndex, p.setIndex, set.weight, set.reps, set.assistanceKg, set.durationSeconds, set.distanceKm, rir,
+      label, detail, restSeconds, ...(v2 ? ["DUP v2"] : [])]);
     if (signature.length > 2048 || label.length > 200 || detail.length > 240) return null;
     return { exerciseId: entry.exerciseId, setId: set.id, label, detail, signature, restSeconds };
   }
@@ -105,11 +112,12 @@ export class LockScreenWorkout {
       pending.find((p) => p.set.id === draft.restFocus?.setId && p.entry.exerciseId === draft.restFocus.exerciseId) ?? pending[0];
     if (!position) return null;
     const context = this.restContext(draft.workout, accountId, options);
+    const v2 = this.usesV2(draft.workout);
     const steps: LockScreenStep[] = [];
     while (position && steps.length < this.maxSteps) {
       const transition = flow.after(position.set.id);
-      const rest = WorkoutSetRest.forSet(position.entry, position.setIndex, !!transition?.shortTransition, context);
-      const step = this.step(position, rest.seconds);
+      const rest = WorkoutSetRest.forSet(position.entry, position.setIndex, !!transition?.shortTransition, context, transition?.position.set);
+      const step = this.step(position, rest.seconds, v2);
       if (!step) break; // No skipping past a blank row to a different exercise.
       steps.push(step);
       position.set.done = true;
@@ -145,22 +153,26 @@ export class LockScreenWorkout {
     const matches = flow.positions.filter((p) => p.set.id === step.setId);
     const p = matches[0];
     if (matches.length !== 1 || p.entry.exerciseId !== step.exerciseId) return null;
-    const current = this.step(p, step.restSeconds);
+    const v2 = this.usesV2(d.workout);
+    const current = this.step(p, step.restSeconds, v2);
     if (!current || current.signature !== step.signature || current.label !== step.label || current.detail !== step.detail) return null;
     if (p.set.done) return d;
     const activity = d.activity;
     if (!WorkoutIdleClock.valid(activity) || activity.at < d.startedAt || at < activity.at || at >= activity.at + windowMs ||
         (d.clock.runningSince === null && !d.restored && !d.idleReview)) return null;
     const position = flow.after(p.set.id)?.position;
+    const { set } = p;
+    // The tap records the end, not the beginning. Do not use this shortcut to adapt TM: it has no readiness check.
+    const laidV2 = v2 ? LaidV2Log.normalize({ ...set.laidV2, endedAt: at, suppressed: true }) : set.laidV2;
+    const completed = { ...set, done: true, ...(v2 ? { rir: LaidV2Log.actualRir(set), laidV2 } : {}) };
     const workout = { ...d.workout, exercises: d.workout.exercises.map((e, ei) => ei !== p.exerciseIndex ? e : {
-      ...e, sets: e.sets.map((s, si) => si !== p.setIndex ? s : { ...s, done: true }),
+      ...e, sets: e.sets.map((s, si) => si !== p.setIndex ? s : completed),
     }) };
     // On cold restore, a heartbeat may already have checkpointed/prompted *after* a tap.
     // Rebuild active time from the last real action, not the heartbeat or the time the phone was unlocked.
     const elapsedMs = activity.elapsedMs + at - activity.at;
-    return { ...d, workout, restored: false, idleReview: false,
-      activity: { at, elapsedMs }, clock: { elapsedMs, runningSince: at }, pausedRest: null,
-      restUntil: at + step.restSeconds * 1000, restSourceSetId: p.set.id,
-      restFocus: position ? { exerciseId: position.entry.exerciseId, setId: position.set.id } : undefined };
+    return WorkoutRestTimer.start({ ...d, workout, restored: false, idleReview: false,
+      activity: { at, elapsedMs }, clock: { elapsedMs, runningSince: at },
+    }, step.restSeconds, at, position ? { exerciseId: position.entry.exerciseId, setId: position.set.id } : undefined, set.id);
   }
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useDeferredValue, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -7,14 +7,18 @@ import {
   ChevronRight,
   Play,
   ClipboardCheck,
+  Plus,
+  Layers3,
+  Dumbbell,
+  CalendarDays,
   Pill,
   Flame,
   Trophy,
   Clock,
 } from "lucide-react";
 import { m, useReducedMotion } from "motion/react";
-import { PlanLine } from "../domain/PlanLine";
 import { MuscleReadiness } from "../domain/MuscleReadiness";
+import { PlanLine } from "../domain/PlanLine";
 import { StrengthTotal } from "../domain/StrengthTotal";
 import { PersonalRecordsCalculator } from "../domain/PersonalRecords";
 import { BackdatedWorkout } from "../domain/BackdatedWorkout";
@@ -27,6 +31,7 @@ import { elapsedMs, type Draft } from "../lib/draft";
 import { calendarWeek, dateWindowLabel, entryName, exerciseForEntry, fmt, localDate, workingSets, type Muscle, type Routine, type Settings, type Workout } from "../lib/model";
 import { useLiveClock, useStorageRevision } from "../lib/useNow";
 import { quantity, quantityWord } from "../lib/quantity";
+import plate from "../assets/tyaga-plate.webp";
 import WeeklyActivityBar from "./WeeklyActivityBar";
 import WorkoutPreviewCard from "./WorkoutPreviewCard";
 import JointGuardCard from "./JointGuardCard";
@@ -63,7 +68,7 @@ function LiveDraftChip({ draft, timeZone }: { draft: Draft; timeZone?: string })
   }, [running]);
 
   const text = manual
-    ? `${draft.workout.duration} мин`
+    ? BackdatedWorkout.durationText(draft)
     : formatClock(Math.floor(elapsedMs(draft, now) / 1000));
 
   return (
@@ -151,7 +156,7 @@ export default function TodayDashboard({
   const [selectedPreviewMuscle, setSelectedPreviewMuscle] = useState<Muscle | null>(null);
   const active = draft ?? plan;
   const finished = active ? undefined : completed;
-  const status = draft ? "В работе" : plan ? "По программе" : finished ? "Выполнено" : hasPrograms ? "День отдыха" : null;
+  const status = draft ? "В работе" : plan ? "По программе" : finished ? "Выполнено" : hasPrograms ? "День отдыха" : "Без программы";
   const title = active?.name ?? finished?.name ?? (hasRecent ? "Свободная тренировка" : "Первая тренировка");
   const plannedSets = plan?.exercises.reduce(
     (sum, exercise) => sum + exercise.sets.filter((set) => !set.warmup).length,
@@ -167,7 +172,7 @@ export default function TodayDashboard({
   const limit = 4;
   const progress = load.goal ? Math.min(1, load.done / load.goal) : 0;
 
-  const liveNow = useLiveClock();
+  const liveNow = useLiveClock(60_000, !nowProp);
   const storeRev = useStorageRevision([
     "tyaga:biomechanics-profile-change",
     "tyaga:joint-pain-change",
@@ -179,6 +184,8 @@ export default function TodayDashboard({
   const liveToday = localDate(effectiveNow, timeZone);
   const todayKey = todayProp ?? liveToday;
   const readinessNow = todayKey === liveToday ? effectiveNow : undefined;
+  // Render the plan and the start button before the secondary historical analysis.
+  const showInsights = useDeferredValue(true, false);
   const totalSummary = useMemo(
     () => StrengthTotal.fromWorkouts(workouts, timeZone, bodyMassKg, effectiveNow),
     [workouts, timeZone, bodyMassKg, effectiveNow],
@@ -188,6 +195,7 @@ export default function TodayDashboard({
     [workouts, timeZone, effectiveNow],
   );
   const coach = useMemo(() => {
+    if (!showInsights) return null;
     void storeRev;
     return SmartCoach.analyze(
       workouts,
@@ -199,7 +207,7 @@ export default function TodayDashboard({
       deload,
       { currentBodyweightKg: bodyMassKg && bodyMassKg > 0 ? bodyMassKg : undefined, volumeReferences },
     );
-  }, [workouts, routines, todayKey, timeZone, readinessNow, accountId, deload, bodyMassKg, volumeReferences, storeRev]);
+  }, [workouts, routines, todayKey, timeZone, readinessNow, accountId, deload, bodyMassKg, volumeReferences, storeRev, showInsights]);
   const supSummary = useMemo(
     () => (supplements ? SupplementsStore.summary(supplements, todayKey) : null),
     [supplements, todayKey],
@@ -218,7 +226,7 @@ export default function TodayDashboard({
     return { state, dayPlan, exerciseRows };
   }, [active?.routineId, active?.programDate, finished?.routineId, routines, workouts, todayKey]);
 
-  const localLoad = coach.v2.readiness;
+  const localLoad = coach?.v2.readiness ?? [];
   const trackedGroups = localLoad.filter((group) => group.hasRecentLoad).length;
   const weekWindow = calendarWeek(todayKey);
   const showSupplementsCard = Boolean(onOpenSupplements && supSummary && supSummary.total > 0);
@@ -228,23 +236,30 @@ export default function TodayDashboard({
     <div className="today-dashboard">
       <div className="today-training">
         <section className={`training-hero${draft ? " is-live" : ""}`} aria-labelledby="plan-title">
+          <m.img
+            className="plan-plate" alt="" src={plate} width={920} height={705}
+            decoding="async" fetchPriority="high" draggable={false}
+            initial={reduceMotion ? false : { x: 16, rotate: 3 }}
+            animate={{ x: 0, rotate: 0 }}
+            transition={{ duration: 0.56, ease: [0.2, 0.75, 0.22, 1] }}
+          />
           <div className="plan-main">
-            {status || draftObj ? (
-              <div className="plan-status-row">
-                {status && (
-                  <p className={`plan-status${finished ? " is-complete" : ""}${draft ? " is-live" : ""}`}>
-                    {status}
-                  </p>
-                )}
-                {draftObj ? <LiveDraftChip draft={draftObj} timeZone={timeZone} /> : null}
-              </div>
-            ) : null}
+            <div className="plan-status-row">
+              <p className={`plan-status${finished ? " is-complete" : ""}${draft ? " is-live" : ""}`}>
+                <CalendarDays size={15} aria-hidden="true" /> {status}
+              </p>
+              {draftObj ? <LiveDraftChip draft={draftObj} timeZone={timeZone} /> : null}
+            </div>
             <h2 id="plan-title">{title}</h2>
             <p className="plan-meta">
               {draft
                 ? `${draft.exercises.length} упр. · ${draftDoneSets} / ${draftTotalSets} раб. подх.`
                 : plan
-                  ? `${plan.exercises.length} упр. · ${plannedSets} подх.${estMinutes ? ` · ~${estMinutes} мин` : ""}`
+                  ? <>
+                    <span><Dumbbell size={16} aria-hidden="true" />{plan.exercises.length} упр.</span>
+                    <span><Layers3 size={16} aria-hidden="true" />{plannedSets} подх.</span>
+                    {estMinutes && <span><Clock size={16} aria-hidden="true" />~{estMinutes} мин</span>}
+                  </>
                   : finished
                     ? `${finished.exercises.length} упр. · ${workingSets([finished])} раб. подх.`
                     : "Выбери упражнения и запиши подходы."}
@@ -275,7 +290,7 @@ export default function TodayDashboard({
               </m.button>
               {!draft && (plan || finished) ? (
                 <button type="button" className="text-button plan-option" onClick={onEmpty}>
-                  Пустая тренировка
+                  <Plus size={17} aria-hidden="true" /> Пустая тренировка
                 </button>
               ) : !active && !nextProgram ? (
                 <button type="button" className="text-button plan-option" onClick={onPrograms}>
@@ -304,44 +319,14 @@ export default function TodayDashboard({
 
         {active && active.exercises.length > 0 ? (
           <section className="plan-preview" aria-labelledby="preview-title">
-            {preview ? (
-              <div className="today-section-head">
-                <h2 id="preview-title">План тренировки</h2>
-                {preview.length > limit ? (
-                  <span className="plan-list-count">
-                    {showAllPreview ? `Все ${preview.length}` : `${limit} из ${preview.length}`}
-                  </span>
-                ) : null}
-              </div>
-            ) : null}
-            <details
-              className="today-forecast"
-              open={forecastOpen}
-              onToggle={(event) => {
-                setForecastOpen(event.currentTarget.open);
-                if (!event.currentTarget.open) setSelectedPreviewMuscle(null);
-              }}
-            >
-              <summary>
-                {draft ? <h2 id="preview-title">Сейчас в работе</h2> : <span>Нагрузка по плану</span>}
-                <ChevronDown size={18} aria-hidden="true" />
-              </summary>
-              <WorkoutPreviewCard
-                planned={active}
-                history={workouts}
-                today={todayKey}
-                timeZone={timeZone}
-                now={readinessNow}
-                accountId={accountId}
-                bodyMassKg={bodyMassKg}
-                volumeReferences={volumeReferences}
-                selectedMuscle={selectedPreviewMuscle}
-                onSelectMuscle={(m) => {
-                  setSelectedPreviewMuscle(m);
-                  if (m && preview && preview.length > limit) setShowAllPreview(true);
-                }}
-              />
-            </details>
+            <div className="today-section-head">
+              <h2 id="preview-title">{draft ? "Сейчас в работе" : "План тренировки"}</h2>
+              {preview && preview.length > limit ? (
+                <span className="plan-list-count">
+                  {showAllPreview ? `Все ${preview.length}` : `${limit} из ${preview.length}`}
+                </span>
+              ) : null}
+            </div>
             {preview ? (
               <>
                 <ol className="plan-exercises" id="today-plan-exercises">
@@ -403,6 +388,35 @@ export default function TodayDashboard({
                 ) : null}
               </>
             ) : null}
+            <details
+              className="today-forecast"
+              open={forecastOpen}
+              onToggle={(event) => {
+                setForecastOpen(event.currentTarget.open);
+                if (!event.currentTarget.open) setSelectedPreviewMuscle(null);
+              }}
+            >
+              <summary>
+                Нагрузка по плану <ChevronDown size={18} aria-hidden="true" />
+              </summary>
+              {showInsights ? (
+                <WorkoutPreviewCard
+                  planned={active}
+                  history={workouts}
+                  today={todayKey}
+                  timeZone={timeZone}
+                  now={readinessNow}
+                  accountId={accountId}
+                  bodyMassKg={bodyMassKg}
+                  volumeReferences={volumeReferences}
+                  selectedMuscle={selectedPreviewMuscle}
+                  onSelectMuscle={(muscle) => {
+                    setSelectedPreviewMuscle(muscle);
+                    if (muscle && preview && preview.length > limit) setShowAllPreview(true);
+                  }}
+                />
+              ) : <div className="today-preview-loading" aria-hidden="true" />}
+            </details>
           </section>
         ) : null}
 
@@ -412,7 +426,11 @@ export default function TodayDashboard({
               <div className="today-readiness-summary-copy">
                 <h2 id="readiness-title">Недавняя нагрузка на мышцы</h2>
                 <span className="today-readiness-summary-meta">
-                  {trackedGroups ? `За последние 10 суток есть записи для ${trackedGroups} из ${localLoad.length} групп` : "Нет данных за последние 10 суток"}
+                  {!coach
+                    ? "Считаем нагрузку…"
+                    : trackedGroups
+                      ? `За последние 10 суток есть записи для ${trackedGroups} из ${localLoad.length} групп`
+                      : "Нет данных за последние 10 суток"}
                 </span>
               </div>
               <ChevronDown size={18} className="today-readiness-chevron" aria-hidden="true" />
@@ -460,11 +478,11 @@ export default function TodayDashboard({
                     <Brain size={13} aria-hidden="true" />
                     Умный коуч
                   </span>
-                  <b>{coach.v2.stateLabel}</b>
-                  <small>{coach.v2.actions[0]?.title ?? coach.v2.verdict}</small>
+                  <b>{coach ? coach.v2.stateLabel : "Анализ тренировок…"}</b>
+                  {coach && <small>{coach.v2.actions[0]?.title ?? coach.v2.verdict}</small>}
                 </div>
                 <span className="today-smart-badge">
-                  {coach.v2.state === "DELOAD_ACTIVE"
+                  {!coach ? "…" : coach.v2.state === "DELOAD_ACTIVE"
                     ? "RIR 3–4"
                     : "К разбору"}
                 </span>
@@ -503,22 +521,23 @@ export default function TodayDashboard({
           <span className="week-summary-title">
             Текущая неделя (Пн–Вс): {dateWindowLabel(weekWindow)} <ArrowUpRight size={17} aria-hidden="true" />
           </span>
-          <span className="week-summary-head">
-            <span>
-              <strong>{fmt(load.done)}</strong> / {fmt(load.goal)} прямых подх.
+          <span className="week-summary-body">
+            <span className="load-dial">
+              <svg viewBox="0 0 80 80" aria-hidden="true">
+                <circle cx="40" cy="40" r="34" />
+                <m.circle cx="40" cy="40" r="34" pathLength="1" strokeDasharray="1"
+                  initial={reduceMotion ? false : { strokeDashoffset: 1 }}
+                  animate={{ strokeDashoffset: 1 - progress }}
+                  transition={{ duration: reduceMotion ? 0 : 0.55, ease: "easeOut" }} />
+              </svg>
+              {Math.round(progress * 100)}%
+            </span>
+            <span className="week-summary-head">
+              <span><strong>{fmt(load.done)}</strong> / {fmt(load.goal)} прямых подх.</span>
               <small className="today-goal-caption">
-                Сумма прямых подходов в пределах недельной цели каждой из {load.totalZones ?? 10} групп. Косвенные показаны отдельно в аналитике.
+                Подходы в пределах недельной цели каждой из {load.totalZones ?? 10} групп. Косвенные — отдельно.
               </small>
             </span>
-          </span>
-          <span className="meter" aria-hidden="true">
-            <m.span
-              className="week-meter-fill"
-              style={{ transformOrigin: "left" }}
-              initial={reduceMotion ? false : { scaleX: 0 }}
-              animate={{ scaleX: progress }}
-              transition={{ duration: reduceMotion ? 0 : 0.42, ease: [0.22, 1, 0.36, 1] }}
-            />
           </span>
         </button>
 

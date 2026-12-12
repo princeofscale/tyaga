@@ -51,6 +51,15 @@ export default function MuscleVolumePanel({
         </div>
       </section>
 
+      <details className="progress-caption">
+        <summary>Как считается нагрузка по твоим целям</summary>
+        <p>
+          Один подход засчитывается каждой зоне с прямой или косвенной работой: целиком для прямой,
+          наполовину для косвенной. Поэтому сумма по зонам может быть больше, чем подходов в записи.
+          В личную цель идут только прямые подходы. В общем счётчике целей вклад каждой зоны ограничен её целью.
+        </p>
+      </details>
+
       <div className="mv-controls">
         <div className="analysis-controls">
           <label className="chip-toggle"><input type="checkbox" checked={hardSetsOnly} onChange={(e) => onHardSetsChange(e.target.checked)} />Только RIR ≤ 3</label>
@@ -83,8 +92,12 @@ export default function MuscleVolumePanel({
               <p className="mv-effect-line"><b>{fmt(a.actualSets)} экв. подх.</b> · прямых {fmt(load.direct)} + 0,5 × косвенных {fmt(load.indirect)}. {volumeReferences?.[load.id] ? "Свои ориентиры" : "Справочные ориентиры"}: MAV {fmt(b.mavLow)}–{fmt(b.mavHigh)}, MRV {fmt(b.mrv)}.</p>
             </button>
             {open && <div className="mv-detail-body">
-              <div className="mv-detail-chips"><span className="mv-detail-chip">Стабилизация: <b>{fmt(load.stabilizing)}</b> · отдельно от объёма</span>
-                <span className="mv-detail-chip">MV {fmt(b.mv)} · MEV {fmt(b.mev)} · MAV {fmt(b.mavLow)}–{fmt(b.mavHigh)} · MRV {fmt(b.mrv)}</span></div>
+              <div className="mv-detail-chips">
+                <span className="mv-detail-chip">Прямых: <b>{fmt(load.direct)}</b></span>
+                <span className="mv-detail-chip">Косвенных (×0,5): <b>{fmt(load.indirect)}</b></span>
+                <span className="mv-detail-chip">Стабилизация: <b>{fmt(load.stabilizing)}</b> · отдельно от объёма</span>
+                <span className="mv-detail-chip">MV {fmt(b.mv)} · MEV {fmt(b.mev)} · MAV {fmt(b.mavLow)}–{fmt(b.mavHigh)} · MRV {fmt(b.mrv)}</span>
+              </div>
               <p className="mv-detail-tip">{a.effectSummary} {hardSetsOnly ? "Сравнение здесь относится только к видимым подходам." : a.recommendation}</p>
               <p className="tiny">Ниже — анатомические роли, а не зачёт объёма. Например, трицепс разгибает локоть в обычном жиме лёжа, но в объёме рук жим считается косвенной работой (×0,5).</p>
               <div className="mv-anatomy-list">{anatomy.filter(p => p.zone === load.id).map(p => <div key={p.id} className="mv-anatomy-row"><span>{p.name}</span>

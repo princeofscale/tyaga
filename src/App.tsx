@@ -1,3 +1,4 @@
+import { profilePath, profileId } from "./features/navigation/profileRoute";
 import {
   Suspense,
   useCallback,
@@ -98,6 +99,7 @@ import SessionCard from "./components/SessionCard";
 import TabErrorBoundary from "./components/TabErrorBoundary";
 import {
   AppModals,
+  AthletePage,
   ExerciseLibrary,
   FriendsScreen,
   HistoryScreen,
@@ -135,7 +137,9 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
   const draftKey = `tyaga-draft-account:${account.id}`;
   const live = useLiveRoom();
   const [roomInvite, setRoomInvite] = useState<string | null>(() => takeRoomInvite());
+  const [athleteId, setAthleteId] = useState(() => profileId(location.pathname));
   const [view, setView] = useState<ProductView>(() =>
+    athleteId ? "profile" :
     roomInvite || new URLSearchParams(location.search).has("friend") ? "friends" : "overview",
   );
   const [product, setProduct] = useState<ProductData>({
@@ -275,28 +279,8 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
   );
   const [deleteId, setDeleteId] = useState<string | null>(null);
 
-  // Докачиваем частые экраны в фоне, пока есть связь, чтобы они открылись и в офлайне.
-  useEffect(() => {
-    const win = window as {
-      requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number;
-      cancelIdleCallback?: (id: number) => void;
-    };
-    const warm = () => {
-      AppModals.preload();
-      WorkoutView.preload();
-      ExerciseLibrary.preload();
-      ProgramsScreen.preload();
-      HistoryScreen.preload();
-      ProgressScreen.preload();
-    };
-    if (win.requestIdleCallback) {
-      const id = win.requestIdleCallback(warm, { timeout: 2000 });
-      return () => win.cancelIdleCallback?.(id);
-    }
-    const id = window.setTimeout(warm, 1500);
-    return () => window.clearTimeout(id);
-  }, []);
-
+  // The service worker caches chunks for offline use. Import them only on demand:
+  // eager imports also parse every screen and attach its CSS to the current page.
   const importUndo = useMemo(
     () =>
       new ImportUndo(typeof localStorage === "undefined" ? null : localStorage, account.id),
@@ -468,10 +452,10 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
   }, [toast]);
 
   const demoData = useMemo(
-    () => demoWorkouts(new Date(), settings.timeZone),
-    [settings.timeZone],
+    () => demo ? demoWorkouts(new Date(), settings.timeZone) : null,
+    [demo, settings.timeZone],
   );
-  const displayed = demo ? demoData : workouts;
+  const displayed = demoData ?? workouts;
   const liveNow = useLiveClock();
   const today = localDate(liveNow, settings.timeZone);
   const currentWeekStart = weekStart(liveNow, settings.timeZone);
@@ -481,10 +465,11 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
       `${exerciseCatalog.adoptFamilies(product.customExercises)}:${product.customExercises.map((e) => e.id).join("|")}`,
     [product.customExercises],
   );
+  const needsCatalog = view === "library" || modal === "picker";
   const catalogGaps = useMemo(
-    () => MuscleCoverage.catalogGaps(displayed, { timeZone: settings.timeZone }),
+    () => needsCatalog ? MuscleCoverage.catalogGaps(displayed, { timeZone: settings.timeZone }) : [],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [displayed, settings.timeZone, familyKey],
+    [needsCatalog, displayed, settings.timeZone, familyKey],
   );
   const currentLoads = useMemo(
     () => muscleLoad(displayed, settings, currentWindow),
@@ -519,14 +504,15 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     }[] = [];
     for (const cycle of cycles) {
       const p = LaidDupPlan.cyclePeriodization(cycle);
-      // Тихое автоповышение 1ПМ внутри цикла работает при явном согласии (`autoEscalate: true`),
-      // а в DUP v2 автоадаптация ТМ включена по умолчанию (у подростков отключена внутри `autoMaxes`).
+      // DUP v2 can gather calibrated estimates independently; changing TM without a tap is opt-in.
       if (!p || (!p.autoEscalate && p.version !== "v2")) continue;
       let workingCycle = cycle;
       const notices: string[] = [];
       let changed = false;
 
-      if (!settings.minorMode && p.calibrationLifts?.length) {
+      const v2Frozen = p.version === "v2" && (cycle.some((r) => r.id === draft?.workout.routineId) || !!deload && deload.until >= today ||
+        LaidDupPlan.cycleReturnState(cycle, workouts, today).plan.active);
+      if (!settings.minorMode && !v2Frozen && p.calibrationLifts?.length) {
         const readyCal = LaidDupPlan.calibrationReady(p, workouts, today);
         if (readyCal.length > 0) {
           const st = LaidDupPlan.cycleState(workingCycle, workouts, today);
@@ -549,7 +535,8 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
       const workingP = LaidDupPlan.cyclePeriodization(workingCycle) ?? p;
       // тот же расчёт, что и в подсказке на карточке: пользователь видит ровно те числа,
       // которые приложение применит само (иначе автопересчёт молча занижал бы результат)
-      const next: LaidAutoUpdate | null = LaidDupPlan.autoMaxes(workingP, workouts, today, {
+      const v2Paused = v2Frozen || workingP.version === "v2" && workingP.autoEscalate !== true;
+      const next: LaidAutoUpdate | null = v2Paused ? null : LaidDupPlan.autoMaxes(workingP, workouts, today, {
         minorMode: settings.minorMode,
         energyStatus,
         accountId: account.id,
@@ -559,7 +546,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
         workingCycle = workingCycle.map((routine) => ({
           ...routine,
           periodization: {
-            ...LaidDupPlan.withMaxes(routine.periodization!, next.maxes, next.fromWeek),
+            ...LaidDupPlan.applyAutoMaxes(routine.periodization!, next),
             ...(workingP.substitutions ? { substitutions: workingP.substitutions } : {}),
           },
         }));
@@ -596,7 +583,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
         laidAutoBusy.current = false;
       }
     })();
-  }, [workouts, product.routines, loading, demo, offlineData, today, settings.minorMode, account.id, timeZone]);
+  }, [workouts, product.routines, loading, demo, offlineData, today, settings.minorMode, account.id, timeZone, deload, draft?.workout.routineId]);
 
   const programWorkout = useCallback(
     (routine: Routine, slot?: ScheduledTraining) => {
@@ -616,12 +603,13 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
           cycle: laidCycle,
           accountId: account.id,
           manualDeload: !!deload && deload.until >= date,
+          bodyMassKg: laidPlan?.version === "v2" ? weights.massAt(date, null, 30) ?? undefined : undefined,
         }),
-        deload,
+        deload && deload.until >= date ? deload : null,
         program.isDeload(workouts, phaseDate) || !!laidPlan?.isDeload,
       );
     },
-    [deload, workouts, product.routines, timeZone, today, account.id],
+    [deload, workouts, product.routines, timeZone, today, account.id, weights],
   );
   const todaySlots = useMemo(
     () => TrainingCalendar.onDate(product.routines, today),
@@ -657,7 +645,24 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     [displayed, today, timeZone],
   );
 
+  const openAthlete = (id: string) => {
+    if (view === "profile") {
+      history.replaceState(history.state, "", profilePath(id));
+    } else {
+      history.replaceState({ ...history.state, returnFromProfile: view }, "");
+      history.pushState({ profileEntry: true }, "", profilePath(id));
+    }
+    setAthleteId(id);
+    setView("profile");
+    window.scrollTo({ top: 0, behavior: "instant" });
+  };
+
   const go = (v: ProductView, progress?: ProgressTab) => {
+    if (v === "profile") return openAthlete("me");
+    if (view === "profile") {
+      history.replaceState(null, "", "/");
+      setAthleteId(null);
+    }
     if (v === "progress") {
       setProgressTab((tab) => progress ?? (tab === "coach" ? "analytics" : tab));
     }
@@ -800,7 +805,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     const workout = template ?? makeWorkout(ids, DeloadEngine.regular(workouts), timeZone, true, startedAt);
     workout.exercises = BodyMass.workout(
       workout,
-      weights.massAt(workout.date, account.bodyMassKg),
+      workout.exercises.some((e) => e.sets.some((s) => s.laidV2?.plan)) ? weights.massAt(workout.date, null, 30) : weights.massAt(workout.date, account.bodyMassKg),
     ).exercises;
     if (name) workout.name = name;
     AppModals.preload();
@@ -813,8 +818,13 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
   };
 
   useHistoryNavigation({
+    profile: view === "profile",
+    onPopProfile: (id, previous) => {
+      setAthleteId(id);
+      setView(id ? "profile" : previous === "workout" && !draft ? "overview" : previous);
+    },
     layered:
-      view !== "overview" ||
+      (view !== "overview" && view !== "profile") ||
       !!(modal || detail || exerciseDetail || deleteId || selectedConflict || (conflict && draft)),
     draft,
     onStartEmpty: () => start([]),
@@ -1056,23 +1066,18 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
       return;
     }
     const { workout: performed, removed } = new WorkoutSession(draft.workout).withoutUnperformed();
-    const isBackdated = BackdatedWorkout.isBackdated(draft, settings.timeZone);
-    const autoDuration = draft.editing
-      ? draft.workout.duration
-      : isBackdated
-        ? Math.max(
-            10,
-            Math.round(
-              performed.exercises.reduce(
-                (sum, ex) =>
-                  sum +
-                  ex.sets.reduce((sSum, s) => sSum + (s.done ? (s.warmup ? 1.5 : 3) : 0), 0),
-                0,
-              ),
-            ),
-          )
-        : Math.max(1, Math.round(elapsedMs(draft) / 60000));
-    const workout = new WorkoutSession(performed).completedWithDuration(autoDuration);
+    const manual = BackdatedWorkout.manualDuration(draft, settings.timeZone);
+    const minutes = manual
+      ? draft.editing || performed.duration
+        ? performed.duration
+        : BackdatedWorkout.estimateMinutes(performed)
+      : Math.max(1, Math.round(elapsedMs(draft) / 60000));
+    if (manual && !draft.editing && (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440)) {
+      setSaveError("Укажи длительность от 1 до 1440 минут или оставь поле пустым.");
+      setSaving(false);
+      return;
+    }
+    const workout = new WorkoutSession(performed).completedWithDuration(minutes);
     try {
       let result: { workout: Workout };
       try {
@@ -1389,7 +1394,6 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
           view={view}
           onNavigate={go}
           onOpenTools={() => setModal("tools")}
-          onOpenProfile={() => setModal("profile")}
         />
         <TabErrorBoundary resetKey={view}>
           <m.div
@@ -1848,10 +1852,29 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                   </>
                 ) : null}
 
+                {view === "profile" && athleteId ? (
+                  <Suspense fallback={<p role="status">Загружаем профиль…</p>}>
+                    <AthletePage
+                      key={athleteId}
+                      athleteId={athleteId}
+                      account={account}
+                      workouts={workouts}
+                      today={today}
+                      timeZone={timeZone}
+                      now={liveNow}
+                      onEdit={() => setModal("account")}
+                      onWorkout={setDetail}
+                      onFriends={() => go("friends")}
+                      onBack={() => history.state?.profileEntry ? history.back() : go("overview")}
+                    />
+                  </Suspense>
+                ) : null}
+
                 {view === "friends" && (
                   <Suspense fallback={<p role="status">Открываем друзей…</p>}>
                     <FriendsScreen
-                      onProfile={() => setModal("profile")}
+                      onProfile={() => openAthlete("me")}
+                      onAthlete={openAthlete}
                       workouts={workouts}
                       routines={product.routines}
                       timeZone={settings.timeZone ?? browserTimeZone()}
@@ -1934,7 +1957,11 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
           <AppModals
             account={account}
             onAccountChange={onAccountChange}
-            onLogout={onLogout}
+            onLogout={() => {
+              history.replaceState(null, "", "/");
+              onLogout();
+            }}
+            pendingCount={pending.items.length + queuedMutations}
             modal={modal}
             setModal={setModal}
             importBusy={importBusy}
@@ -1966,7 +1993,6 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
               deloadStore.cancel();
               setDeload(null);
             }}
-            pendingCount={pending.items.length + queuedMutations}
             detail={detail}
             setDetail={setDetail}
             setJustSaved={setJustSaved}

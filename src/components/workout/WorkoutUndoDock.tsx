@@ -1,6 +1,7 @@
-import { useState, useEffect, type RefObject } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore, type RefObject } from "react";
 import { AnimatePresence, m } from "motion/react";
-import { RotateCcw, Trash2, X } from "lucide-react";
+import { Bell, RotateCcw, Trash2, X } from "lucide-react";
+import { WorkoutRestTimer } from "../../domain/WorkoutRestTimer";
 import type { WorkoutRemoval } from "../../domain/WorkoutUndo";
 import type { Draft } from "../../lib/draft";
 import type { RestTimerState } from "../../services/RestTimerService";
@@ -17,11 +18,25 @@ type Props = {
   onEnableNotifications?: () => void;
   onUpdate: (draft: Draft) => void;
   onUndo: () => void;
-  onShiftRest: (seconds: number) => void;
   onAnnounce: (text: string) => void;
 };
 
-/** Одна нижняя стопка: «Отменить удаление» и таймер отдыха идут друг под другом в одном липком блоке. */
+// Дедлайн остаётся в черновике для действия «+30» из уведомления. Обновляем
+// панель только при истечении, а не при каждом тике WorkoutRestBar.
+function useRestRunning(until: number | null) {
+  const subscribe = useCallback((sync: () => void) => {
+    if (until === null) return () => {};
+    const timer = window.setTimeout(sync, Math.max(0, until - Date.now()));
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, [until]);
+  return useSyncExternalStore(subscribe, () => until !== null && until > Date.now(), () => false);
+}
+
+/** Одна нижняя стопка: «Отменить удаление» и таймер отдыха идут друг под другом. */
 export function WorkoutUndoDock({
   dockRef,
   draft,
@@ -33,109 +48,120 @@ export function WorkoutUndoDock({
   onEnableNotifications,
   onUpdate,
   onUndo,
-  onShiftRest,
   onAnnounce,
 }: Props) {
+  const [notifyBusy, setNotifyBusy] = useState(false);
+  const restRunning = useRestRunning(draft.restUntil);
   const lastRemoval = draft.removals?.at(-1);
   const [hidden, setHidden] = useState<WorkoutRemoval>();
-  const [hovered, setHovered] = useState(false);
-  const [focused, setFocused] = useState(false);
-  const toastPaused = hovered || focused;
-  const visible = lastRemoval && lastRemoval !== hidden;
-  // Only the shortcut expires. The last ten removals remain available from the workout menu.
+  const [hovered, setHovered] = useState<WorkoutRemoval>();
+  const [focused, setFocused] = useState<WorkoutRemoval>();
+  const visible = lastRemoval && hidden !== lastRemoval;
+  const toastPaused = !!lastRemoval && (hovered === lastRemoval || focused === lastRemoval);
+  // Истекает только быстрый доступ. Черновик и действия в меню не меняются.
   useEffect(() => {
     if (!visible || toastPaused) return;
     const timer = window.setTimeout(() => setHidden(lastRemoval), 10_000);
     return () => window.clearTimeout(timer);
   }, [visible, lastRemoval, toastPaused]);
-  const dismiss = () => {
-    setHidden(lastRemoval);
-    setHovered(false);
-    setFocused(false);
+
+  const commitRest = (next: Draft) => {
+    if (next !== draft) onUpdate(next);
   };
 
   return (
-    <div className="workout-dock" ref={dockRef}>
-      <div className="workout-toast-region" role="region" aria-label="Уведомления тренировки">
-        <AnimatePresence initial={false}>
-          {visible ? (
-            <m.div
-              className={`workout-undo${toastPaused ? " is-paused" : ""}`}
-              key={lastRemoval.kind === "set" ? lastRemoval.set.id : lastRemoval.exercise.exerciseId}
-              initial={reducedMotion ? false : { opacity: 0, y: 12, scale: 0.97 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={reducedMotion ? undefined : { opacity: 0, y: 10, scale: 0.97 }}
-              transition={{ type: "spring", stiffness: 460, damping: 34 }}
-              role="status"
-              onPointerEnter={event => { if (event.pointerType === "mouse") setHovered(true); }}
-              onPointerLeave={() => setHovered(false)}
-              onFocusCapture={() => setFocused(true)}
-              onBlurCapture={(e) => {
-                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-                  setFocused(false);
-                }
-              }}
-            >
-              <span className="workout-undo-icon" aria-hidden="true">
-                <Trash2 size={16} />
-              </span>
-              <div className="workout-undo-copy">
-                <strong className="workout-undo-title">
-                  {lastRemoval.kind === "set" ? "Подход удалён" : "Упражнение убрано"}
-                </strong>
-                <span className="workout-undo-sub">
-                  {draft.removals!.length > 1
-                    ? `В очереди ещё ${draft.removals!.length - 1} · можно вернуть`
-                    : "Можно вернуть и через меню ⋯"}
+    <>
+      {/* Предложение остаётся в потоке, не закрывая кнопки подходов над таймером. */}
+      {(restRunning || draft.pausedRest != null) &&
+      notificationState?.supported &&
+      !(notificationState.enabled && notificationState.permission) &&
+      onEnableNotifications ? (
+        <div className="rest-notify-strip">
+          <button
+            type="button"
+            className="rest-notify-cta"
+            disabled={notifyBusy}
+            onClick={() => {
+              setNotifyBusy(true);
+              Promise.resolve(onEnableNotifications()).finally(() => setNotifyBusy(false));
+            }}
+          >
+            <Bell size={14} aria-hidden="true" />
+            <span>
+              {notifyBusy ? "Подключаем уведомления…" : "Включить уведомление на телефон"}
+            </span>
+          </button>
+        </div>
+      ) : null}
+      <div className="workout-dock" ref={dockRef}>
+        <div className="workout-toast-region" role="region" aria-label="Уведомления тренировки">
+          <AnimatePresence initial={false}>
+            {visible ? (
+              <m.div
+                className={`workout-undo${toastPaused ? " is-paused" : ""}`}
+                key={lastRemoval.kind === "set" ? lastRemoval.set.id : lastRemoval.exercise.exerciseId}
+                initial={reducedMotion ? false : { opacity: 0, y: 12, scale: 0.97 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={reducedMotion ? undefined : { opacity: 0, y: 10, scale: 0.97 }}
+                transition={{ type: "spring", stiffness: 460, damping: 34 }}
+                role="status"
+                onPointerEnter={(event) => { if (event.pointerType === "mouse") setHovered(lastRemoval); }}
+                onPointerLeave={() => setHovered(undefined)}
+                onFocusCapture={() => setFocused(lastRemoval)}
+                onBlurCapture={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget)) setFocused(undefined);
+                }}
+              >
+                <span className="workout-undo-icon" aria-hidden="true">
+                  <Trash2 size={16} />
                 </span>
-              </div>
-              <div className="workout-undo-actions">
-                <button
-                  type="button"
-                  className="workout-undo-btn"
-                  aria-label="Отменить удаление"
-                  onClick={() => { dismiss(); onUndo(); }}
-                >
-                  <RotateCcw size={15} aria-hidden="true" />
-                  <span>Вернуть</span>
-                </button>
-                <button
-                  type="button"
-                  className="workout-undo-close"
-                  aria-label="Скрыть уведомление"
-                  onClick={dismiss}
-                >
-                  <X size={15} aria-hidden="true" />
-                </button>
-              </div>
-              <span className="workout-undo-timer" aria-hidden="true" />
-            </m.div>
-          ) : null}
-        </AnimatePresence>
+                <div className="workout-undo-copy">
+                  <strong className="workout-undo-title">
+                    {lastRemoval.kind === "set" ? "Подход удалён" : "Упражнение убрано"}
+                  </strong>
+                  <span className="workout-undo-sub">
+                    {draft.removals!.length > 1
+                      ? `В очереди ещё ${draft.removals!.length - 1} · можно вернуть`
+                      : "Можно вернуть и через меню ⋯"}
+                  </span>
+                </div>
+                <div className="workout-undo-actions">
+                  <button
+                    type="button"
+                    className="workout-undo-btn"
+                    aria-label="Отменить удаление"
+                    onClick={onUndo}
+                  >
+                    <RotateCcw size={15} aria-hidden="true" />
+                    <span>Вернуть</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="workout-undo-close"
+                    aria-label="Скрыть уведомление"
+                    onClick={() => setHidden(lastRemoval)}
+                  >
+                    <X size={15} aria-hidden="true" />
+                  </button>
+                </div>
+                <span className="workout-undo-timer" aria-hidden="true" />
+              </m.div>
+            ) : null}
+          </AnimatePresence>
+        </div>
+        <WorkoutRestBar
+          restUntil={draft.restUntil}
+          pausedRest={draft.pausedRest}
+          restSeconds={restSeconds}
+          restLabel={restLabel}
+          soundEnabled={soundEnabled}
+          reducedMotion={reducedMotion}
+          onShift={(seconds) => commitRest(WorkoutRestTimer.shift(draft, seconds, Date.now()))}
+          onTogglePause={() => commitRest(WorkoutRestTimer.togglePause(draft, Date.now()))}
+          onSkip={() => commitRest(WorkoutRestTimer.stop(draft))}
+          onAnnounce={onAnnounce}
+        />
       </div>
-      <WorkoutRestBar
-        draft={draft}
-        restSeconds={restSeconds}
-        restLabel={restLabel}
-        soundEnabled={soundEnabled}
-        reducedMotion={reducedMotion}
-        notificationState={notificationState}
-        onEnableNotifications={onEnableNotifications}
-        onShift={onShiftRest}
-        onTogglePause={(rem) =>
-          onUpdate(
-            draft.pausedRest !== null
-              ? {
-                  ...draft,
-                  restUntil: Date.now() + draft.pausedRest * 1000,
-                  pausedRest: null,
-                }
-              : { ...draft, pausedRest: rem, restUntil: null },
-          )
-        }
-        onSkip={() => onUpdate({ ...draft, restUntil: null, pausedRest: null, restSourceSetId: undefined, restFocus: undefined })}
-        onAnnounce={onAnnounce}
-      />
-    </div>
+    </>
   );
 }

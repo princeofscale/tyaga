@@ -18,11 +18,13 @@ export default function SessionInsights({
   settings,
   account,
   allWorkouts,
+  compact = false,
 }: {
   workout: Workout;
   settings: Settings;
   account?: AccountProfile;
   allWorkouts?: Workout[];
+  compact?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
   const [showStoryModal, setShowStoryModal] = useState(false);
@@ -35,11 +37,9 @@ export default function SessionInsights({
 
   const loadImpact = useMemo(() => {
     void bioRev;
-    const priorPool =
-      allWorkouts && allWorkouts.length > 0
-        ? allWorkouts.filter((w) => w.id !== workout.id)
-        : [];
-    const zone = settings.timeZone ?? workout.timeZone;
+    const priorPool = (allWorkouts ?? []).filter((w) => w.id !== workout.id);
+    // История использует пояс самой записи, даже если настройки профиля сменились.
+    const zone = workout.timeZone ?? settings.timeZone;
     const recorded = MuscleReadiness.recordedTime(workout, zone);
     const at = recorded === null ? undefined : new Date(recorded);
     const day = at ? localDate(at, zone) : workout.date;
@@ -80,6 +80,73 @@ export default function SessionInsights({
       // sharing dismissed
     }
   };
+
+  const analysis = (
+    <>
+      <section className="session-v2-impact" aria-label="Нагрузка по журналу на дату тренировки">
+        <div className="session-v2-impact-head">
+          <span>
+            <Activity size={14} aria-hidden="true" />
+            Нагрузка по журналу на {DateText.day(loadImpact.day)}
+          </span>
+        </div>
+        {loadImpact.hasEwma ? (
+          <p className="tiny">
+            Сглаженная нагрузка (EWMA) за 35 календарных дат: осевая {fmt(loadImpact.axial)}, локальная {fmt(loadImpact.local)} усл. ед.
+            {loadImpact.unknownRir > 0 ? ` Без RIR: ${loadImpact.unknownRir} подх. (множитель 1).` : ""}
+          </p>
+        ) : null}
+        {loadImpact.recent.length > 0 ? (
+          <details>
+            <summary>Задействованные группы · индекс за последние 10 суток</summary>
+            {loadImpact.recent.map((g) => (
+              <p key={g.id} className="session-v2-impact-muscles">
+                <b>{g.label}</b> · {MuscleReadiness.describeSets(g)} · {MuscleReadiness.describeExposure(g)}
+                {g.residualLoadIndex !== null ? ` · индекс ${fmt(g.residualLoadIndex)} усл. ед.` : " · динамический индекс не рассчитан"}
+                {g.imputedRirSets10d > 0 ? ` · без RIR: ${g.imputedRirSets10d} подх. (множитель 1)` : ""}
+              </p>
+            ))}
+            <p className="tiny">
+              Индекс включает историю на дату сессии. Стабилизация учитывается отдельно; это не измерение восстановления.
+            </p>
+          </details>
+        ) : <p className="tiny">Нет данных по мышечным группам этой сессии.</p>}
+      </section>
+
+      {comparison ? (
+        <section className="session-compare" aria-label="Сравнение с прошлой тренировкой">
+          <div className="session-compare-head">
+            <strong>Сегодня vs {DateText.day(comparison.previousDate)}</strong>
+            <span className="session-compare-summary">
+              {comparison.setsDelta !== 0
+                ? `${comparison.setsDelta > 0 ? "+" : ""}${comparison.setsDelta} подх.`
+                : "подходы без изменений"}
+              {comparison.volumeDeltaPct !== null
+                ? ` · тоннаж ${comparison.volumeDeltaPct > 0 ? "+" : ""}${comparison.volumeDeltaPct}%`
+                : ""}
+            </span>
+          </div>
+          <ul className="session-compare-list">
+            {comparison.exercises.map((ex) => (
+              <li key={ex.key} className="session-compare-row">
+                <span className="session-compare-name">{ex.name}</span>
+                <span className="session-compare-vals">
+                  <span>
+                    {ex.previousLabel} → <b>{ex.currentLabel}</b>
+                  </span>
+                  {ex.deltaLabel ? (
+                    <em className={`session-compare-delta${ex.improved ? " is-up" : " is-down"}`}>
+                      {ex.deltaLabel}
+                    </em>
+                  ) : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+    </>
+  );
 
   return (
     <section className="session-insights" aria-label="Итоги тренировки">
@@ -181,63 +248,12 @@ export default function SessionInsights({
         )}
       </div>
 
-      <section className="session-v2-impact" aria-label="Записанная нагрузка на дату тренировки">
-        <div className="session-v2-impact-head">
-          <span><Activity size={14} aria-hidden="true" /> Нагрузка по журналу на {DateText.day(loadImpact.day)}</span>
-        </div>
-        {loadImpact.hasEwma ? <p className="tiny">Сглаженная нагрузка (EWMA): осевая {fmt(loadImpact.axial)}, локальная {fmt(loadImpact.local)} усл. ед.{loadImpact.unknownRir > 0 ? ` Без RIR: ${loadImpact.unknownRir} подх. (множитель 1).` : ""}</p> : null}
-        {loadImpact.recent.length > 0 ? (
-          <details>
-            <summary>Задействованные группы · индекс за последние 10 суток</summary>
-            {loadImpact.recent.map((g) => (
-              <p key={g.id} className="session-v2-impact-muscles">
-                <b>{g.label}</b> · {MuscleReadiness.describeSets(g)} · {MuscleReadiness.describeExposure(g)}
-                {g.residualLoadIndex !== null ? ` · индекс ${fmt(g.residualLoadIndex)} усл. ед.` : " · динамический индекс не рассчитан"}
-                {g.imputedRirSets10d > 0 ? ` · без RIR: ${g.imputedRirSets10d} подх. (множитель 1)` : ""}
-              </p>
-            ))}
-            <p className="tiny">Индекс включает историю на дату сессии. Стабилизация учитывается отдельно; это не измерение восстановления.</p>
-          </details>
-        ) : <p className="tiny">Нет данных по мышечным группам этой сессии.</p>}
-      </section>
-
-      {comparison ? (
-        <section className="session-compare" aria-label="Сравнение с прошлой тренировкой">
-          <div className="session-compare-head">
-            <strong>Сегодня vs {DateText.day(comparison.previousDate)}</strong>
-            <span className="session-compare-summary">
-              {comparison.setsDelta !== 0
-                ? `${comparison.setsDelta > 0 ? "+" : ""}${comparison.setsDelta} подх.`
-                : "подходы без изменений"}
-              {comparison.volumeDeltaPct !== null
-                ? ` · тоннаж ${comparison.volumeDeltaPct > 0 ? "+" : ""}${comparison.volumeDeltaPct}%`
-                : ""}
-            </span>
-          </div>
-          <ul className="session-compare-list">
-            {comparison.exercises.map((ex) => (
-              <li key={ex.key} className="session-compare-row">
-                <span className="session-compare-name">{ex.name}</span>
-                <span className="session-compare-vals">
-                  <span>
-                    {ex.previousLabel} → <b>{ex.currentLabel}</b>
-                  </span>
-                  {ex.deltaLabel ? (
-                    <em className={`session-compare-delta${ex.improved ? " is-up" : " is-down"}`}>
-                      {ex.deltaLabel}
-                    </em>
-                  ) : null}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-
+      {!compact && analysis}
       {volume.all.invalidSets > 0 && <p role="status">Исключено повреждённых подходов: {volume.all.invalidSets}. Проверь значения в журнале.</p>}
       {/* R06-REQ05: итог не вытесняет список — мышцы, тренажёры и пояснения про разминку раскрываются по касанию. */}
       <details className="insights-more">
-        <summary>Подробнее: мышцы, тренажёры, разминка</summary>
+        <summary>{compact ? "Подробнее: нагрузка, сравнение и мышцы" : "Подробнее: мышцы, тренажёры, разминка"}</summary>
+        {compact && analysis}
       {report.machineVolume.length > 0 && <section className="session-machine-volume"><h3>Тоннаж на отдельных тренажёрах</h3>
         {report.machineVolume.map((row)=><p key={row.key}>{row.label}: {fmt(row.volume)} кг·повт. · {row.sets} подх.{row.calibratedVolume !== undefined && row.calibrationFactor !== undefined ? ` (с коэф. ×${fmt(row.calibrationFactor)}: ${fmt(row.calibratedVolume)} кг·повт.)` : ""}</p>)}
         <p className="tiny">Значения стека сравниваются только на той же машине в том же варианте движения.</p></section>}

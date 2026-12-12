@@ -1,3 +1,5 @@
+import { LaidV2Log } from "./LaidV2Log";
+import { LaidV2Progression } from "./LaidV2Progression";
 import { AnalyticsFacts } from "./AnalyticsFacts";
 import { targetVolumeRoles } from "./TargetVolumeRoles";
 import type { Muscle } from "../lib/types";
@@ -408,19 +410,27 @@ export class DeloadEngine {
         // or round a light working weight up beyond the original load.
         const scaledWeight = DeloadEngine.scaleLoad(s.weight, spec?.loadMode, mode);
         const bodyMass = e.bodyMassKg;
-        const assistance = s.assistanceKg ?? 0;
+        const assistance = s.assistanceKg;
         const assistedLoad = (bodyMass ?? 0) + s.weight;
-        const scaledAssistance = spec?.loadMode === "assisted_bodyweight" &&
+        const isAssisted = spec?.loadMode === "assisted_bodyweight";
+        const scaledAssistance = isAssisted && assistance !== undefined &&
           bodyMass !== undefined && Number.isFinite(bodyMass) && bodyMass > 0
           ? Math.max(assistance, Math.min(assistedLoad, assistance + Math.max(0, assistedLoad - assistance) * (1 - config.intensityMultiplier)))
-          : s.assistanceKg;
+          : assistance;
 
+        const { laidV2, ...row } = s;
+        const proposal = { ...row, done: false, ...(laidV2?.plan ? { laidV2: { plan: laidV2.plan } } : {}) };
+        const loadKg = isAssisted ? scaledAssistance : scaledWeight;
+        const planned = laidV2?.plan ? LaidV2Log.mod(e, proposal, {
+          ...(loadKg === undefined ? {} : { loadKg }),
+          rir: config.targetRir, restSeconds: laidV2.plan.role === "top" || laidV2.plan.role === "backoff" ? 120 : 75,
+        }, "deload") : proposal;
         return {
-          ...s,
+          ...planned,
           id: `deload-set-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
           weight: scaledWeight,
           ...(scaledAssistance !== undefined ? { assistanceKg: scaledAssistance } : {}),
-          rir: spec?.type === "duration" ? null : config.targetRir,
+          rir: s.laidV2?.plan || spec?.type === "duration" ? null : config.targetRir,
           done: false,
         };
       });
@@ -428,7 +438,7 @@ export class DeloadEngine {
       return {
         ...e,
         progressionNote: `Разгрузка (${config.name.toLowerCase()}): ${Math.round(config.intensityMultiplier * 100)} % рабочего веса, сокращённый объём, целевой запас RIR ${config.targetRir} — без отказа.`,
-        sets: [...warmups.map((w) => ({ ...w, done: false })), ...scaledWorking],
+        sets: [...warmups.map(({ laidV2: _laidV2, ...w }) => ({ ...w, done: false })), ...scaledWorking],
       };
     });
 
@@ -476,7 +486,7 @@ export class DeloadEngine {
         target.set(key, sample);
       };
       for (const w of list) {
-        if (this.isDeloadName(w.name)) continue;
+        if (!LaidV2Progression.regular(w)) continue;
         for (const e of w.exercises) {
           const spec = exerciseForEntry(e)?.recording;
           if (!spec || spec.type === "duration" || spec.loadMode === "legacy_unspecified") continue;
@@ -536,7 +546,7 @@ export class DeloadEngine {
     type Session = { date: string; loads: Map<number, SetResult> };
     const executions = new Map<string, { exercise: Exercise; sessions: Map<string, Session> }>();
     for (const w of workouts) {
-      if (this.isDeloadName(w.name)) continue;
+      if (!LaidV2Progression.regular(w)) continue;
       for (const e of w.exercises) {
         const def = exerciseForEntry(e);
         if (!def || def.recording.type === "duration") continue;
@@ -589,7 +599,7 @@ export class DeloadEngine {
     const today = options.today ?? localDate(now, timeZone);
     const isLongLimbed = options.isLongLimbed === true;
     const energyStatus: EnergyStatus = options.energyStatus ?? "unknown";
-    const currentBodyweightKg = options.currentBodyweightKg ?? 75;
+
     const painFlagsCount = options.painFlagsCount ?? 0;
     const corePainRepeated = options.corePainRepeated === true;
 
@@ -689,25 +699,29 @@ export class DeloadEngine {
     const collectSessionE1rms = (list: Workout[]) => {
       const byExecution = new Map<string, { exerciseId: string; values: number[] }>();
       for (const w of list) {
-        if (DeloadEngine.isDeloadName(w.name)) continue;
+        if (!LaidV2Progression.regular(w)) continue;
         const sessionBest = new Map<string, { exerciseId: string; e1rm: number }>();
         for (const e of w.exercises) {
           const def = exerciseForEntry(e);
           if (!def?.recording.e1rmEligible) continue;
+          const mode = def.recording.loadMode;
+          if ((mode === "machine_stack" || mode === "assisted_bodyweight") && !e.machineInstanceId && !e.equipmentNote?.trim()) continue;
           for (const s of e.sets) {
+            if (!LaidV2Log.working(e, s)) continue;
             const est = OneRepMaxFormulas.estimateV2({
               weight: s.weight,
               reps: s.reps,
               rir: s.rir,
               loadMode: def.recording.loadMode,
               implementCount: def.recording.implementCount,
-              currentBodyweightKg: e.bodyMassKg ?? currentBodyweightKg,
+              currentBodyweightKg: e.bodyMassKg,
+              assistanceKg: s.assistanceKg,
               isWarmup: s.warmup,
               e1rmEligible: true,
             });
             // Не сравниваем подставленный запас с известным как сигнал снижения результата.
             if (est.isFallbackRIR || est.isExcludedFromTrend || est.e1rm <= 0 || est.confidence < 0.7) continue;
-            const key = ExecutionIdentity.key(e, s);
+            const key = LaidV2Log.context(e, s);
             if (est.e1rm > (sessionBest.get(key)?.e1rm ?? 0)) {
               sessionBest.set(key, { exerciseId: e.exerciseId, e1rm: est.e1rm });
             }

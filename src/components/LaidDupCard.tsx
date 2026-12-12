@@ -1,3 +1,4 @@
+import { LaidV2Review } from "../domain/LaidV2Review";
 import { useMemo, useState } from "react";
 import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import {
@@ -95,8 +96,9 @@ export function LaidDupCard({
   const subCount = subs ? Object.keys(subs).length : 0;
   const suggestion = useMemo(() => LaidDupPlan.suggestion(first, workouts, today), [first, workouts, today]);
   const tmAutoreg = useMemo(
-    () => LaidDupPlan.tmAutoregSuggestions(first, workouts, today, { energyStatus, accountId }),
-    [first, workouts, today, energyStatus, accountId],
+    () => manualDeload || first.version === "v2" && LaidDupPlan.cycleReturnState(cycle, workouts, today).plan.active
+      ? [] : LaidDupPlan.tmAutoregSuggestions(first, workouts, today, { energyStatus, accountId }),
+    [first, cycle, workouts, today, energyStatus, accountId, manualDeload],
   );
   const calibrationReady = useMemo(
     () => LaidDupPlan.calibrationReady(first, workouts, today),
@@ -106,6 +108,7 @@ export function LaidDupCard({
     () => (position.finished ? LaidDupPlan.cycleSummary(cycle, workouts, today) : null),
     [position.finished, cycle, workouts, today],
   );
+  const review = useMemo(() => first.version === "v2" ? LaidV2Review.summarize(workouts, first.cycleId) : null, [first.version, first.cycleId, workouts]);
   const waveMeta = LaidDupPlan.WAVE_META[position.wave];
   const restDay = useMemo(() => LaidDupPlan.restWeekday(LaidDupPlan.slotsFromCycle(cycle)), [cycle]);
   const v2Return = useMemo(() => {
@@ -461,6 +464,13 @@ export function LaidDupCard({
         })}
       </ul>
 
+      {review && review.sets > 0 && (
+        <details className="laid-disclosure">
+          <summary>Фактические паузы и прогрессия</summary>
+          <p className="tiny">Подходы: {review.sets} · RIR указан: {review.explicit} · RIR 0: {review.zeroRir} · Пауза измерена: {review.measured} · Сопоставима: {review.comparable}.</p>
+          <p className="tiny">Теневой расчёт: прежняя двойная прогрессия допустила бы прибавку в {review.legacyBumps} сетах; в {review.withheldBumps} из них новая проверка не засчитывает сигнал. Это сравнение правил, не результаты новых назначений.</p>
+        </details>
+      )}
       {cycleSummary ? (
         <div className="laid-cycle-summary" role="status">
           <div className="laid-cycle-summary-head">
@@ -478,11 +488,12 @@ export function LaidDupCard({
                 <small>{item.name}</small>
                 <strong>
                   {item.bestE1rm !== null
-                    ? `${LaidDupPlan.kg(item.bestE1rm)} кг`
-                    : `${LaidDupPlan.kg(item.startMax)} кг`}
+                    ? `${first.version === "v2" ? "e1RM ≈ " : ""}${LaidDupPlan.kg(item.bestE1rm)} кг`
+                    : `${first.version === "v2" ? "Стартовый ТМ " : ""}${LaidDupPlan.kg(item.startMax)} кг`}
                 </strong>
                 <span>
-                  {item.deltaKg !== null && item.deltaKg !== 0
+                  {first.version === "v2" && item.suggestedNextTm !== null ? `Новый цикл: ТМ ≈ ${LaidDupPlan.kg(item.suggestedNextTm)} кг`
+                    : item.deltaKg !== null && item.deltaKg !== 0
                     ? `${item.deltaKg > 0 ? "+" : ""}${LaidDupPlan.kg(item.deltaKg)} кг`
                     : item.suggestedNextTm !== null
                       ? `ТМ ≈ ${LaidDupPlan.kg(item.suggestedNextTm)} кг`
@@ -561,7 +572,7 @@ export function LaidDupCard({
                 onApplyTmUpdates(tmAutoreg.map((u) => ({ lift: u.lift, toMax: u.toMax })))
               }
             >
-              Применить TM с недели {position.beforeStart ? 1 : Math.min(totalWeeks, position.week + 2)}
+              Применить ТМ с недели {first.version === "v2" ? LaidDupPlan.rawWeekStart(first, position.week + 1) + 1 : Math.min(totalWeeks, position.week + 2)}
             </button>
           </m.div>
         ) : suggestion.length ? (

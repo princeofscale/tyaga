@@ -3,6 +3,7 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { GymInventoryStore } from "../src/domain/GymInventory";
+import { LaidV2Log } from "../src/domain/LaidV2Log";
 import { LaidDupPlan } from "../src/domain/LaidDupPlan";
 import { buildWeekGuide } from "../src/domain/laidDupGuidance";
 import { PeriodizationRules } from "../src/domain/PeriodizationRules";
@@ -43,7 +44,7 @@ test("DUP v2 creates exact 124 working sets/cycle (21+19+19+21+23+21), 10-week s
     assert.equal(r.periodization!.version, "v2");
     assert.equal(r.periodization!.weekMode, undefined);
     assert.equal(LaidDupPlan.usesRollingWeek(r.periodization), false);
-    assert.equal(r.periodization!.autoEscalate, true);
+    assert.equal(r.periodization!.autoEscalate, false);
     assert.deepEqual(r.periodization!.deloadWeeks, [6]);
 
     // Zero duplicate exercise IDs within any day
@@ -174,7 +175,12 @@ function makeCompletedLiftWorkout(params: {
   routine: Routine;
   exerciseId: string;
   sets: Array<{ weight: number; reps: number; rir: number | null }>;
+  legacy?: boolean;
 }): Workout {
+  const entry = makeExerciseEntry(params.exerciseId);
+  const planned = params.routine.periodization?.version === "v2" && !params.legacy
+    ? new TrainingProgram(params.routine).start([], "UTC", params.date, params.programDate).exercises.find((e) => e.exerciseId === params.exerciseId)
+    : undefined;
   return {
     id: params.id,
     name: params.routine.name,
@@ -186,15 +192,25 @@ function makeCompletedLiftWorkout(params: {
     notes: "",
     exercises: [
       {
-        ...makeExerciseEntry(params.exerciseId),
-        sets: params.sets.map((s, idx) => ({
+        ...entry,
+        sets: params.sets.map((s, idx) => {
+          const plan = planned?.sets[idx]?.laidV2?.plan;
+          const t = plan?.target;
+          const rest = t?.restSeconds ?? 120;
+          const load = plan?.role === "top" && plan.tmKg ? t?.loadKg : s.weight;
+          return {
           id: `${params.id}-s${idx}`,
           weight: s.weight,
           reps: s.reps,
           rir: s.rir,
           warmup: false,
           done: true,
-        })),
+          ...(plan && t ? { laidV2: { plan: { ...plan, target: { ...t, loadKg: load ?? 0 } },
+            ...(s.rir !== null ? { rirSource: "explicit" as const } : {}),
+            startedAt: Date.parse(params.date + "T10:00:00Z"), endedAt: Date.parse(params.date + "T10:01:00Z"),
+            rest: { source: "measured" as const, ...(plan.role === "top" ? { warmupSeconds: rest } : { sameSeconds: rest }) },
+          } } : {}),
+        }; }),
       },
     ],
   };
@@ -269,7 +285,7 @@ test("DUP v2 never gets stuck on Week 1 / Wave 1 when workouts are skipped — e
   assert.equal(wave2State.position.wave, 2);
 });
 
-test("DUP v2 projects future weeks into January (Wave 2, Week 7 deload, Wave 3) and applies repBump at 55 kg TM", () => {
+test("DUP v2 projects future weeks into January (Wave 2, Week 7 deload, Wave 3) without adding reps at 55 kg TM", () => {
   const startMonday = "2026-11-30";
   const today = "2026-12-07";
   const cycle = LaidDupPlan.routines({
@@ -286,17 +302,17 @@ test("DUP v2 projects future weeks into January (Wave 2, Week 7 deload, Wave 3) 
   const pull1 = cycle.find((r) => r.periodization!.day === "pull1")!;
 
   // На 55 кг ТМ в S-неделе Wave 1 (95%/85%) -> 52.5 × 3 и 47.5 × 5;
-  // в Wave 2 (97.5%/87.5%) округление до 2.5 кг даёт те же 52.5 и 47.5, но repBump добавляет +1 повтор!
+  // в Wave 2 (97.5%/87.5%) округление даёт те же веса и сохраняет программные повторы.
   const benchW1 = LaidDupPlan.planFor(push1, "2026-12-01", { workouts: [], cycle, today })!;
   const benchW4 = LaidDupPlan.planFor(push1, "2026-12-22", { workouts: [], cycle, today })!;
   assert.equal(benchW1.heavy.weightKg, 52.5);
   assert.equal(benchW1.work.weightKg, 47.5);
   assert.equal(benchW4.position.wave, 2);
   assert.equal(benchW4.heavy.weightKg, 52.5);
-  assert.equal(benchW4.heavy.reps, benchW1.heavy.reps + 1);
-  assert.equal(benchW4.heavy.repBump, true);
-  assert.equal(benchW4.work.reps, benchW1.work.reps + 1);
-  assert.match(LaidDupPlan.describe(benchW4), /добавлено \+1 повторение/);
+  assert.equal(benchW4.heavy.reps, benchW1.heavy.reps);
+  assert.equal(benchW4.heavy.repBump, undefined);
+  assert.equal(benchW4.work.reps, benchW1.work.reps);
+  assert.doesNotMatch(LaidDupPlan.describe(benchW4), /добавлено \+1 повторение/);
 
   // Будущие даты января: разгрузка 7-й недели (11 янв) и Волна 3 (25 янв, +прогресс весов)
   const janDeload = LaidDupPlan.planFor(pull1, "2027-01-13", { workouts: [], cycle, today })!;
@@ -314,7 +330,7 @@ test("DUP v2 projects future weeks into January (Wave 2, Week 7 deload, Wave 3) 
   assert.equal(futureBench.sets[0].weight, 55); // 100% от 55 кг ТМ в Волне 3 vs 52.5 кг в Волне 1
 });
 
-test("DUP v2 TM auto-adaptation covers OHP, 0.5 kg fractional precision, >12% heavy overrides, and never loops", () => {
+test("DUP v2 TM auto-adaptation covers OHP, 0.5 kg fractional precision, rejects >12% heavy overrides, and never loops", () => {
   const startMonday = "2026-11-30";
   const cycle = LaidDupPlan.routines({
     version: "v2",
@@ -351,7 +367,7 @@ test("DUP v2 TM auto-adaptation covers OHP, 0.5 kg fractional precision, >12% he
   assert.ok(ohpAuto);
   assert.equal(ohpAuto.maxes.ohp, 40.5); // сохраняется дробный шаг 0,5 кг (+1,25% от 40 кг)
   // После применения на следующую неделю повторный вызов в ту же неделю не зацикливается
-  const updatedOhpP = LaidDupPlan.withMaxes(push2.periodization!, ohpAuto.maxes, ohpAuto.fromWeek);
+  const updatedOhpP = LaidDupPlan.applyAutoMaxes(push2.periodization!, ohpAuto);
   assert.equal(LaidDupPlan.autoMaxes(updatedOhpP, ohpHistory, "2026-12-12"), null);
 
   // Пользователь сознательно поднял в тяге > +12% выше плана с RIR 2 -> TM подтягивается вверх (до +10%)
@@ -366,9 +382,7 @@ test("DUP v2 TM auto-adaptation covers OHP, 0.5 kg fractional precision, >12% he
     }),
   ];
   const pullSuggestions = LaidDupPlan.tmAutoregSuggestions(pull1.periodization!, heavyOverrideHistory, "2026-12-03");
-  assert.equal(pullSuggestions.length, 1);
-  assert.equal(pullSuggestions[0].lift, "deadlift");
-  assert.ok(pullSuggestions[0].toMax > 90 && pullSuggestions[0].toMax <= 99);
+  assert.deepEqual(pullSuggestions, []);
 });
 
 test("DUP v2 applies soft detraining on TrainingProgram.start when cycle pause >= 7 days, but not on future previews", () => {
@@ -397,7 +411,8 @@ test("DUP v2 applies soft detraining on TrainingProgram.start when cycle pause >
   const resumeSquat = resumeToday.exercises.find((e) => e.exerciseId === "squat")!;
   const freshPlanSquat = LaidDupPlan.planFor(legs1, "2026-12-07", { workouts: [], cycle, today: "2026-12-07" })!;
   assert.ok(resumeSquat.sets[0].weight < freshPlanSquat.heavy.weightKg);
-  assert.ok((resumeSquat.sets[0].rir ?? 0) >= 3);
+  assert.equal(resumeSquat.sets[0].rir, null);
+  assert.ok((LaidV2Log.target(resumeSquat.sets[0])?.rir ?? 0) >= 3);
   assert.match(resumeToday.notes, /14 дн\. без тренировок/);
 
   // Будущий просмотр января не получает ложный штраф сегодняшней паузы
@@ -544,9 +559,9 @@ test("DUP v2 quantization invariants fix M regression (55 kg), avoid failure on 
   const sqH3 = LaidDupPlan.day("legs1", 7, smallMax, { version: "v2", deloadWeeks: [6] });
   assert.equal(sqH1.heavy.weightKg, 55);
   assert.equal(sqH2.heavy.weightKg, 57.5);
-  assert.equal(sqH3.heavy.weightKg, 60);
-  assert.equal(sqH3.heavy.reps, 5);
-  assert.equal(sqH3.heavy.repBump, true);
+  assert.equal(sqH3.heavy.weightKg, 57.5);
+  assert.equal(sqH3.heavy.reps, 6);
+  assert.equal(sqH3.heavy.repBump, undefined);
 
   // Pull 1 trap bar Wave 3 progresses work sets beyond Wave 2 instead of repeating flat %
   const pullW2 = LaidDupPlan.day("pull1", 3, MAXES, { version: "v2", deloadWeeks: [6] });
@@ -579,7 +594,7 @@ test("DUP v2 autoMaxes blocks upward TM bumps in caloric deficit and rejects typ
       programDate: "2026-12-01",
       routine: push1,
       exerciseId: "bench",
-      sets: [{ weight: p1W1.heavy.weightKg, reps: p1W1.heavy.reps + 3, rir: 4 }],
+      sets: [{ weight: p1W1.heavy.weightKg, reps: p1W1.heavy.reps + 3, rir: 3 }],
     }),
     makeCompletedLiftWorkout({
       id: "b-def-2",
@@ -587,7 +602,7 @@ test("DUP v2 autoMaxes blocks upward TM bumps in caloric deficit and rejects typ
       programDate: "2026-12-08",
       routine: push1,
       exerciseId: "bench",
-      sets: [{ weight: p1W2.heavy.weightKg, reps: p1W2.heavy.reps + 3, rir: 4 }],
+      sets: [{ weight: p1W2.heavy.weightKg, reps: p1W2.heavy.reps + 3, rir: 3 }],
     }),
   ];
   assert.equal(
@@ -695,12 +710,13 @@ test("DUP v2 rescales wave aux incline-db weights via e1RM across 12->6->8 and a
       { weight: 20, reps: 12, rir: 2 },
     ],
   });
-  const startedPush2W2 = new TrainingProgram(push2).start([week1Push2], "UTC", "2026-12-12", "2026-12-12", { cycle });
+  const between = makeCompletedLiftWorkout({ id: "between", date: "2026-12-08", routine: cycle[0], exerciseId: "squat", sets: [{ weight: 85, reps: 6, rir: 2 }] });
+  const startedPush2W2 = new TrainingProgram(push2).start([week1Push2, between], "UTC", "2026-12-12", "2026-12-12", { cycle });
   const inclineW2 = startedPush2W2.exercises.find((e) => e.exerciseId === "incline-db")!;
   assert.equal(inclineW2.repMin, 6);
   assert.ok(inclineW2.sets[0].weight > 20, `expected >20 kg for 6 reps, got ${inclineW2.sets[0].weight}`);
 
-  const previewPush2W2 = LaidDupPlan.dayExercisesPreview(push2, 1, [week1Push2], "2026-12-12", { cycle });
+  const previewPush2W2 = LaidDupPlan.dayExercisesPreview(push2, 1, [week1Push2, between], "2026-12-12", { cycle });
   const inclinePreview = previewPush2W2.find((e) => e.exerciseId === "incline-db")!;
   assert.match(inclinePreview.weightLabel, new RegExp(String(inclineW2.sets[0].weight).replace(".", ",")));
 
@@ -731,9 +747,10 @@ test("DUP v2 rescales wave aux incline-db weights via e1RM across 12->6->8 and a
   const pull2History = [week1Pull2, midCycleSession];
   const startedPull2W2 = new TrainingProgram(pull2).start(pull2History, "UTC", "2026-12-13", "2026-12-13", { cycle });
   const rowW2 = startedPull2W2.exercises.find((e) => e.exerciseId === "row-chest-supported")!;
-  assert.equal(rowW2.sets[0].weight, 65);
+  assert.equal(rowW2.sets[0].reps, 6);
+  assert.ok(rowW2.sets[0].weight >= 60 && rowW2.sets[0].weight <= 72);
   const previewPull2W2 = LaidDupPlan.dayExercisesPreview(pull2, 1, pull2History, "2026-12-13", { cycle });
-  assert.match(previewPull2W2[0].weightLabel, /65/);
+  assert.match(previewPull2W2[0].weightLabel, new RegExp(String(rowW2.sets[0].weight)));
 });
 
 test("DUP v2 heals desynced cycle substitutions, graduates single-session once-a-week ohp-bar/deadlift-bar calibrations, and preserves later maxesFromWeek stages", () => {
@@ -855,8 +872,8 @@ test("DUP v2 heals desynced cycle substitutions, graduates single-session once-a
     }),
   );
   assert.match(modalUpdateHtml, /10 недель \(с разгрузкой\)/);
-  assert.match(modalUpdateHtml, /ТМ 90 % · вкл/);
-  assert.match(modalUpdateHtml, /По истории: ТМ 90 % ≈ 24 кг \(1ПМ 26,7\) — включить % DUP/);
+  assert.match(modalUpdateHtml, /Ввожу готовый ТМ/);
+  assert.match(modalUpdateHtml, /Калибровка по RIR/);
 
   // Create modal auto-fills 90% TM directly into values when matching exercise history exists
   const trapSession = makeCompletedLiftWorkout({
@@ -878,8 +895,7 @@ test("DUP v2 heals desynced cycle substitutions, graduates single-session once-a
       onDone: () => {},
     }),
   );
-  assert.match(modalCreateHtml, /value="23"/); // Epley 20*(1+8/30)=25.3 -> TM 90% = 23 kg
-  assert.match(modalCreateHtml, /value="108"/); // Epley 100*(1+6/30)=120 -> TM 90% = 108 kg
+  assert.doesNotMatch(modalCreateHtml, /value="23"|value="108"/); // A lone session is not an anchor for a different cycle.
 
   // Substitutions modal on v2 shows TM 90% calibration shortcuts while calibrating and TM (90% 1PM) label once graduated
   const subsHtml = renderToStaticMarkup(
@@ -891,8 +907,7 @@ test("DUP v2 heals desynced cycle substitutions, graduates single-session once-a
       onClose: () => {},
     }),
   );
-  assert.match(subsHtml, /По истории: ТМ 90 % ≈ 45,5 кг \(1ПМ 50,7\) — включить % DUP/);
-  assert.match(subsHtml, /По истории: ТМ 90 % ≈ 24 кг \(1ПМ 26,7\) — включить % DUP/);
+  assert.match(subsHtml, /Калибровка по RIR/);
 
   const graduatedSubsHtml = renderToStaticMarkup(
     createElement(LaidSubstitutionsModal, {

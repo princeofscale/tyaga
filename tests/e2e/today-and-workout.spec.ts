@@ -112,7 +112,7 @@ test("Главная, чистые Инструменты и активная т
   expect(await overflow(page)).toBeLessThanOrEqual(1);
   expect(await smallTargets(page)).toEqual([]);
   expect((await clipped(page, "main")).wide).toEqual([]);
-  const brandBox = await page.locator(".mobile-brand .brand-mark").boundingBox();
+  const brandBox = await page.locator(".mobile-brand .tyaga-symbol").boundingBox();
   expect(brandBox).not.toBeNull();
   expect(Math.abs(brandBox!.width - brandBox!.height)).toBeLessThanOrEqual(1);
   expect(brandBox!.width).toBeGreaterThanOrEqual(30);
@@ -168,6 +168,8 @@ test("Сегодня: на телефоне старт и возврат пер�
   }
   await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
   await start.click();
+  await expect(page.getByRole("textbox", { name: "Название тренировки", exact: true })).toHaveValue("Верх тела · силовая тренировка");
+  await expect(page.getByLabel("Жим штанги лёжа, подход 1, вес", { exact: true })).toHaveValue("82.5");
   await page.getByRole("button", { name: "Свернуть тренировку", exact: true }).click();
   await expect(hero.getByRole("button")).toHaveCount(1);
   await expect(hero.locator(".hero-live-timer")).toBeVisible();
@@ -184,4 +186,33 @@ test("Сегодня: в день отдыха запуск свободной �
   await expect(buttons.last()).toHaveAccessibleName(/^Следующая: Чт · Верх тела/);
   await buttons.last().click();
   await expect(page.getByRole("heading", { level: 1, name: "Программы" })).toBeVisible();
+});
+
+test("Сегодня: выполненный план открывает запись, неделя не считает разминку, черновые и будущие подходы", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const routine = todayRoutine(1);
+  const workout = {
+    ...doneWorkout("Жим по программе", "2026-11-10", [["bench", 82.5, 8, 3]]),
+    routineId: routine.id,
+    programDate: "2026-11-10",
+  };
+  workout.exercises[0].sets[1].warmup = true;
+  workout.exercises[0].sets[2].done = false;
+  const fixture = await round01Fixture(page, {
+    routines: [routine],
+    workouts: [workout, doneWorkout("Будущая тренировка", "2026-11-11", [["bench", 85, 8, 1]])],
+  });
+  const week = page.getByRole("region", { name: "Текущая неделя (Пн–Вс)" });
+  await expect(week).toContainText("09.11–15.11");
+  await expect(week).toContainText("1 тренировка");
+  await expect(week).toContainText("1 подход");
+  await expect(week.locator('[aria-current="date"] time')).toHaveAttribute("datetime", "2026-11-10");
+  await expect(week.locator(".week-day-cell.has-workout")).toHaveCount(1);
+  const hero = page.locator(".training-hero");
+  await expect(hero).toContainText("Выполнено");
+  await expect(hero.getByRole("button").first()).toHaveAccessibleName("Посмотреть запись");
+  await expect(hero.getByRole("button", { name: "Начать тренировку", exact: true })).toHaveCount(0);
+  await hero.getByRole("button", { name: "Посмотреть запись", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: workout.name, exact: true })).toContainText(/82,5 кг × 8/);
+  expect(fixture.savedBodies).toHaveLength(0);
 });

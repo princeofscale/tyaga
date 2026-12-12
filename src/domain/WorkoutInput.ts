@@ -1,6 +1,7 @@
 import type { Draft } from "../lib/draft";
 import type { SetEntry, Workout } from "../lib/types";
 import { SetPropagation, type SetFollowers } from "./SetPropagation";
+import { WorkoutRestTimer } from "./WorkoutRestTimer";
 
 /** A prescription or an old set is not a measurement of today's effort. */
 export class WorkoutInput {
@@ -37,8 +38,8 @@ export class WorkoutInput {
 
   /** Undoing an earlier set must not stop another set's countdown, even when paused. */
   static uncheckRest(draft: Draft, setId: string): Partial<Draft> {
-    return draft.restSourceSetId === setId
-      ? { restUntil: null, pausedRest: null, restFocus: undefined, restSourceSetId: undefined }
-      : {};
+    if (draft.restSourceSetId !== setId) return {};
+    const { restUntil, pausedRest, restFocus, restSourceSetId } = WorkoutRestTimer.stop(draft);
+    return { restUntil, pausedRest, restFocus, restSourceSetId };
   }
 }

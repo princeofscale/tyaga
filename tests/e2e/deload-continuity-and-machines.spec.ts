@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { liveMock, mockLive, roomWithPartner, ROOM_CODE } from "./fixtures/live";
 import { makeWorkout } from "../../src/lib/model";
+import { MachineRegistry } from "../../src/domain/MachineRegistry";
 import { TrainingProgram } from "../../src/domain/TrainingProgram";
 import type { Workout } from "../../src/lib/types";
 
@@ -182,24 +183,34 @@ test("QA-R06-13: обычная тренировка после разгрузк
   await expect(page.getByRole("button", { name: /^Повторить прошлые/ }).first()).toContainText("95 × 11");
 });
 
-test("R06-REQ03: станция добавляется по одному названию, без обязательной «Модели»", async ({ page }) => {
-  const puts: any[] = [];
-  await round01Fixture(page);
-  await page.route("**/api/machines", async (route) => {
-    if (route.request().method() !== "PUT") return route.fallback();
-    const body = route.request().postDataJSON();
-    puts.push(body);
-    await route.fulfill({ contentType: "application/json", body: JSON.stringify({ machine: { ...body, revision: (body.revision ?? 0) + 1 } }) });
-  });
-  await openTool(page, "Мои тренажёры");
-  await page.getByLabel("Название станции", { exact: true }).fill("Жим ногами у окна");
-  // На экране — название и зал; остальное в «Подробностях», поле «Модель» не мешает.
-  await expect(page.getByLabel("Модель тренажёра", { exact: true })).toBeHidden();
-  await page.getByRole("button", { name: "Сохранить тренажёр", exact: true }).click();
-  await expect(page.locator(".machine-list")).toContainText("Жим ногами у окна");
-  expect(puts).toHaveLength(1);
-  expect(puts[0].nickname).toBe("Жим ногами у окна");
-  expect(puts[0].model.model).toBe("Жим ногами у окна");
+test("R06-REQ03: при повторении из истории сохраняется станция с одним названием, без выбора модели", async ({ page }) => {
+  // У старых станций без явно указанной модели её имя совпадает с названием.
+  const machine = MachineRegistry.fromDraft({ ...MachineRegistry.create(), nickname: "Жим ногами у окна" });
+  expect(machine.model.model).toBe("Жим ногами у окна");
+  const previous = makeWorkout(["legpress"], [], "Europe/Saratov");
+  previous.date = "2026-11-09";
+  previous.name = "Ноги на тренажёре";
+  const entry = previous.exercises[0];
+  entry.machineInstanceId = machine.id;
+  entry.machineSnapshot = machine;
+  entry.sets = [{ ...entry.sets[0], done: true, weight: 80, reps: 10 }];
+  const app = await round01Fixture(page, { workouts: [previous] });
+
+  await nav(page, "История").click();
+  await page.getByTestId("session-item").first().click();
+  const dialog = page.getByRole("dialog", { name: previous.name, exact: true });
+  await expect(dialog).toBeVisible({ timeout: 15_000 });
+  await expect(dialog.locator(".detail-exercise")).toContainText(machine.nickname);
+  await dialog.getByRole("button", { name: "Повторить", exact: true }).click();
+  await expect(page.getByLabel("Жим ногами, подход 1, вес", { exact: true })).toHaveValue("80");
+  await expect(page.getByLabel("Модель тренажёра", { exact: true })).toHaveCount(0);
+  await mark(page, 1, "Жим ногами", "80", "10");
+  await page.getByRole("button", { name: "Завершить тренировку", exact: true }).click();
+  await expect(page.locator(".session-insights")).toBeVisible();
+  expect(app.savedBodies).toHaveLength(1);
+  expect(app.savedBodies[0].exercises[0]).toMatchObject({ machineInstanceId: machine.id, machineSnapshot: machine });
+  await page.locator(".insights-more > summary").click();
+  await expect(page.locator(".session-machine-volume")).toContainText("Жим ногами у окна: 800");
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
@@ -253,6 +264,8 @@ for (const size of SIZES) {
     // «Объём за 28 дней» — одно касание.
     await page.locator(".volume-fold > summary").click();
     await expect(page.locator(".volume-fold .volume-chart")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Сводка истории" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Теплокарта активности за 16 недель" })).toBeVisible();
     expect(await overflow(page)).toBeLessThanOrEqual(0);
     // Отзывчивость на 240 тренировках: поиск и отбор отвечают быстро.
     const search = page.getByLabel("Поиск по истории");

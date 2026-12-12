@@ -13,6 +13,7 @@ import {
   EXERCISES,
   exerciseById,
   entrySpec,
+  normalizeWorkoutEntry,
 } from "./catalog";
 import {
   localDate,
@@ -36,7 +37,6 @@ export * from "./types";
 export * from "./catalog";
 export * from "./calendar";
 export const ANALYSIS_VERSION = 2;
-export const E1RM_FORMULA_VERSION = "epley-1";
 export const DEFAULT_SETTINGS: Settings = {
   goals: Object.fromEntries(MUSCLES.map((m) => [m.id, m.goal])) as Record<
     Muscle,
@@ -178,14 +178,16 @@ export function repeatWorkout(
     ...w,
     name: original.name,
     analysisVersion: ANALYSIS_VERSION,
-    exercises: original.exercises.map((we) => ({
-      ...structuredClone(we),
-      sets: we.sets.map((s) => ({
-        ...s,
-        id: crypto.randomUUID(),
-        done: false,
-      })),
-    })),
+    exercises: original.exercises.map((we) =>
+      normalizeWorkoutEntry({
+        ...structuredClone(we),
+        sets: we.sets.map(({ laidV2: _laidV2, ...s }) => ({
+          ...s,
+          id: crypto.randomUUID(),
+          done: false,
+        })),
+      }),
+    ),
   };
 }
 export function buildBalancePlan(

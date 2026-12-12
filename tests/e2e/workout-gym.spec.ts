@@ -34,6 +34,27 @@ async function expectNoEquipmentPicker(page: Page) {
   await expect(page.locator(".workout-screen .machine-picker")).toHaveCount(0);
 }
 
+test("shortening a paused rest to zero closes it and keeps the selected set", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await round01Fixture(page);
+  await startWith(page, BENCH);
+  await enterGym(page).click();
+  await mark(page, 1);
+
+  const rest = page.getByRole("region", { name: "Таймер отдыха" });
+  await page.clock.setFixedTime(new Date(NOW.getTime() + 105_000));
+  await expect(rest.locator(".rest-digits")).toHaveText("00:15");
+  await rest.getByRole("button", { name: "Приостановить таймер" }).click();
+  await rest.getByRole("button", { name: "Минус 15 секунд" }).click();
+  await expect(rest).toBeHidden();
+  await expect(workingSet(page, 2, 3)).toHaveAttribute("aria-pressed", "true");
+
+  await page.reload();
+  await button(page, "Продолжить тренировку").click();
+  await expect(workingSet(page, 2, 3)).toHaveAttribute("aria-pressed", "true");
+  await expect(rest).toBeHidden();
+});
+
 for (const width of [320, 390]) {
   test.describe(`Chromium touch ${width}px`, () => {
     test.use({ viewport: { width, height: width === 320 ? 640 : 844 }, isMobile: true, hasTouch: true });
@@ -105,9 +126,9 @@ for (const width of [320, 390]) {
       const paused = rest.getByRole("button", { name: "Продолжить таймер" });
       await rest.getByRole("button", { name: "Приостановить таймер" }).tap();
       // Жим × 8: двухминутный отдых для многосуставного упражнения, не запасной таймер 90 с.
-      await expect(rest).toContainText("02:00");
+      await expect(rest.locator(".rest-digits")).toHaveText("02:00");
       await rest.getByRole("button", { name: "Плюс 15 секунд" }).tap();
-      await expect(rest).toContainText("02:15");
+      await expect(rest.locator(".rest-digits")).toHaveText("02:15");
       await workingSet(page, 3, 3).tap();
       await field(3, "вес").fill("65");
       await field(3, "повторы").fill("8");
@@ -117,7 +138,7 @@ for (const width of [320, 390]) {
       await page.getByRole("button", { name: "Продолжить тренировку", exact: true }).first().tap();
       await expect(fullList(page)).toBeVisible();
       await expect(paused).toBeVisible();
-      await expect(rest).toContainText("02:15");
+      await expect(rest.locator(".rest-digits")).toHaveText("02:15");
       await expect(workingSet(page, 3, 3)).toHaveAttribute("aria-pressed", "true");
       await expect(field(3, "вес")).toHaveValue("65");
       await expect(field(3, "RIR")).toHaveValue("0");
@@ -131,7 +152,7 @@ for (const width of [320, 390]) {
       await enterGym(page).tap();
       await expect(check(page, 3)).toBeVisible();
       await rest.getByRole("button", { name: "Минус 15 секунд" }).tap();
-      await expect(rest).toContainText("02:00");
+      await expect(rest.locator(".rest-digits")).toHaveText("02:00");
       await paused.tap();
       await expect(rest.getByRole("button", { name: "Приостановить таймер" })).toBeVisible();
       await page.clock.setFixedTime(new Date(NOW.getTime() + 121_000));

@@ -46,6 +46,7 @@ import { friendsApi } from "../services/FriendsApi";
 import { CLOUD_URL, cloudState } from "../device/cloudSync";
 import { fmt } from "../lib/model";
 import { localDate } from "../lib/calendar";
+import { workingSets } from "../lib/quantity";
 import { useNow } from "../lib/useNow";
 import type { Routine, Workout } from "../lib/types";
 import { useLiveRoom } from "../lib/liveRoomContext";
@@ -110,6 +111,7 @@ function Avatar({
 
 export default function FriendsScreen({
   onProfile,
+  onAthlete,
   workouts = [],
   routines = [],
   timeZone,
@@ -123,6 +125,7 @@ export default function FriendsScreen({
   onOpenPrograms,
 }: {
   onProfile: () => void;
+  onAthlete: (id: string) => void;
   workouts?: Workout[];
   routines?: Routine[];
   timeZone?: string;
@@ -877,7 +880,11 @@ export default function FriendsScreen({
                             <Avatar athlete={friend} online={online} />
                             <div className="friend-row-info">
                               <div className="friend-name-row">
-                                <h3>{friend.displayName}</h3>
+                                <h3>
+                                  <button className="friend-profile-link" onClick={() => onAthlete(friend.id)} type="button">
+                                    {friend.displayName}
+                                  </button>
+                                </h3>
                                 {online ? (
                                   <span className="friend-online-pill">
                                     <i className="friend-online-dot" aria-hidden="true" />
@@ -986,7 +993,9 @@ export default function FriendsScreen({
                             <div className="friend-feed-top">
                               <div className="friend-feed-author">
                                 <Avatar athlete={item} small />
-                                <span className="friend-feed-author-name">{item.displayName}</span>
+                                <button type="button" className="friend-profile-link friend-feed-author-name" onClick={() => onAthlete(item.athleteId)}>
+                                  {item.displayName}
+                                </button>
                               </div>
                               <span className="friend-feed-date">
                                 {DateText.dayInYear(item.date, currentYear)}
@@ -994,7 +1003,7 @@ export default function FriendsScreen({
                             </div>
                             <h3 className="friend-feed-title">{item.name || "Тренировка"}</h3>
                             <p className="friend-feed-stats">
-                              <span>{item.setsCount} подх.</span>
+                              <span>{workingSets(item.setsCount)}</span>
                               <span>·</span>
                               <span>{item.duration} мин</span>
                               <span>·</span>
@@ -1330,7 +1339,7 @@ export default function FriendsScreen({
                       </span>
                     </div>
                     <p className="friend-feed-stats">
-                      <span>{item.setsCount} подх.</span>
+                      <span>{workingSets(item.setsCount)}</span>
                       <span>·</span>
                       <span>{item.duration} мин</span>
                       <span>·</span>

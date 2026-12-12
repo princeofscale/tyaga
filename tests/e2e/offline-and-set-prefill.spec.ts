@@ -377,6 +377,7 @@ test("QA-R03-03: выход стирает всё личное с устройс
   const personal = () => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("tyaga-")));
   await expect.poll(personal).toEqual(expect.arrayContaining(["tyaga-draft-account:round01-user", "tyaga-offline:session", "tyaga-offline:data:round01-user", "tyaga-bodyweight-sync:round01-user", "tyaga-last-import:round01-user"]));
   await page.locator(".profile-button").click();
+  await page.getByRole("button", { name: "Редактировать", exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Выйти из аккаунта", exact: true }).click();
   await page.getByRole("button", { name: "Выйти", exact: true }).click(); // QA-R03-07: с черновиком выход подтверждается
   await expect(page.getByRole("heading", { name: "Снова в зале" })).toBeVisible();
@@ -597,11 +598,14 @@ test.describe("Доработка 2 / R03-REQ04: очередь отправки
 
 test.describe("QA-R03-07: выход из аккаунта не стирает несохранённое молча", () => {
   test.use({ viewport: { width: 1280, height: 900 }, isMobile: false, hasTouch: false });
-  const logout = (page: Page) => page.getByRole("dialog").getByRole("button", { name: "Выйти из аккаунта", exact: true });
+  const logout = (page: Page) => page.getByRole("dialog", { name: "Мой профиль", exact: true })
+    .getByRole("button", { name: "Выйти из аккаунта", exact: true });
+  const confirmLogout = (page: Page) => page.getByRole("dialog", { name: "Выйти из аккаунта?", exact: true });
 
   test("без черновика и очереди — выход как раньше, одним нажатием", async ({ page }) => {
     await round01Fixture(page);
     await page.locator(".profile-button").click();
+    await page.getByRole("button", { name: "Редактировать", exact: true }).click();
     await logout(page).click();
     await expect(page.getByRole("heading", { name: "Снова в зале" })).toBeVisible();
   });
@@ -610,15 +614,16 @@ test.describe("QA-R03-07: выход из аккаунта не стирает �
     await round01Fixture(page);
     await oneSet(page);
     await page.locator(".profile-button").click();
+    await page.getByRole("button", { name: "Редактировать", exact: true }).click();
     await logout(page).click();
-    const ask = page.getByRole("alertdialog");
+    const ask = confirmLogout(page);
     await expect(ask).toContainText("Выйти? Несохранённая тренировка на этом устройстве пропадёт");
     await ask.getByRole("button", { name: "Остаться", exact: true }).click();
     await expect(ask).toHaveCount(0);
     await expect(page.getByRole("dialog", { name: "Мой профиль" })).toBeVisible();
     expect(await stored(page, DRAFT_KEY), "черновик на месте").not.toBeNull();
     await logout(page).click();
-    await page.getByRole("alertdialog").getByRole("button", { name: "Выйти", exact: true }).click();
+    await confirmLogout(page).getByRole("button", { name: "Выйти", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Снова в зале" })).toBeVisible();
     await expect
       .poll(() => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("tyaga-"))))
@@ -632,9 +637,10 @@ test.describe("QA-R03-07: выход из аккаунта не стирает �
     await finish(page).click();
     await expect(page.locator(".pending-banner")).toContainText("Ждёт отправки: 1");
     await page.locator(".profile-button").click();
+    await page.getByRole("button", { name: "Редактировать", exact: true }).click();
     await logout(page).click();
-    await expect(page.getByRole("alertdialog")).toContainText("ждёт отправки: 1");
-    await page.getByRole("alertdialog").getByRole("button", { name: "Выйти", exact: true }).click();
+    await expect(confirmLogout(page)).toContainText("ждёт отправки: 1");
+    await confirmLogout(page).getByRole("button", { name: "Выйти", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Снова в зале" })).toBeVisible();
     expect(await stored(page, PENDING_KEY)).toBeNull();
     await expect

@@ -2,6 +2,7 @@
 @layer screens {
   .exlib-screen {
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       gap: 14px;
       min-width: 0;
     }
@@ -13,6 +14,7 @@
     }
   .exlib-search {
       display: flex;
+      min-width: 0;
       align-items: center;
       gap: 10px;
       min-block-size: 46px;
@@ -30,6 +32,7 @@
       flex-shrink: 0;
     }
   .exlib-search input {
+      min-block-size: 44px;
       flex: 1;
       min-width: 0;
       border: 0;
@@ -41,13 +44,18 @@
   .exlib-search-clear {
       display: inline-grid;
       place-items: center;
-      width: 32px;
-      height: 32px;
+      width: 44px;
+      height: 44px;
+      flex: none;
       border-radius: 999px;
       border: 0;
       background: var(--bg-soft);
       color: var(--ink-soft);
       cursor: pointer;
+    }
+  .exlib-grid, .exlib-picker-list {
+      container-type: inline-size;
+      min-width: 0;
     }
   .exlib-grid {
       display: grid;
@@ -73,11 +81,14 @@
       border-color: color-mix(in oklab, var(--accent) 42%, var(--line));
     }
   .exlib-card-main {
+      overflow-wrap: anywhere;
       display: grid;
       gap: 6px;
       min-width: 0;
     }
   .exlib-card-title-btn {
+      min-block-size: 44px;
+      overflow-wrap: anywhere;
       padding: 0;
       border: 0;
       background: transparent;
@@ -98,6 +109,8 @@
       gap: 6px;
     }
   .exlib-tag {
+      max-width: 100%;
+      overflow-wrap: anywhere;
       display: inline-flex;
       align-items: center;
       gap: 4px;
@@ -123,8 +136,8 @@
   .exlib-icon-btn {
       display: inline-grid;
       place-items: center;
-      width: 40px;
-      height: 40px;
+      width: 44px;
+      height: 44px;
       border-radius: 12px;
       border: 1px solid var(--line);
       background: var(--bg-soft);
@@ -169,7 +182,8 @@
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      min-block-size: 36px;
+      min-block-size: 44px;
+      overflow-wrap: anywhere;
       padding: 4px 12px;
       border-radius: 999px;
       border: 1px solid color-mix(in oklab, var(--accent) 45%, var(--line));
@@ -185,9 +199,22 @@
       margin-top: 10px;
       gap: 6px;
     }
+  @container (max-width: 340px) {
+    .exlib-card {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .exlib-actions {
+      justify-content: flex-end;
+      flex-wrap: wrap;
+    }
+  }
   @media (max-width: 640px) {
     .exlib-toolbar {
-          grid-template-columns: 1fr;
-        }
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .exlib-toolbar button {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
   }
 }

@@ -42,7 +42,7 @@ type Props = {
   manualClock: boolean;
   soundEnabled: boolean;
   onToggleSound: () => void;
-  onToggleRepeatRir: () => void;
+  onToggleRepeatRir?: () => void;
   wakeLockSupported: boolean;
   keepAwake: boolean;
   onToggleWakeLock: () => void;
@@ -251,7 +251,7 @@ export function WorkoutHeader({
                   <span>Звук таймера</span>
                   <small>{soundEnabled ? "Вкл" : "Выкл"}</small>
                 </button>
-                {!draft.editing && !readOnly ? (
+                {!draft.editing && !readOnly && onToggleRepeatRir ? (
                   <button
                     type="button"
                     role="menuitemcheckbox"

@@ -11,14 +11,29 @@
       cursor: pointer;
     }
   .settings-safety-toggle input[type="checkbox"] {
-      width: 22px;
-      height: 22px;
-      min-width: 22px;
-      min-height: 22px;
-      margin-top: 2px;
-      accent-color: var(--accent);
-      cursor: pointer;
-    }
+    appearance: none;
+    width: 44px;
+    height: 44px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    margin: -6px 0 0;
+    cursor: pointer;
+  }
+  .settings-safety-toggle input[type="checkbox"]::before {
+    content: "";
+    width: 44px;
+    height: 26px;
+    border-radius: 20px;
+    background: radial-gradient(circle at 13px 50%, var(--text) 9px, transparent 10px), var(--line-strong);
+  }
+  .settings-safety-toggle input[type="checkbox"]:checked::before {
+    background: radial-gradient(circle at 31px 50%, var(--on-accent, #fff) 9px, transparent 10px), var(--accent);
+  }
+  @media (forced-colors: active) {
+    .settings-safety-toggle input[type="checkbox"] { appearance: auto; }
+    .settings-safety-toggle input[type="checkbox"]::before { content: none; }
+  }
   .settings-safety-toggle > span {
       display: flex;
       flex-direction: column;

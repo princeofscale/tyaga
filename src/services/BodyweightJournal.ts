@@ -1,3 +1,4 @@
+import { addCalendarDays } from "../lib/calendar";
 import { BodyMass } from "../domain/BodyMass";
 import { JournalBackup, type WeightBackup } from "../domain/JournalBackup";
 import {
@@ -161,7 +162,7 @@ export class BodyweightJournal {
   private emit() {
     this.listeners.forEach((fn) => fn());
   }
-  massAt(date: string, legacy: number | null) {
+  massAt(date: string, legacy: number | null, maxAgeDays?: number) {
     try {
       this.refreshCache();
     } catch (e) {
@@ -183,9 +184,9 @@ export class BodyweightJournal {
       legacyAllowed = false;
     }
     return BodyMass.at(
-      this.state.entries,
+      maxAgeDays === undefined ? this.state.entries : this.state.entries.filter((e) => e.date >= addCalendarDays(date, -maxAgeDays)),
       date,
-      hasHistory || !legacyAllowed ? null : legacy,
+      maxAgeDays !== undefined || hasHistory || !legacyAllowed ? null : legacy,
     );
   }
   /** Событие `storage` с этим ключом — запись журнала другой вкладкой (R11-QA-R11-07); чужие ключи журнал не перечитывает. */

@@ -61,6 +61,18 @@ test("R07-REQ04: задним числом — по поясу профиля, �
   assert.equal(BackdatedWorkout.isBackdated(draftOf("2026-11-01", { editing: true }), "UTC", now), false);
 });
 
+test("Запись из истории: введённые минуты важнее оценки, а без них считаются только выполненные подходы", () => {
+  const workout = makeWorkout(["bench"]);
+  workout.exercises[0].sets = [set(12, true), set(8), set(8), set(8), set(8)];
+  const draft = { workout, retro: true, manualDuration: false, startedAt: Date.now() };
+  assert.equal(BackdatedWorkout.manualDuration(draft, "UTC"), true);
+  assert.equal(BackdatedWorkout.durationText(draft), "≈ 14 мин");
+  workout.exercises[0].sets[1].done = true;
+  assert.equal(BackdatedWorkout.durationText(draft), "≈ 10 мин");
+  workout.duration = 55;
+  assert.equal(BackdatedWorkout.durationText(draft), "55 мин");
+});
+
 test("QA-R07-01: тренировка, начатая до полуночи по поясу профиля, после полуночи остаётся обычной", () => {
   // 23:50 по Саратову (UTC+4) 15 нояб. = 19:50Z; в 00:10 16 нояб. = 20:10Z
   const startedAt = Date.parse("2026-11-15T19:50:00Z");

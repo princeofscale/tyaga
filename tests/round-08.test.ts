@@ -1,8 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { EXERCISES } from "../src/lib/catalog";
+import { DEFAULT_SETTINGS, makeExerciseEntry, makeWorkout, repeatWorkout } from "../src/lib/model";
+import { newDraft, parseDraft } from "../src/lib/draft";
 import { ExerciseSwap } from "../src/domain/ExerciseSwap";
 import { ExerciseLabels } from "../src/domain/ExerciseLabels";
+import { WorkoutSession } from "../src/domain/WorkoutSession";
+import { TrainingProgram } from "../src/domain/TrainingProgram";
+import WorkoutView from "../src/components/WorkoutView";
+import { validWorkout } from "../server/validation";
 import type { Exercise, SetEntry, WorkoutExercise } from "../src/lib/types";
 
 const ex = (id: string) => EXERCISES.find((e) => e.id === id) as Exercise;
@@ -75,4 +83,94 @@ test("R08-REQ02: подписи снаряда и мышц — по-русски
   // gym без однозначного снаряда — одно и то же слово
   const unsure = { ...ex("squat"), name: "Приседания", id: "x-unknown" } as Exercise;
   assert.equal(ExerciseLabels.equipment(unsure), "Штанга / тренажёр");
+});
+
+test("ExerciseSwap.rename, WorkoutSession.withoutUnperformed, parseDraft, repeatWorkout, and TrainingProgram.start normalize performedSides cleanly", () => {
+  // 1. Bilateral -> unilateral swap automatically sets performedSides: "both" and passes server validWorkout.
+  const w = makeWorkout(["lateral"], [], "UTC");
+  w.exercises[0].sets[0].done = true;
+  const target = w.exercises[0];
+  const singleCable = ex("lateral-cable-single");
+  const renamedUni = ExerciseSwap.rename(target, singleCable);
+  assert.equal(renamedUni.performedSides, "both");
+  const uniWorkout = {
+    ...w,
+    exercises: [{ ...ExerciseSwap.entry(renamedUni, false), sets: [set(10, 12, true, false, "u1")] }],
+  };
+  assert.equal(validWorkout(uniWorkout).exercises[0].performedSides, "both");
+
+  // 2. Unilateral -> bilateral swap clears both entry.performedSides and per-set performedSides.
+  const barSquat = ex("squat");
+  const lungeEntry: WorkoutExercise = {
+    ...makeExerciseEntry("lunge-bar"),
+    sets: [{ ...set(60, 8, true, false, "lb1"), performedSides: "left" }],
+  };
+  const swappedToBarSets = ExerciseSwap.sets(lungeEntry.sets, "total_external", undefined, barSquat, [], ex("lunge-bar"));
+  const renamedBi = ExerciseSwap.rename(lungeEntry, barSquat);
+  assert.equal(renamedBi.performedSides, undefined);
+  assert.equal(swappedToBarSets.sets[0].performedSides, undefined);
+  assert.equal(validWorkout({ ...w, exercises: [{ ...renamedBi, sets: swappedToBarSets.sets }] }).exercises[0].performedSides, undefined);
+
+  // 3. Bodyweight -> barbell swap strips stale bodyMassKg.
+  const pullupEntry: WorkoutExercise = { ...makeExerciseEntry("pullup"), bodyMassKg: 82 };
+  assert.equal(ExerciseSwap.rename(pullupEntry, ex("bench")).bodyMassKg, undefined);
+
+  // 4. Legacy stuck draft missing performedSides on unilateral is healed in withoutUnperformed(), parseDraft(), repeatWorkout(), TrainingProgram.start().
+  const broken = makeWorkout(["lateral-cable-single"], [], "UTC");
+  delete broken.exercises[0].performedSides;
+  broken.exercises[0].sets[0].done = true;
+  const cleaned = new WorkoutSession(broken).withoutUnperformed().workout;
+  assert.equal(cleaned.exercises[0].performedSides, "both");
+  assert.equal(validWorkout(cleaned).exercises[0].performedSides, "both");
+
+  const restored = parseDraft(JSON.stringify(newDraft(broken)), "restore");
+  assert.equal(restored?.workout.exercises[0].performedSides, "both");
+  assert.equal(repeatWorkout(broken, "UTC").exercises[0].performedSides, "both");
+
+  const routine = { ...TrainingProgram.empty(), name: "Test", exercises: [broken.exercises[0]] };
+  assert.equal(new TrainingProgram(routine).start([], "UTC").exercises[0].performedSides, "both");
+});
+
+test("WorkoutView renders default Выполненные стороны control for unilateral exercises", () => {
+  const workout = makeWorkout(["lateral-cable-single"], [], "UTC");
+  const html = renderToStaticMarkup(
+    createElement(WorkoutView, {
+      draft: newDraft(workout),
+      update: () => {},
+      settings: DEFAULT_SETTINGS,
+      history: [],
+      saving: false,
+      error: "",
+      persistence: "saved",
+      onPick: () => {},
+      onSave: () => {},
+      onDiscard: () => {},
+      onExport: () => {},
+      onMinimize: () => {},
+      onOpenTogether: () => {},
+    }),
+  );
+  assert.match(
+    html,
+    /<select[^>]*aria-label="Выполненные стороны"[^>]*>.*?<option value="both" selected="">Обе стороны<\/option>/,
+  );
+
+  const bilateralHtml = renderToStaticMarkup(
+    createElement(WorkoutView, {
+      draft: newDraft(makeWorkout(["bench"], [], "UTC")),
+      update: () => {},
+      settings: DEFAULT_SETTINGS,
+      history: [],
+      saving: false,
+      error: "",
+      persistence: "saved",
+      onPick: () => {},
+      onSave: () => {},
+      onDiscard: () => {},
+      onExport: () => {},
+      onMinimize: () => {},
+      onOpenTogether: () => {},
+    }),
+  );
+  assert.doesNotMatch(bilateralHtml, /Выполненные стороны/);
 });

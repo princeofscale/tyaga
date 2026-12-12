@@ -124,6 +124,9 @@ test("deload eases assisted pullups by increasing assistance, and keeps timed RI
   w.exercises[0].sets.forEach((s) => s.assistanceKg = 20);
   const reduced = DeloadEngine.transformWorkoutForDeload(w, "volume");
   assert.equal(reduced.exercises[0].sets[0].assistanceKg, 29);
+  delete w.exercises[0].sets[0].assistanceKg;
+  assert.equal(DeloadEngine.transformWorkoutForDeload(w, "volume").exercises[0].sets[0].assistanceKg, undefined);
+  w.exercises[0].sets[0].assistanceKg = 20;
   delete w.exercises[0].bodyMassKg;
   assert.equal(DeloadEngine.transformWorkoutForDeload(w, "volume").exercises[0].sets[0].assistanceKg, 20);
   const timed = makeWorkout(["bench"]);

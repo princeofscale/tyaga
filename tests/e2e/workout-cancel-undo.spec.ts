@@ -180,6 +180,7 @@ test("R01-REQ05: цифры недели ссылаются на пояснен�
   await expect(summary).toContainText("прямых подх.");
   await expect(summary).not.toContainText("Один подход засчитывается каждой зоне");
   await summary.click();
+  await expect(page.getByRole("tab", { name: "Мышцы", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("region", { name: "Объём по мышцам" })).toContainText("Цель задаётся в прямых подходах");
   for (const path of ["Сегодня", "История", "Прогресс", "Упражнения"]) {
     await nav(page, path).click();
@@ -278,14 +279,18 @@ for (const size of [
   });
 }
 
-test("R01-REQ08: контекст подхода открывается из панели строки и сохраняется", async ({ page }) => {
-  await round01Fixture(page);
+test("R01-REQ08: быстрая правка RIR из панели выбранного подхода сохраняется", async ({ page }) => {
+  const fixture = await round01Fixture(page);
   await startWith(page, BENCH);
-  await expect(page.getByText("Контекст подхода 1", { exact: true })).toHaveCount(0);
+  const controls = page.locator(".set-quick-controls-dock");
+  await expect(controls).toHaveCount(0);
   await weight(page, 1).click();
-  await page.getByRole("button", { name: "Контекст подхода 1", exact: true }).click();
-  await page.getByText("Подход 1: амплитуда, хват и углы", { exact: true }).click();
-  await expect(page.getByLabel("Подход 1: амплитуда", { exact: true })).toBeVisible();
+  await expect(controls).toContainText("Быстрая правка · подход 1");
+  await controls.getByRole("button", { name: "2", exact: true }).click();
+  await expect(rir(page, 1)).toHaveValue("2");
+  await mark(page, 1);
+  await page.getByRole("button", { name: "Завершить тренировку", exact: true }).click();
+  await expect.poll(() => fixture.savedBodies[0]?.exercises[0].sets[0].rir).toBe(2);
 });
 
 test("R01-REQ09: число на вкладке «Основные» равно числу карточек", async ({ page }) => {
@@ -302,11 +307,12 @@ test("R01-REQ10: нет обрывков и «успеха» на отказе, 
   // «Сила»: законченные фразы; единственная тренировка не даёт «+0 кг».
   await nav(page, "Прогресс").click();
   await page.getByRole("tab", { name: "Сила", exact: true }).click();
-  const tip = page.locator(".progress-selector .tiny");
+  const tip = page.getByText(/Записывается общий вес/);
   await expect(tip).toContainText("Записывается общий вес на штанге в килограммах: гриф и блины.");
   await expect(tip).not.toContainText("кг общего веса");
-  await expect(page.locator(".stat-card, .stats-grid > *").filter({ hasText: "Изменение веса" })).toContainText("—");
-  await expect(page.locator(".stats-grid")).not.toContainText("+0");
+  const stats = page.getByRole("region", { name: "Показатели силы" });
+  await expect(stats).toContainText("Изменение веса—Нужны две записи");
+  await expect(stats).not.toContainText("+0");
   // Отказ — предупреждение, а не зелёная галочка.
   await nav(page, "Сегодня").click();
   await startWith(page, BENCH);
@@ -321,6 +327,7 @@ test("R01-REQ10: нет обрывков и «успеха» на отказе, 
   // Подписи цветов видны полностью.
   await page.getByRole("button", { name: "Свернуть тренировку", exact: true }).click();
   await page.getByRole("button", { name: "Мой профиль", exact: true }).click();
+  await page.getByRole("button", { name: "Редактировать", exact: true }).click();
   const clipped = await page.locator(".theme-swatch-btn").evaluateAll((buttons) =>
     buttons
       .map((button) => {
@@ -348,6 +355,7 @@ test("R01-REQ10: завершение тренировки говорит тол
 test("R01-REQ11: вес, введённый сразу после открытия профиля, не пропадает и попадает в «Вес тела»", async ({ page }) => {
   const f = await round01Fixture(page, { holdWeights: true });
   await page.getByRole("button", { name: "Мой профиль", exact: true }).click();
+  await page.getByRole("button", { name: "Редактировать", exact: true }).click();
   const mass = page.getByLabel("Вес тела, кг");
   await mass.fill("82.5");
   // Журнал веса догружается уже после ввода.
@@ -370,6 +378,7 @@ test("R01-REQ11: вес, введённый вместе со сменой ча�
   // сбрасывал поле веса и терял запись, только что сделанную в старом журнале.
   const f = await round01Fixture(page, { holdWeights: true });
   await page.getByRole("button", { name: "Мой профиль", exact: true }).click();
+  await page.getByRole("button", { name: "Редактировать", exact: true }).click();
   const mass = page.getByLabel("Вес тела, кг");
   await mass.fill("82.5");
   await page.getByLabel("Часовой пояс").fill("Europe/Moscow");
@@ -479,6 +488,8 @@ test("D2: шаги веса, RIR и «прошлый результат» (пе�
   await expect(weight(page, 2)).toHaveValue("100");
   await expect(reps(page, 2)).toHaveValue("8");
   await expect(weight(page, 3)).toHaveValue("90");
+  await expect(rir(page, 1)).toHaveValue("3");
+  await expect(rir(page, 2)).toHaveValue("3");
   // Выполненную строку ничто не трогает.
   await mark(page, 2);
   await weight(page, 1).fill("110");
@@ -595,18 +606,19 @@ test("D6: подробное пояснение переехало с «Сего
   await expect(page.getByRole("region", { name: "Объём по мышцам" })).toContainText("Цель задаётся в прямых подходах");
 });
 
-test("D7: «Вес тела» при единственном замере показывает «—» в «Изменение за историю»", async ({ page }) => {
+test("D7: «Вес тела» при единственном замере показывает «—» в «За всё время»", async ({ page }) => {
   await round01Fixture(page);
   await page.getByRole("button", { name: "Мой профиль", exact: true }).click();
+  await page.getByRole("button", { name: "Редактировать", exact: true }).click();
   await page.getByLabel("Вес тела, кг").fill("82.5");
   await page.getByRole("button", { name: "Сохранить профиль", exact: true }).click();
   await expect(page.getByText("Профиль сохранён", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await nav(page, "Прогресс").click();
   await page.getByRole("tab", { name: "Вес тела", exact: true }).click();
-  const card = page.locator(".progress-metric").filter({ hasText: "Изменение за историю" });
-  await expect(card.locator("strong")).toContainText("—");
-  await expect(card.locator("strong")).not.toContainText("0");
+  const card = page.getByRole("region", { name: "Показатели веса" }).getByRole("article").filter({ hasText: "За всё время" });
+  await expect(card.locator("b")).toContainText("—");
+  await expect(card.locator("b")).not.toContainText("0");
 });
 
 test("D8: в записи истории вес с запятой, в «Силе» склонение «1 рабочий подход»", async ({ page }) => {

@@ -117,15 +117,7 @@ export function WorkoutModals({
             const oldExerciseId = target.exerciseId;
             const oldEx = exerciseForEntry(target);
             const oldSpec = oldEx?.recording;
-            const renamed: WorkoutExercise = {
-              ...target,
-              exerciseId: newEx.id,
-              displayNameSnapshot: newEx.name,
-              catalogRevision: newEx.catalogRevision,
-              recordingSpecRevision: newEx.catalogRevision,
-              muscleMappingRevision: newEx.catalogRevision,
-              ...(newEx.source || newEx.custom ? { externalDefinition: newEx } : { externalDefinition: undefined }),
-            };
+            const renamed = ExerciseSwap.rename(target, newEx);
             const find = (pool: Workout[]) =>
               lastEntry(pool, { ...renamed, sets: [] }, workoutId, w.date, { timeZone: settings.timeZone });
             const last = DeloadEngine.isDeloadName(w.name)

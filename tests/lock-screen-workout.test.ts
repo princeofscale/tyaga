@@ -83,6 +83,28 @@ test("DUP rest, working index and deload use the same plan as the open editor", 
     LaidDupPlan.restSecondsForSet("pull2", "deadlift-bar", laid, { isTopSet: true, reps: 1, deload: true }));
 });
 
+test("DUP v2 lock-screen completion uses the next planned rest, not target RIR or an inferred start", () => {
+  const target = { loadKg: 60, min: 8, max: 8, reps: 8, rir: 2, restSeconds: 185 };
+  const log: NonNullable<SetEntry["laidV2"]> = { plan: { cycleId: "dup", scheduledDate: date, slot: "push1",
+    week: 0, wave: 1, stimulus: "H", role: "wave", index: 0, context: "bench", target, mode: "normal" } };
+  const d = draft(entry("bench", [row("A", { rir: 2, laidV2: log }), row("B", { rir: 0, laidV2: { ...log, rirSource: "explicit" } })]));
+  const event = completion(d);
+  assert.equal(event.step.restSeconds, 185);
+  assert.doesNotMatch(event.step.detail, /RIR/);
+  const duplicate = LockScreenWorkout.applyResult(d, account, [event, event], at(7));
+  assert.deepEqual(duplicate.rejectedIds, []);
+  const merged = duplicate.draft!;
+  assert.equal(merged.restUntil, at(5) + 185_000);
+  assert.equal(merged.restSourceSetId, "A");
+  const [a, b] = merged.workout.exercises[0].sets;
+  assert.equal(a.rir, null);
+  assert.equal(a.laidV2?.endedAt, at(5));
+  assert.equal(a.laidV2?.startedAt, undefined);
+  assert.equal(a.laidV2?.rest, undefined);
+  assert.equal(a.laidV2?.suppressed, true);
+  assert.equal(b.rir, 0);
+});
+
 test("stale/foreign notifications never edit the row or move the clock, even if its old ID was reused", () => {
   const d = draft(entry("bench", [row("same-id")]));
   const e = completion(d);

@@ -1,6 +1,7 @@
 import { exerciseForEntry } from "../lib/catalog";
-import type { RoutinePeriodization, WorkoutExercise } from "../lib/types";
+import type { RoutinePeriodization, SetEntry, WorkoutExercise } from "../lib/types";
 import { LaidDupPlan, type LaidDayPlan } from "./LaidDupPlan";
+import { LaidV2Log } from "./LaidV2Log";
 import { SmartRestPlanner } from "./SmartRestPlanner";
 
 export type WorkoutRestContext = {
@@ -12,8 +13,10 @@ export type WorkoutRestContext = {
 
 /** A checkmark in the editor and an Android notification start precisely the same rest. */
 export class WorkoutSetRest {
-  static forSet(entry: WorkoutExercise, setIndex: number, shortTransition: boolean, context: WorkoutRestContext) {
+  static forSet(entry: WorkoutExercise, setIndex: number, shortTransition: boolean, context: WorkoutRestContext, next?: SetEntry) {
     if (shortTransition) return { seconds: 15, label: "Суперсет · 0:15" };
+    const target = next && LaidV2Log.target(next);
+    if (target) return { seconds: target.restSeconds, label: `План DUP · ${SmartRestPlanner.formatShort(target.restSeconds)}` };
     const set = entry.sets[setIndex];
     const { plan, periodization } = context;
     if (plan && periodization && !set.warmup) {

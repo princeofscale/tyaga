@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile, readdir } from "node:fs/promises";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import { applyD1Migrations } from "./fixtures/d1-migrations";
 import {
   FriendsService,
   type FriendAthleteWorkouts,
@@ -139,13 +139,7 @@ test("friends API: live online workout status, athlete workouts list and authori
     });
 
   try {
-    for (const file of (await readdir("drizzle")).filter((p) => p.endsWith(".sql")).sort()) {
-      for (const statement of (await readFile("drizzle/" + file, "utf8"))
-        .split("--> statement-breakpoint")
-        .filter((s) => s.trim())) {
-        await db.prepare(statement.trim()).run();
-      }
-    }
+    await applyD1Migrations(db);
 
     for (const who of ["alice", "bob", "outsider"]) {
       const reg = await call(who, "/api/auth/register", "POST", {

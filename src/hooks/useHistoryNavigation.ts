@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
+import { profileId } from "../features/navigation/profileRoute";
 import type { Draft } from "../lib/draft";
 import type { ProductView } from "../features/navigation/AppChrome";
 import type { ProgressTab } from "../features/progress/ProgressScreen";
 
 type UseHistoryNavigationOptions = {
   layered: boolean;
+  onPopProfile: (id: string | null, previous: ProductView) => void;
+  profile: boolean;
   draft: Draft | null;
   onStartEmpty: () => void;
   onSetView: (view: ProductView) => void;
@@ -17,6 +20,8 @@ type UseHistoryNavigationOptions = {
  */
 export function useHistoryNavigation({
   layered,
+  onPopProfile,
+  profile,
   draft,
   onStartEmpty,
   onSetView,
@@ -27,7 +32,13 @@ export function useHistoryNavigation({
   const ignoringPop = useRef(false);
   const [backPops, setBackPops] = useState(0);
 
+  const wasProfile = useRef(profile);
   useEffect(() => {
+    // Profile entries are real URLs. Keep their detail sheets on a separate back step.
+    if (wasProfile.current !== profile) {
+      wasProfile.current = profile;
+      backEntry.current = Boolean(history.state?.tyagaBack);
+    }
     if (layered && !backEntry.current) {
       history.pushState({ tyagaBack: true }, "");
       backEntry.current = true;
@@ -36,8 +47,10 @@ export function useHistoryNavigation({
       ignoringPop.current = true;
       history.back();
     }
-  }, [layered, backPops]);
+  }, [layered, backPops, profile]);
 
+  const profileRef = useRef(onPopProfile);
+  profileRef.current = onPopProfile;
   const closeTopRef = useRef(onCloseTopLayer);
   closeTopRef.current = onCloseTopLayer;
 
@@ -47,8 +60,24 @@ export function useHistoryNavigation({
         ignoringPop.current = false;
         return;
       }
-      backEntry.current = false;
-      closeTopRef.current();
+      const id = profileId(location.pathname);
+      if (id || history.state?.returnFromProfile) {
+        if (id && wasProfile.current && backEntry.current && !history.state?.tyagaBack) {
+          backEntry.current = false;
+          // Nested confirmations (especially the one-time recovery code) have their
+          // own cancel guard. Back must behave like Escape, not unmount the editor.
+          const nested = document.querySelectorAll<HTMLDialogElement>("dialog[open] dialog[open]");
+          const top = nested.item(nested.length - 1);
+          if (top) top.dispatchEvent(new Event("cancel", { cancelable: true }));
+          else closeTopRef.current();
+        } else {
+          backEntry.current = Boolean(history.state?.tyagaBack);
+          profileRef.current(id, history.state?.returnFromProfile ?? "overview");
+        }
+      } else {
+        backEntry.current = false;
+        closeTopRef.current();
+      }
       setBackPops((n) => n + 1);
     };
     window.addEventListener("popstate", onPop);
@@ -69,7 +98,7 @@ export function useHistoryNavigation({
     const url = new URL(window.location.href);
     const tab = url.searchParams.get("tab");
     const action = url.searchParams.get("action");
-    if (!tab && !action) return;
+    if ((!tab && !action) || profileId(url.pathname)) return;
     if (tab === "progress") {
       setViewRef.current("progress");
       setProgressTabRef.current("analytics");

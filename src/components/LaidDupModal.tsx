@@ -86,6 +86,7 @@ export default function LaidDupModal(props: Props) {
   const [replaceExisting, setReplaceExisting] = useState<boolean>(
     () => mode === "create" && !!props.existing,
   );
+  const [v2InputModes, setV2InputModes] = useState<Partial<Record<LaidLift, "tested" | "estimated" | "manual">>>({});
   const [values, setValues] = useState<Record<LaidLift, string>>(() => {
     const initialSubs = LaidDupPlan.normalizeSubstitutions(base?.substitutions);
     const initialEsts =
@@ -95,7 +96,7 @@ export default function LaidDupModal(props: Props) {
     return Object.fromEntries(
       LIFTS.map((l) => {
         if (base && !base.calibrationLifts?.includes(l) && !base.painFlags?.includes(l)) {
-          return [l, LaidDupPlan.kg(base.maxes[l])];
+          return [l, LaidDupPlan.kg(LaidDupPlan.maxesFor(base, LaidDupPlan.weekPosition(base, LaidDupPlan.weekOf(base.startMonday, today)).week)[l])];
         }
         const est = initialEsts?.[l] ?? null;
         if (mode === "create" && est !== null) {
@@ -141,7 +142,7 @@ export default function LaidDupModal(props: Props) {
     () => base?.version !== "v2" && base?.weekMode === "rolling",
   );
   const [autoEscalate, setAutoEscalate] = useState(
-    () => !props.minorMode && (!!base?.autoEscalate || (props.initialVersion ?? base?.version) === "v2"),
+    () => !props.minorMode && base?.autoEscalate === true,
   );
   const avoidedIds = useMemo(
     () => (props.accountId ? new ExerciseAvoidStore(props.accountId).ids() : undefined),
@@ -170,7 +171,7 @@ export default function LaidDupModal(props: Props) {
       Object.fromEntries(
         LIFTS.map((l) => {
           const exId = LaidDupPlan.liftExerciseId(l, activeSubs, version);
-          return [l, LaidDupPlan.calibrationEstimateForLift(props.workouts, exId, calWindowSince, today)];
+          return [l, (version === "v2" ? LaidDupPlan.v2AnchorEstimate(props.workouts, exId, today) : LaidDupPlan.calibrationEstimateForLift(props.workouts, exId, calWindowSince, today))];
         }),
       ) as Record<LaidLift, number | null>,
     [props.workouts, calWindowSince, today, activeSubs, version],
@@ -187,7 +188,7 @@ export default function LaidDupModal(props: Props) {
   const tmFactor = isV3 || isV2 ? LaidDupPlan.V2_TM_FACTOR : LaidDupPlan.TRAINING_MAX_FACTOR;
   const tmPctLabel = isV3 || isV2 ? "90 %" : "92,5 %";
   const suggestedEstimate = (est: number) =>
-    useTrainingMax ? LaidDupPlan.trainingMaxFrom1Rm(est, tmFactor) : est;
+    isV2 ? est : useTrainingMax ? LaidDupPlan.trainingMaxFrom1Rm(est, tmFactor) : est;
 
   useEffect(() => {
     if (mode !== "create") return;
@@ -200,7 +201,7 @@ export default function LaidDupModal(props: Props) {
         const est = estimates[lift] ?? calEstimates[lift];
         if (est === null) continue;
         const targetText = LaidDupPlan.kg(
-          useTrainingMax ? LaidDupPlan.trainingMaxFrom1Rm(est, tmFactor) : est,
+          isV2 ? LaidDupPlan.trainingMaxFrom1Rm(est, tmFactor) : useTrainingMax ? LaidDupPlan.trainingMaxFrom1Rm(est, tmFactor) : est,
         );
         if (next[lift] !== targetText) {
           next[lift] = targetText;
@@ -209,7 +210,7 @@ export default function LaidDupModal(props: Props) {
       }
       return changed ? next : prev;
     });
-  }, [mode, estimates, calEstimates, calibrationLifts, painFlags, useTrainingMax, tmFactor]);
+  }, [mode, estimates, calEstimates, calibrationLifts, painFlags, useTrainingMax, tmFactor, isV2]);
 
   const allEstimatesApplied = useMemo(
     () =>
@@ -217,10 +218,10 @@ export default function LaidDupModal(props: Props) {
       LIFTS.every((l) => {
         const est = calibrationLifts.includes(l) ? (calEstimates[l] ?? estimates[l]) : estimates[l];
         if (est === null || calibrationLifts.includes(l) || painFlags.includes(l)) return true;
-        const target = useTrainingMax ? LaidDupPlan.trainingMaxFrom1Rm(est, tmFactor) : est;
+        const target = isV2 ? (v2InputModes[l] === "estimated" ? est : LaidDupPlan.trainingMaxFrom1Rm(est, tmFactor)) : useTrainingMax ? LaidDupPlan.trainingMaxFrom1Rm(est, tmFactor) : est;
         return values[l] === LaidDupPlan.kg(target);
       }),
-    [estimateCount, estimates, calEstimates, calibrationLifts, painFlags, values, useTrainingMax, tmFactor],
+    [estimateCount, estimates, calEstimates, calibrationLifts, painFlags, values, useTrainingMax, tmFactor, isV2, v2InputModes],
   );
 
   const catalogSlots = useMemo(
@@ -250,11 +251,23 @@ export default function LaidDupModal(props: Props) {
       const parsed = LaidDupPlan.checkMax(values[l]);
       return { lift: l, value: parsed.value ?? 100, error: null };
     }
-    return { lift: l, ...LaidDupPlan.checkMax(values[l]) };
+    const parsed = LaidDupPlan.checkMax(values[l]);
+    const source = v2InputModes[l] ?? "manual";
+    return { lift: l, ...parsed, value: isV2 && parsed.value !== null ? LaidDupPlan.v2TmFromAnchor({ mode: source, kg: parsed.value }) : parsed.value };
+
   });
   const valid = checks.every((c) => c.error === null);
   const filledCount = checks.filter((c) => c.error === null).length;
   const maxes = valid ? (Object.fromEntries(checks.map((c) => [c.lift, c.value!])) as LaidMaxes) : null;
+  const v2Anchors = Object.fromEntries(LIFTS.flatMap((lift) => {
+    if (!isV2 || calibrationLifts.includes(lift) || painFlags.includes(lift)) return [];
+    const value = LaidDupPlan.checkMax(values[lift]).value;
+    if (value === null) return [];
+    const estimate = estimates[lift];
+    const impliedEstimate = !editedLiftsRef.current.has(lift) && mode === "create" && estimate !== null &&
+      LaidDupPlan.trainingMaxFrom1Rm(estimate, tmFactor) === value;
+    return [[lift, impliedEstimate ? { mode: "estimated" as const, kg: estimate } : { mode: v2InputModes[lift] ?? "manual", kg: value }]];
+  })) as NonNullable<NonNullable<Routine["periodization"]>["v2TmAnchors"]>;
   const startMonday = LaidDupPlan.startMonday(today, start);
   const cycleState = useMemo(
     () => (cycle?.length ? LaidDupPlan.cycleState(cycle, props.workouts, today) : null),
@@ -287,6 +300,15 @@ export default function LaidDupModal(props: Props) {
     });
     const lift = LIFTS.find((l) => LaidDupPlan.baseLiftExerciseId(l, version) === originalId);
     if (lift) {
+      if (isV2) {
+        const id = nextId || originalId;
+        const estimate = LaidDupPlan.v2AnchorEstimate(props.workouts, id, today);
+        editedLiftsRef.current.add(lift);
+        setV2InputModes((prev) => ({ ...prev, [lift]: estimate === null ? "manual" : "estimated" }));
+        setValues((prev) => ({ ...prev, [lift]: estimate === null ? "" : LaidDupPlan.kg(estimate) }));
+        setCalibrationLifts((prev) => estimate === null ? [...new Set([...prev, lift])] : prev.filter((l) => l !== lift));
+        return;
+      }
       if (!nextId || nextId === originalId) {
         setCalibrationLifts((prev) => prev.filter((l) => l !== lift));
       } else {
@@ -310,7 +332,8 @@ export default function LaidDupModal(props: Props) {
     if (wasCalibrating && !values[lift].trim()) {
       const est = calEstimates[lift] ?? estimates[lift];
       const fallback = est !== null ? suggestedEstimate(est) : base?.maxes[lift] ?? null;
-      if (fallback !== null) {
+      if (fallback !== null && (!isV2 || est !== null)) {
+        if (isV2 && est !== null) setV2InputModes((prev) => ({ ...prev, [lift]: "estimated" }));
         setValues((prev) => ({ ...prev, [lift]: LaidDupPlan.kg(fallback) }));
       }
     }
@@ -323,6 +346,7 @@ export default function LaidDupModal(props: Props) {
   }
 
   function applyAllEstimates() {
+    if (isV2) setV2InputModes((prev) => ({ ...prev, ...Object.fromEntries(LIFTS.filter((lift) => estimateFor(lift) !== null).map((lift) => [lift, "estimated"])) }));
     setValues((prev) => {
       const next = { ...prev };
       for (const lift of LIFTS) {
@@ -358,7 +382,8 @@ export default function LaidDupModal(props: Props) {
           substitutions: activeSubs,
           calibrationLifts,
           painFlags,
-          autoEscalate: isV2 ? !props.minorMode : (!props.minorMode && autoEscalate),
+          autoEscalate: !props.minorMode && autoEscalate,
+          v2TmAnchors: isV2 ? v2Anchors : undefined,
           weekMode: isV3 ? (rollingWeek ? "rolling" : "calendar") : isV2 ? "calendar" : rollingWeek ? "rolling" : "calendar",
           deloadWeeks: isV3 ? [LaidDupPlan.V3_DELOAD_WEEK] : isV2 ? [LaidDupPlan.V2_DELOAD_WEEK] : midDeload ? [6] : undefined,
         });
@@ -392,14 +417,19 @@ export default function LaidDupModal(props: Props) {
         );
       } else {
         const week = position ? position.week : 0;
+        const restartId = mode === "restart" ? crypto.randomUUID() : "";
         const nextCal = calibrationLifts.length ? [...new Set(calibrationLifts)] : undefined;
         const nextPain = painFlags.length ? [...new Set(painFlags)] : undefined;
         for (const r of cycle ?? []) {
           const p = r.periodization!;
           const baseNext =
             mode === "restart"
-              ? { ...p, startMonday, maxes, maxesFromWeek: 0, earlier: undefined }
-              : LaidDupPlan.withMaxes(p, maxes, position && !position.beforeStart ? week : 0);
+              ? { ...p, startMonday, maxes, maxesFromWeek: 0, earlier: undefined, v2TmStages: undefined, v2TmResetWeeks: undefined,
+                  ...(cycleIsV2 ? { v2TmAnchors: v2Anchors, cycleId: restartId } : {}) }
+              : cycleIsV2
+                ? LaidDupPlan.v2ManualMaxes(p, maxes, week, LIFTS.filter((lift) => editedLiftsRef.current.has(lift) ||
+                    LaidDupPlan.liftExerciseId(lift, p.substitutions, "v2") !== LaidDupPlan.liftExerciseId(lift, activeSubs, "v2")), v2Anchors)
+                : LaidDupPlan.withMaxes(p, maxes, position && !position.beforeStart ? week : 0);
           const next = {
             ...baseNext,
             ...(activeSubs ? { substitutions: activeSubs } : {}),
@@ -415,8 +445,7 @@ export default function LaidDupModal(props: Props) {
           }
           if (cycleIsV2) {
             delete next.weekMode;
-            if (!props.minorMode) next.autoEscalate = true;
-            else delete next.autoEscalate;
+            next.autoEscalate = !props.minorMode && autoEscalate;
           } else {
             if (rollingWeek) next.weekMode = "rolling";
             else delete next.weekMode;
@@ -432,7 +461,7 @@ export default function LaidDupModal(props: Props) {
           mode === "restart"
             ? `Новый цикл начинается ${dateLabel(startMonday)}: максимумы обновлены.`
             : position && !position.beforeStart
-              ? `Максимумы обновлены: новые веса — с недели ${week + 1}, прошлые недели не меняются.`
+              ? `Максимумы обновлены: новые веса — с недели ${cycleIsV2 && base ? LaidDupPlan.rawWeekStart(base, week) + 1 : week + 1}, прошлые недели не меняются.`
               : "Максимумы обновлены.",
         );
       }
@@ -528,8 +557,8 @@ export default function LaidDupModal(props: Props) {
                 {mode === "create" && rollingWeek && !isV3 && !isV2 ? (
                   <span className="laid-pill is-accent">Плавающая неделя</span>
                 ) : null}
-                {mode === "create" && isV2 && !props.minorMode ? (
-                  <span className="laid-pill is-accent">Автоадаптация ТМ</span>
+                {isV2 && autoEscalate && !props.minorMode ? (
+                  <span className="laid-pill is-accent">Автоадаптация ТМ включена</span>
                 ) : null}
                 {mode === "create" ? (
                   <span className="laid-pill">{volumeSummary.totalSets} подх./нед</span>
@@ -543,7 +572,7 @@ export default function LaidDupModal(props: Props) {
                 {isV3
                   ? "DUP v3 · Hypertrophy & Strength Max: 5 дней (PPL + Upper/Lower), ТМ = 90 % 1ПМ, авторегулируемый топ-сет + откатные −12–15 %, RIR Ramp 3→0 и активная разгрузка на 6-й неделе."
                   : isV2
-                    ? "Умный DUP v2: веса считаются от 90 % тренировочного максимума (ТМ), без опасных синглов 1ПМ и с разгрузкой на 7-й неделе."
+                    ? "Умный DUP v2: веса считаются от ТМ, который по умолчанию равен 90 % от 1ПМ, без опасных синглов 1ПМ и с разгрузкой на 7-й неделе."
                     : `1ПМ — максимум на одно повторение; вводи осторожный тренировочный максимум (92,5 % от 1ПМ). ${LaidDupPlan.LOAD_NOTICE}`}
               </p>
               {(() => {
@@ -592,6 +621,7 @@ export default function LaidDupModal(props: Props) {
                             const next: LaidVersion = isV3 ? "v2" : "v3";
                             setVersion(next);
                             setSubstitutions({});
+                            setV2InputModes({});
                             if (next === "v3") {
                               setSlots(LaidDupPlan.slotsForV3());
                               setExtras(true);
@@ -606,7 +636,7 @@ export default function LaidDupModal(props: Props) {
                               setMidDeload(true);
                               setRollingWeek(false);
                               setUseTrainingMax(true);
-                              setAutoEscalate(!props.minorMode);
+                              setAutoEscalate(false);
                             }
                           }}
                         >
@@ -662,6 +692,10 @@ export default function LaidDupModal(props: Props) {
                               return;
                             }
                             const next: LaidVersion = isV2 ? "v1" : "v2";
+                            if (isV2) {
+                              setValues((prev) => Object.fromEntries(LIFTS.map((lift) => [lift, v2InputModes[lift] && v2InputModes[lift] !== "manual" ? "" : prev[lift]])) as Record<LaidLift, string>);
+                              setV2InputModes({});
+                            }
                             setVersion(next);
                             setSubstitutions({});
                             if (next === "v2") {
@@ -671,7 +705,7 @@ export default function LaidDupModal(props: Props) {
                               setMidDeload(true);
                               setRollingWeek(false);
                               setUseTrainingMax(true);
-                              setAutoEscalate(!props.minorMode);
+                              setAutoEscalate(false);
                             } else {
                               setLight(!!props.minorMode);
                               setMidDeload(false);
@@ -700,14 +734,14 @@ export default function LaidDupModal(props: Props) {
               <div className="laid-section-head">
                 <div className="laid-section-title-group">
                   <h3 id={`${uid}-maxes-title`} className="laid-section-title">
-                    {useTrainingMax ? "Тренировочные максимумы (ТМ)" : "Рабочие максимумы (1ПМ)"}
+                    {isV2 || useTrainingMax ? "Тренировочные максимумы (ТМ)" : "Рабочие максимумы (1ПМ)"}
                   </h3>
                   <span className="laid-section-counter" aria-live="polite">
                     {filledCount}/4
                   </span>
                 </div>
                 <div className="laid-section-head-actions">
-                  {estimateCount > 0 ? (
+                  {!isV2 && estimateCount > 0 ? (
                     <button
                       type="button"
                       aria-pressed={useTrainingMax}
@@ -721,7 +755,7 @@ export default function LaidDupModal(props: Props) {
                   {estimateCount >= 2 && !allEstimatesApplied ? (
                     <button type="button" className="laid-fill-all-btn" onClick={applyAllEstimates}>
                       <Sparkles size={13} aria-hidden="true" />
-                      <span>{useTrainingMax ? `Заполнить ТМ (${tmPctLabel})` : "Заполнить из истории"}</span>
+                      <span>{isV2 ? "Заполнить из истории" : useTrainingMax ? `Заполнить ТМ (${tmPctLabel})` : "Заполнить из истории"}</span>
                     </button>
                   ) : null}
                 </div>
@@ -816,6 +850,18 @@ export default function LaidDupModal(props: Props) {
                         </div>
                       ) : null}
 
+                      {isV2 && !isCalibrating && !isPain && (
+                        <select aria-label={`Источник максимума: ${LaidDupPlan.LIFT_LABEL[lift]}`} value={v2InputModes[lift] ?? "manual"}
+                          onChange={(e) => {
+                            const mode = e.target.value;
+                            if (mode !== "manual" && mode !== "tested" && mode !== "estimated") return;
+                            editedLiftsRef.current.add(lift);
+                            setV2InputModes((prev) => ({ ...prev, [lift]: mode }));
+                            setValues((prev) => ({ ...prev, [lift]: mode === "estimated" && estimate !== null ? LaidDupPlan.kg(estimate) : "" }));
+                          }}>
+                          <option value="manual">Ввожу готовый ТМ</option><option value="tested">Ввожу известный 1ПМ</option><option value="estimated">Расчётный 1ПМ</option>
+                        </select>
+                      )}
                       <span className="laid-input">
                         <input
                           id={inputId}
@@ -857,6 +903,9 @@ export default function LaidDupModal(props: Props) {
                             </m.p>
                           ) : null}
                         </AnimatePresence>
+                        {isV2 && c.value !== null && !isCalibrating && !isPain && (
+                          <p className="tiny">ТМ {LaidDupPlan.kg(c.value)} кг · 95 % ТМ = {LaidDupPlan.kg(Math.round(c.value * 0.95 * 100) / 100)} кг до округления.</p>
+                        )}
                         {estimate !== null && targetEst !== null && !isPain ? (
                           <div className="laid-estimate-row">
                             <m.button
@@ -868,13 +917,15 @@ export default function LaidDupModal(props: Props) {
                                   setCalibrationLifts((prev) => prev.filter((l) => l !== lift));
                                 }
                                 editedLiftsRef.current.add(lift);
+                                if (isV2) setV2InputModes((prev) => ({ ...prev, [lift]: "estimated" }));
                                 setValues({ ...values, [lift]: LaidDupPlan.kg(targetEst) });
                                 setAppliedLift(lift);
                               }}
                             >
                               {isApplied && !isCalibrating ? <Check size={13} aria-hidden="true" /> : <Sparkles size={13} aria-hidden="true" />}
                               <span>
-                                {isCalibrating
+                                {isV2 ? `Из истории: ≈${LaidDupPlan.kg(estimate)} кг 1ПМ → ${LaidDupPlan.kg(LaidDupPlan.v2TmFromAnchor({ mode: "estimated", kg: estimate }))} кг ТМ`
+                                  : isCalibrating
                                   ? useTrainingMax
                                     ? `По истории: ТМ ${tmPctLabel} ≈ ${LaidDupPlan.kg(targetEst)} кг (1ПМ ${LaidDupPlan.kg(estimate)}) — включить % DUP`
                                     : `по истории ≈ ${LaidDupPlan.kg(estimate)} кг — включить % DUP`
@@ -1382,6 +1433,13 @@ export default function LaidDupModal(props: Props) {
                   ) : null}
                 </div>
               </details>
+            )}
+
+            {isV2 && !props.minorMode && (
+              <label className="laid-switch-row">
+                <input type="checkbox" checked={autoEscalate} onChange={(event) => setAutoEscalate(event.target.checked)} />
+                <span>Автокоррекция ТМ после двух сопоставимых топ-сетов <small>Без галочки — только предложение в программе.</small></span>
+              </label>
             )}
 
             {/* Section 5: Compact Preview */}

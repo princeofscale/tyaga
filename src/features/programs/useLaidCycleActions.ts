@@ -1,3 +1,4 @@
+import type { EnergyStatus } from "../../domain/LaidDupV3";
 import {
   LaidDupPlan,
   type LaidCalibrationGraduation,
@@ -12,6 +13,9 @@ type UseLaidCycleActionsOptions = {
   workouts: Workout[];
   today: string;
   minorMode?: boolean;
+  accountId?: string;
+  energyStatus?: EnergyStatus;
+  manualDeload?: boolean;
   onSave: (routine: Routine) => Promise<Routine>;
   replaceRoutinesBatch: (toDelete: Routine[], toCreate: Routine[]) => Promise<void>;
   setBusy: (busy: boolean) => void;
@@ -27,6 +31,9 @@ export function useLaidCycleActions({
   workouts,
   today,
   minorMode,
+  accountId,
+  energyStatus,
+  manualDeload,
   onSave,
   replaceRoutinesBatch,
   setBusy,
@@ -71,8 +78,16 @@ export function useLaidCycleActions({
   ) {
     const { position } = LaidDupPlan.cycleState(cycle, workouts, today);
     const fromWeek = position.beforeStart ? 0 : position.week;
+    const first = LaidDupPlan.cyclePeriodization(cycle);
+    const active = first ? LaidDupPlan.maxesFor(first, fromWeek) : null;
+    const filteredMaxes = first?.version === "v2" && active && maxes ? {
+      squat: maxes.squat === active.squat ? first.maxes.squat : maxes.squat,
+      bench: maxes.bench === active.bench ? first.maxes.bench : maxes.bench,
+      deadlift: maxes.deadlift === active.deadlift ? first.maxes.deadlift : maxes.deadlift,
+      ohp: maxes.ohp === active.ohp ? first.maxes.ohp : maxes.ohp,
+    } : maxes;
     const updated = LaidDupPlan.withSubstitutions(cycle, substitutions, {
-      maxes,
+      maxes: filteredMaxes,
       fromWeek,
       calibrationLifts: options?.calibrationLifts,
       painFlags: options?.painFlags,
@@ -109,7 +124,23 @@ export function useLaidCycleActions({
     updates: Array<{ lift: "squat" | "bench" | "deadlift" | "ohp"; toMax: number }>,
   ) {
     if (!updates.length) return;
-    const first = cycle[0].periodization!;
+    const first = LaidDupPlan.cyclePeriodization(cycle) ?? cycle[0].periodization!;
+    if (first.version === "v2") {
+      if (manualDeload || LaidDupPlan.cycleReturnState(cycle, workouts, today).plan.active) return;
+      const result = LaidDupPlan.autoMaxes(first, workouts, today, { accountId, minorMode, energyStatus });
+      if (!result) return;
+      setBusy(true);
+      setError("");
+      try {
+        for (const r of cycle) await onSave({ ...r, periodization: LaidDupPlan.applyAutoMaxes(r.periodization!, result) });
+        setNotice(LaidDupPlan.autoNotice(result, first.substitutions, first.version));
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Не удалось обновить ТМ");
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     const maxes = { ...first.maxes };
     for (const u of updates) maxes[u.lift] = u.toMax;
     const state = LaidDupPlan.cycleState(cycle, workouts, today);

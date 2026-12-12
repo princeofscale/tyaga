@@ -1,5 +1,5 @@
+import { exerciseForEntry, normalizeWorkoutEntry } from "../lib/catalog";
 import { AnalyticsFacts } from "./AnalyticsFacts";
-import { exerciseForEntry } from "../lib/catalog";
 import type { Workout, WorkoutExercise } from "../lib/types";
 export class WorkoutSession {
   constructor(private workout: Workout) {}
@@ -25,15 +25,22 @@ export class WorkoutSession {
     const performed = this.workout.exercises.filter((e) => e.sets.some((s) => s.done));
     // Неотмеченные пустые строки не должны мешать сохранению фактов: серверу нужны
     // повторы, а для времени и помощи — явные значения соответствующего поля.
-    const exercises = performed.map((e) => {
-      const recording = exerciseForEntry(e)?.recording;
-      const kept = e.sets.filter((s) => s.done || (s.reps >= 1 &&
-        (recording?.type !== "duration" || s.durationSeconds !== undefined) &&
-        (recording?.loadMode !== "assisted_bodyweight" || s.assistanceKg !== undefined)));
-      return kept.length === e.sets.length ? e : { ...e, sets: kept };
+    const exercises = performed.map((entry) => {
+      const definition = exerciseForEntry(entry);
+      const recording = definition?.recording;
+      const kept = entry.sets.filter((set) => set.done || (
+        set.reps >= 1 &&
+        (recording?.type !== "duration" || set.durationSeconds !== undefined) &&
+        (recording?.loadMode !== "assisted_bodyweight" || set.assistanceKg !== undefined)
+      ));
+      const trimmed = kept.length === entry.sets.length ? entry : { ...entry, sets: kept };
+      return normalizeWorkoutEntry(trimmed, definition);
     });
+    const unchanged =
+      exercises.length === this.workout.exercises.length &&
+      exercises.every((e, i) => e === this.workout.exercises[i]);
     return {
-      workout: exercises.length === this.workout.exercises.length && exercises.every((e, i) => e === performed[i]) ? this.workout : { ...this.workout, exercises },
+      workout: unchanged ? this.workout : { ...this.workout, exercises },
       removed: this.workout.exercises.length - exercises.length,
     };
   }
@@ -51,6 +58,10 @@ export class WorkoutSession {
       revision: 0,
       createdAt: new Date().toISOString(),
       name: `${this.workout.name} (копия)`.slice(0, 120),
+      exercises: this.workout.exercises.map((e) => ({
+        ...e,
+        sets: e.sets.map(({ laidV2: _laidV2, ...s }) => ({ ...s, id: crypto.randomUUID() })),
+      })),
     };
   }
 }

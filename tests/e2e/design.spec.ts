@@ -211,6 +211,7 @@ test("profile contract, saved colors and all desktop navigation remain functiona
     "cyan",
   );
   await page.getByRole("button", { name: "Мой профиль", exact: true }).click();
+  await page.getByRole("button", { name: "Редактировать", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Мой профиль", exact: true });
   await expect(dialog.getByLabel("Имя", { exact: true })).toBeVisible();
   await expect(
@@ -521,7 +522,7 @@ for (const motion of ["no-preference", "reduce"] as const) {
     await page.goto("/");
     await ready(page);
     await page
-      .getByRole("button", { name: "Мой профиль", exact: true })
+      .getByRole("button", { name: "Ещё", exact: true }).last()
       .click();
     const dialog = page.locator("dialog.modal");
     await expect(dialog).toBeVisible();

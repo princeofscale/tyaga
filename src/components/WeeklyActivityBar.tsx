@@ -1,4 +1,3 @@
-import { AnalyticsFacts } from "../domain/AnalyticsFacts";
 import { calendarWeek, addCalendarDays, dateWindowLabel } from "../lib/calendar";
 import { TrainingVolume } from "../domain/TrainingVolume";
 import { useMemo } from "react";
@@ -9,18 +8,18 @@ import { VolumeLabel } from "../domain/VolumeLabel";
 
 export default function WeeklyActivityBar({
   workouts,
-  timeZone,
   today,
+  timeZone,
 }: {
   workouts: Workout[];
-  timeZone?: string;
   today: string;
+  timeZone?: string;
 }) {
   const weekData = useMemo(() => {
-    const monday = calendarWeek(today).from;
-    // `today` меняется по часам главного экрана в поясе журнала, даже если история не менялась.
-    const asOf = { from: monday, through: today, timeZone, includeFuture: true };
-    const eligible = new AnalyticsFacts(workouts, asOf).workouts();
+    const window = calendarWeek(today);
+    // `today` уже рассчитан по поясу журнала. Полная сетка Пн–Вс, факты — только по сегодня.
+    const volume = TrainingVolume.sessions(workouts, { from: window.from, through: today, timeZone, includeFuture: true });
+    const eligible = Array.from(volume.sessions.values(), ({ workout }) => workout);
     const days: {
       dateStr: string;
       dayName: string;
@@ -31,14 +30,10 @@ export default function WeeklyActivityBar({
 
     const dayNames = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 
-    const volume = TrainingVolume.summarize(eligible, "working", asOf);
-    const totalWorkingSets = eligible.reduce((n, w) => n + w.exercises.reduce((count, e) => count + e.sets.length, 0), 0);
-
     for (let i = 0; i < 7; i++) {
-      const dateStr = addCalendarDays(monday,i);
+      const dateStr = addCalendarDays(window.from, i);
       const isToday = dateStr === today;
       const dayWorkouts = eligible.filter((w) => w.date === dateStr);
-
       days.push({
         dateStr,
         dayName: dayNames[i],
@@ -48,17 +43,23 @@ export default function WeeklyActivityBar({
       });
     }
 
-    return { days, totalTonnage: volume.total, totalWorkouts: eligible.length, totalWorkingSets, omitted: volume.omittedSets };
+    return {
+      days,
+      range: dateWindowLabel(window),
+      totalTonnage: volume.total,
+      totalWorkouts: eligible.length,
+      totalWorkingSets: volume.count,
+      omitted: volume.omittedSets,
+    };
   }, [workouts, timeZone, today]);
 
   const tonnageLabel = VolumeLabel.short(weekData.totalTonnage);
-  const range = dateWindowLabel(calendarWeek(today));
 
   return (
     <section className="weekly-activity-bar" aria-labelledby="week-activity-title">
       <div className="weekly-summary-header">
         <h2 id="week-activity-title">Текущая неделя (Пн–Вс)</h2>
-        <span className="week-range">{range}</span>
+        <span className="week-range">{weekData.range}</span>
       </div>
       <ol className="week-days-strip" role="list" aria-label="Дни недели">
         {weekData.days.map((day) => {
@@ -71,21 +72,35 @@ export default function WeeklyActivityBar({
               title={hasWorkout ? day.workouts.map((workout) => workout.name).join(", ") : undefined}
             >
               <span className="day-name">{day.dayName}</span>
-              <time className="day-num" dateTime={day.dateStr}>{day.dayNum}</time>
-              {hasWorkout ? <><Check size={13} aria-hidden="true" /><span className="sr-only">Есть тренировка</span></> : <span className="week-day-dash" aria-hidden="true" />}
+              <time className="day-num" dateTime={day.dateStr}>
+                {day.dayNum}
+              </time>
+              {hasWorkout ? (
+                <>
+                  <Check size={13} aria-hidden="true" />
+                  <span className="sr-only">Есть тренировка</span>
+                </>
+              ) : (
+                <span className="week-day-dash" aria-hidden="true" />
+              )}
             </li>
           );
         })}
       </ol>
       <div className="weekly-stats-badges">
         <span className="stat-badge">
-          <b>{weekData.totalWorkouts}</b>{" "}<span>{quantityWord(weekData.totalWorkouts, "тренировка", "тренировки", "тренировок")}</span>
+          <b>{weekData.totalWorkouts}</b>{" "}
+          <span>{quantityWord(weekData.totalWorkouts, "тренировка", "тренировки", "тренировок")}</span>
         </span>
-        <span className="stat-badge" title={weekData.totalTonnage > 0 ? undefined : VolumeLabel.reason(weekData.omitted)}>
+        <span
+          className="stat-badge"
+          title={weekData.totalTonnage > 0 ? undefined : VolumeLabel.reason(weekData.omitted)}
+        >
           <b>{tonnageLabel}</b> <span>тоннаж</span>
         </span>
         <span className="stat-badge">
-          <b>{weekData.totalWorkingSets}</b>{" "}<span>{quantityWord(weekData.totalWorkingSets, "подход", "подхода", "подходов")}</span>
+          <b>{weekData.totalWorkingSets}</b>{" "}
+          <span>{quantityWord(weekData.totalWorkingSets, "подход", "подхода", "подходов")}</span>
         </span>
       </div>
     </section>

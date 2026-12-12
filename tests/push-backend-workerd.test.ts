@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile, readdir } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { build } from "esbuild";
 import { Miniflare, Response, convertV4MiniflareOptions } from "miniflare";
+import { applyD1Migrations } from "./fixtures/d1-migrations";
 import { base64UrlEncode } from "../server/WebPushCrypto";
 
 const origin = "https://tyaga.test";
@@ -39,12 +40,7 @@ test("production cloud entry arms a real SQLite Durable Object and sends only to
   }));
   try {
     const db = await mf.getD1Database("DB");
-    for (const file of (await readdir("drizzle")).filter((name) => name.endsWith(".sql")).sort()) {
-      const sql = await readFile(`drizzle/${file}`, "utf8");
-      for (const statement of sql.split("--> statement-breakpoint").filter((part) => part.trim())) {
-        await db.prepare(statement).run();
-      }
-    }
+    await applyD1Migrations(db);
     const req = async (path: string, method: string, body?: unknown, cookie?: string, source = origin) =>
       mf.dispatchFetch(origin + path, {
         method,

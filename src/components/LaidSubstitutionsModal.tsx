@@ -63,13 +63,15 @@ export function LaidSubstitutionsModal({
   const [painFlags, setPainFlags] = useState<LaidLift[]>(() =>
     first.painFlags ? [...first.painFlags] : [],
   );
+  const position = LaidDupPlan.weekPosition(first, LaidDupPlan.weekOf(first.startMonday, today));
+  const activeMaxes = LaidDupPlan.maxesFor(first, position.week);
   const [maxValues, setMaxValues] = useState<Record<LaidLift, string>>(() =>
     Object.fromEntries(
       SUB_LIFTS.map((l) => [
         l,
         first.calibrationLifts?.includes(l) || first.painFlags?.includes(l)
           ? ""
-          : LaidDupPlan.kg(first.maxes[l]),
+          : LaidDupPlan.kg(activeMaxes[l]),
       ]),
     ) as Record<LaidLift, string>,
   );
@@ -136,7 +138,7 @@ export function LaidSubstitutionsModal({
       Object.fromEntries(
         SUB_LIFTS.map((lift) => {
           const exId = LaidDupPlan.liftExerciseId(lift, activeSubs, first.version);
-          return [lift, LaidDupPlan.calibrationEstimateForLift(workouts, exId, calWindowSince, today)];
+          return [lift, first.version === "v2" ? LaidDupPlan.v2AnchorEstimate(workouts, exId, today) : LaidDupPlan.calibrationEstimateForLift(workouts, exId, calWindowSince, today)];
         }),
       ) as Record<LaidLift, number | null>,
     [workouts, calWindowSince, today, activeSubs, first.version],
@@ -163,7 +165,7 @@ export function LaidSubstitutionsModal({
   const checks = SUB_LIFTS.map((lift) => {
     if (calibrationLifts.includes(lift) || painFlags.includes(lift)) {
       const parsed = LaidDupPlan.checkMax(maxValues[lift]);
-      return { lift, value: parsed.value ?? first.maxes[lift] ?? 100, error: null };
+      return { lift, value: parsed.value ?? activeMaxes[lift] ?? 100, error: null };
     }
     return { lift, ...LaidDupPlan.checkMax(maxValues[lift]) };
   });
@@ -177,7 +179,7 @@ export function LaidSubstitutionsModal({
     JSON.stringify([...calibrationLifts].sort()) !== JSON.stringify([...(first.calibrationLifts ?? [])].sort());
   const painChanged =
     JSON.stringify([...painFlags].sort()) !== JSON.stringify([...(first.painFlags ?? [])].sort());
-  const maxesChanged = !!parsedMaxes && SUB_LIFTS.some((l) => parsedMaxes[l] !== first.maxes[l]);
+  const maxesChanged = !!parsedMaxes && SUB_LIFTS.some((l) => parsedMaxes[l] !== activeMaxes[l]);
   const changed = subsChanged || maxesChanged || calChanged || painChanged;
   const activeCount = activeSubs ? Object.keys(activeSubs).length : 0;
   const isLongLeversActive = useMemo(() => LaidDupPlan.isLongLevers(subs), [subs]);
@@ -193,6 +195,12 @@ export function LaidSubstitutionsModal({
 
     const lift = SUB_LIFTS.find((l) => LaidDupPlan.baseLiftExerciseId(l, first.version) === originalId);
     if (lift) {
+      if (first.version === "v2") {
+        const estimate = LaidDupPlan.v2AnchorEstimate(workouts, nextId || originalId, today);
+        setMaxValues((prev) => ({ ...prev, [lift]: estimate === null ? "" : LaidDupPlan.kg(suggestedForEstimate(estimate)) }));
+        setCalibrationLifts((prev) => estimate === null ? [...new Set([...prev, lift])] : prev.filter((l) => l !== lift));
+        return;
+      }
       if (!nextId || nextId === originalId) {
         setCalibrationLifts((prev) => prev.filter((l) => l !== lift));
       } else {

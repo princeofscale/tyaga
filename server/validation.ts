@@ -1,3 +1,4 @@
+import { LaidV2Log } from "../src/domain/LaidV2Log";
 import { VolumeReferences } from "../src/domain/VolumeReferences";
 import { ExecutionProfile } from "../src/domain/ExecutionProfile";
 import { MachineRegistry } from "../src/domain/MachineRegistry";
@@ -200,7 +201,7 @@ export function validWorkout(
           exercise.recording.type === "duration"
             ? 1
             : num(s.reps, 1, 200, true),
-        rir: s.rir === null ? null : num(s.rir, 0, 10),
+        rir: s.rir === undefined || s.rir === null ? null : num(s.rir, 0, 10),
         done: bool(s.done),
         warmup: bool(s.warmup),
         ...(exercise.recording.loadMode === "assisted_bodyweight"
@@ -214,6 +215,11 @@ export function validWorkout(
           : {}),
       };
       if (s.execution !== undefined) set.execution = validExecution(s.execution);
+      const laidV2 = LaidV2Log.normalize(s.laidV2);
+      if (laidV2) {
+        set.laidV2 = laidV2;
+        if (laidV2.plan) set.rir = LaidV2Log.actualRir(set);
+      }
       if (s.kind !== undefined) {
         if (!["normal", "warmup", "dropset", "myorep"].includes(String(s.kind))) throw new InputError("Неизвестный тип подхода");
         set.kind = s.kind as SetEntry["kind"];
@@ -382,7 +388,7 @@ export function validRoutine(
     ...(overrides.length ? { occurrenceOverrides: overrides } : {}),
     exercises: exercises.map((e) => ({
       ...e,
-      sets: e.sets.map((s) => ({ ...s, done: false })),
+      sets: e.sets.map(({ laidV2: _laidV2, ...s }) => ({ ...s, done: false })),
     })),
     restSeconds: num(v.restSeconds, 15, 600, true),
     progression: v.progression as Routine["progression"],

@@ -1,3 +1,5 @@
+import { LaidV2Log } from "./LaidV2Log";
+import { LaidV2Progression } from "./LaidV2Progression";
 import { addCalendarDays, localDate } from "../lib/calendar";
 import type { Muscle, Routine, Workout } from "../lib/types";
 import { AdaptiveNutritionEngine, NutritionStore } from "./AdaptiveNutritionEngine";
@@ -160,9 +162,12 @@ export function inferEnergyAndBodyweight(
   today: string,
   timeZone: string | undefined,
   opts?: SmartCoachAnalyzeOptions,
-): { energyStatus: EnergyStatus; currentBodyweightKg: number } {
+): { energyStatus: EnergyStatus; currentBodyweightKg?: number } {
   let energyStatus: EnergyStatus = opts?.energyStatus ?? "unknown";
-  let currentBodyweightKg = opts?.currentBodyweightKg ?? 75;
+  let currentBodyweightKg = opts?.currentBodyweightKg;
+  if (currentBodyweightKg !== undefined && (!Number.isFinite(currentBodyweightKg) || currentBodyweightKg <= 0)) {
+    currentBodyweightKg = undefined;
+  }
   if (accountId && (opts?.energyStatus === undefined || opts?.currentBodyweightKg === undefined)) {
     try {
       const tracker = BodyweightTracker.fromSyncedCache(accountId, timeZone);
@@ -664,23 +669,23 @@ export class SmartCoach {
       }
     }
 
-    // Детектор плато по RIR-нормализованному e1RM (подавляется при silenceActive)
+    // Плато требует сопоставимых записей, а не только совпадения ID упражнения.
     const plateauActions: CoachActionV2[] = [];
     if (!silenceActive && hasData) {
-      const allUpToToday = logged;
-      const earliestDateByEx = new Map<string, string>();
-      for (const w of allUpToToday) {
-        if (DeloadEngine.isDeloadName(w.name)) continue;
-        for (const e of w.exercises) {
-          if (!e.sets.some((s) => s.done && !s.warmup)) continue;
-          const cur = earliestDateByEx.get(e.exerciseId);
-          if (!cur || w.date < cur) earliestDateByEx.set(e.exerciseId, w.date);
+      const regular = logged.filter(LaidV2Progression.regular);
+      const earliestDateByExecution = new Map<string, string>();
+      for (const w of regular) {
+        for (const entry of w.exercises) for (const e of ExecutionIdentity.split(entry)) {
+          if (!e.sets.some((s) => LaidV2Log.working(e, s))) continue;
+          const key = LaidV2Log.context(e);
+          const cur = earliestDateByExecution.get(key);
+          if (!cur || w.date < cur) earliestDateByExecution.set(key, w.date);
         }
       }
 
-      const p35Start = addCalendarDays(today, -35);
-      const recent35 = allUpToToday.filter((w) => w.date >= p35Start && w.date <= today);
-      const sessionsByEx = new Map<
+      const p35Start = addCalendarDays(today, -34);
+      const recent35 = regular.filter((w) => w.date >= p35Start);
+      const sessionsByExecution = new Map<
         string,
         {
           def: NonNullable<ReturnType<typeof exerciseForEntry>>;
@@ -689,29 +694,30 @@ export class SmartCoach {
         }
       >();
       for (const w of recent35) {
-        if (DeloadEngine.isDeloadName(w.name)) continue;
-        for (const e of w.exercises) {
+        for (const entry of w.exercises) for (const e of ExecutionIdentity.split(entry)) {
           const def = exerciseForEntry(e);
           if (!def?.recording.e1rmEligible || painExerciseIds.has(e.exerciseId)) continue;
+          const mode = def.recording.loadMode;
+          if ((mode === "machine_stack" || mode === "assisted_bodyweight") && !e.machineInstanceId && !e.equipmentNote?.trim()) continue;
+          // Без массы для назначения нельзя переводить оценку в доп. вес или помощь.
+          if ((mode === "added_bodyweight" || mode === "assisted_bodyweight") && currentBodyweightKg === undefined) continue;
           let best = 0;
           let bestConf = 0;
           let rirSum = 0;
           let rirN = 0;
           const repsList: number[] = [];
           for (const s of e.sets) {
-            if (!s.done || s.warmup) continue;
+            if (!LaidV2Log.working(e, s) || s.rir === null) continue;
             repsList.push(s.reps);
-            if (s.rir !== null) {
-              rirSum += s.rir;
-              rirN++;
-            }
+            rirSum += s.rir;
+            rirN++;
             const est = OneRepMaxFormulas.estimateV2({
               weight: s.weight,
               reps: s.reps,
               rir: s.rir,
               loadMode: def.recording.loadMode,
               implementCount: def.recording.implementCount,
-              currentBodyweightKg: e.bodyMassKg ?? currentBodyweightKg,
+              currentBodyweightKg: e.bodyMassKg,
               assistanceKg: s.assistanceKg,
               isWarmup: s.warmup,
               e1rmEligible: def.recording.e1rmEligible,
@@ -722,7 +728,8 @@ export class SmartCoach {
             }
           }
           if (best > 0) {
-            const bucket = sessionsByEx.get(e.exerciseId) ?? { def, points: [], repsObserved: [] };
+            const key = LaidV2Log.context(e);
+            const bucket = sessionsByExecution.get(key) ?? { def, points: [], repsObserved: [] };
             bucket.points.push({
               date: w.date,
               bestE1rm: best,
@@ -730,14 +737,15 @@ export class SmartCoach {
               avgRir: rirN > 0 ? rirSum / rirN : null,
             });
             bucket.repsObserved.push(...repsList);
-            sessionsByEx.set(e.exerciseId, bucket);
+            sessionsByExecution.set(key, bucket);
           }
         }
       }
       const inv = toProgressionInventory(GymInventoryStore.read());
-      for (const [exId, { def, points: pts, repsObserved }] of sessionsByEx) {
-        if (pts.length < 4) continue;
-        const firstDate = earliestDateByEx.get(exId);
+      for (const [key, { def, points: pts, repsObserved }] of sessionsByExecution) {
+        if (new Set(pts.map((point) => point.date)).size < 4) continue;
+        const exId = def.id;
+        const firstDate = earliestDateByExecution.get(key);
         const weeksInCurrentVariant = firstDate ? Math.max(1, Math.floor(daysDiff(firstDate, today) / 7)) : 1;
         let currentRepRange: [number, number] | null = null;
         for (const r of routines) {

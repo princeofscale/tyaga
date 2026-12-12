@@ -19,6 +19,8 @@ export default defineConfig({
     timezoneId: visualMode ? "Europe/Saratov" : "Europe/Amsterdam",
     viewport: { width: 1440, height: 1080 },
     reducedMotion: "reduce",
+    // A missing locator should not consume an entire long scenario timeout in CI.
+    ...(process.env.CI ? { actionTimeout: 10_000, navigationTimeout: 30_000 } : {}),
     // Сервис-воркер включается только в сценарии офлайна (offline-and-set-prefill.spec.ts).
     serviceWorkers: "block",
     trace: "retain-on-failure",

@@ -1,10 +1,7 @@
 import { test, expect } from "@playwright/test";
-import { mkdirSync } from "node:fs";
 import { round01Fixture } from "./fixtures/round01";
 
-test("Tyaga v5 AdaptiveNutritionPanel works in Lite & Pro modes on desktop (1280px) and mobile (390px)", async ({ page }) => {
-  mkdirSync("artifacts/nutrition-v5-check", { recursive: true });
-
+test("nutrition supports Lite and Pro on desktop and narrow mobile screens", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await round01Fixture(page, { workouts: [] });
 
@@ -44,15 +41,27 @@ test("Tyaga v5 AdaptiveNutritionPanel works in Lite & Pro modes on desktop (1280
   );
   expect(desktopOverflow).toBeLessThanOrEqual(1);
   await panel.scrollIntoViewIfNeeded();
-  await panel.screenshot({ path: "artifacts/nutrition-v5-check/v5-desktop-1280.png" });
+  await panel.screenshot({ path: testInfo.outputPath("nutrition-desktop-1280.png") });
 
   // Mobile 390px overflow check & screenshot
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.waitForTimeout(250);
   const mobileOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth - window.innerWidth,
   );
   expect(mobileOverflow).toBeLessThanOrEqual(1);
   await panel.scrollIntoViewIfNeeded();
-  await panel.screenshot({ path: "artifacts/nutrition-v5-check/v5-mobile-390.png" });
+  await panel.screenshot({ path: testInfo.outputPath("nutrition-mobile-390.png") });
+
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  await expect(panel.locator(".nut-kpi")).toHaveCount(4);
+  await expect(panel.locator(".nut-log-form")).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Сохранить снимок расчёта" })).toBeVisible();
+  for (const selector of [".nut-kpi", ".nut-log-form", ".nut-checkin-bar"]) {
+    const overflow = await panel.locator(selector).evaluateAll((elements) =>
+      Math.max(...elements.map((element) => element.scrollWidth - element.clientWidth)),
+    );
+    expect(overflow, `Переполнение ${selector} на 320px при 200%`).toBeLessThanOrEqual(1);
+  }
 });

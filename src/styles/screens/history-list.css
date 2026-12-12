@@ -13,6 +13,11 @@
   .orm-rir-row .orm-rep-presets {
       flex-wrap: wrap;
     }
+  .history-head {
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
   .history-head h1 {
       font-size: clamp(2rem, 1.3rem + 2.4vw, 3.1rem);
     }
@@ -82,7 +87,7 @@
       align-items: stretch;
     }
   @media (max-width: 760px) {
-    .history-toolbar .button {
+    .history-actions .button {
           min-width: 0;
           padding: 8px 10px;
           white-space: normal;
@@ -90,7 +95,7 @@
         }
   }
   .history-toolbar > .search-field {
-      grid-column: auto;
+      grid-column: 1 / -1;
       border-radius: 12px;
       border-color: var(--line);
       background: var(--surface);
@@ -126,6 +131,7 @@
     }
   .history-actions {
       display: flex;
+      flex-wrap: wrap;
       gap: 8px;
       min-inline-size: 0;
     }
@@ -629,14 +635,6 @@
       color: var(--muted);
       font-size: 0.8125rem;
     }
-  @media (max-width: 64rem) {
-    .history-toolbar {
-          grid-template-columns: minmax(0, 1fr) auto;
-        }
-    .history-toolbar > .search-field {
-          grid-column: auto;
-        }
-  }
   @media (max-width: 760px) {
     .history-head h1 {
           font-size: clamp(1.6rem, 7.6vw, 2.15rem);
@@ -656,9 +654,8 @@
     .history-stat > span, .history-stat > small {
           font-size: 0.6875rem;
         }
-    .history-toolbar {
-          grid-template-columns: minmax(0, 1fr);
-          gap: 8px;
+    .history-actions {
+          inline-size: 100%;
         }
     .history-actions:has(.history-log) {
           display: grid;

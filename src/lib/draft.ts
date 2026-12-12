@@ -1,8 +1,11 @@
+import { LaidV2Log } from "../domain/LaidV2Log";
 import { WorkoutIdleClock, type ClockActivity } from "../domain/WorkoutIdleClock";
+import { WorkoutRestTimer } from "../domain/WorkoutRestTimer";
 import { WorkoutUndo, type WorkoutRemoval } from "../domain/WorkoutUndo";
 import {
   exerciseForEntry,
   makeWorkout,
+  normalizeWorkoutEntry,
   type Workout,
   type WorkoutExercise,
 } from "./model";
@@ -124,8 +127,18 @@ export function parseDraft(text: string | null, mode: "restore" | "handoff" = "r
       return null;
     const clockValid =
       d.clock && Number.isFinite(d.clock.elapsedMs) && d.clock.elapsedMs >= 0;
+    const normalizedExercises = (d.workout.exercises as WorkoutExercise[]).map((e) =>
+      normalizeWorkoutEntry(e.sets.some((s) => s.laidV2 !== undefined) ? {
+        ...e,
+        sets: e.sets.map((s) => s.laidV2 === undefined ? s : { ...s, laidV2: LaidV2Log.normalize(s.laidV2) }),
+      } : e),
+    );
+    const exercisesChanged = normalizedExercises.some((e, i) => e !== d.workout.exercises[i]);
+    const rest = WorkoutRestTimer.normalize(d.restUntil, d.pausedRest);
+    const hasRest = rest.restUntil !== null || rest.pausedRest !== null;
     const parsed: Draft = {
       ...d,
+      ...(exercisesChanged ? { workout: { ...d.workout, exercises: normalizedExercises } } : {}),
       activity: WorkoutIdleClock.valid(d.activity) ? { at: d.activity.at, elapsedMs: d.activity.elapsedMs } : undefined,
       idleReview: d.idleReview === true && WorkoutIdleClock.valid(d.activity) && !d.editing && !d.manualDuration && !d.retro,
       removals: Array.isArray(d.removals)
@@ -145,15 +158,14 @@ export function parseDraft(text: string | null, mode: "restore" | "handoff" = "r
       },
       repeatRir: d.repeatRir === true ? true : undefined,
       effortFloor: typeof d.effortFloor === "number" && d.effortFloor >= 0 && d.effortFloor <= 10 ? d.effortFloor : undefined,
-      restSourceSetId: typeof d.restSourceSetId === "string" && d.restSourceSetId.length <= 80 ? d.restSourceSetId : undefined,
+      restSourceSetId: hasRest && typeof d.restSourceSetId === "string" && d.restSourceSetId.length <= 80 ? d.restSourceSetId : undefined,
       restFocus:
-        d.restFocus &&
+        hasRest && d.restFocus &&
         typeof d.restFocus.exerciseId === "string" &&
         typeof d.restFocus.setId === "string"
           ? { exerciseId: d.restFocus.exerciseId, setId: d.restFocus.setId }
           : undefined,
-      restUntil: Number.isFinite(d.restUntil) ? d.restUntil : null,
-      pausedRest: Number.isFinite(d.pausedRest) ? d.pausedRest : null,
+      ...rest,
       manualDuration: d.editing || !!d.manualDuration,
       retro: d.retro === true ? true : undefined,
       owner: typeof d.owner === "string" && d.owner.length <= 80 ? d.owner : undefined,

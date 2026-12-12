@@ -17,6 +17,14 @@ export class MachineRegistry {
       revision: 0,
     };
   }
+  /** У новой станции достаточно названия; для записанных данных parse остаётся строгим. */
+  static fromDraft(draft: MachineInstance): MachineInstance {
+    return this.parse({
+      ...draft,
+      model: { ...draft.model, model: draft.model.model.trim() || draft.nickname.trim() },
+    });
+  }
+
   static parse(value: unknown): MachineInstance {
     const object = (v: unknown): Record<string, unknown> => {
       if (!v || typeof v !== "object" || Array.isArray(v))

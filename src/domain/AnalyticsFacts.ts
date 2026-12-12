@@ -1,5 +1,6 @@
 import { ExecutionIdentity } from "./ExecutionIdentity";
 import { ExecutionProfile } from "./ExecutionProfile";
+import { LaidV2Log } from "./LaidV2Log";
 import { exerciseForEntry } from "../lib/catalog";
 import { isCalendarDate, localDate } from "../lib/calendar";
 import type {
@@ -113,12 +114,13 @@ export class AnalyticsFacts {
       for (const entry of workout.exercises) {
         const exercise = exerciseForEntry(entry);
         for (const rawSet of entry.sets) {
-          // Старые синхронизированные записи могут не содержать ключ rir. В фактах он всегда число или null.
-          const set = rawSet.rir === undefined ? { ...rawSet, rir: null } : rawSet;
-          if (!AnalyticsFacts.validSet(set, entry)) {
+          if (!AnalyticsFacts.validSet(rawSet, entry)) {
             diagnostics.invalidSets++;
             continue;
           }
+          // В DUP v2 назначение не является фактом. У старых подходов без снимка плана правила не меняются.
+          const rir = rawSet.laidV2?.plan ? LaidV2Log.actualRir(rawSet) : rawSet.rir ?? null;
+          const set = rawSet.rir === rir ? rawSet : { ...rawSet, rir };
           if (seen.has(set.id)) {
             diagnostics.duplicateSets++;
             continue;
