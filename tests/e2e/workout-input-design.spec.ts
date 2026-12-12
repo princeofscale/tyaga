@@ -81,7 +81,7 @@ for (const width of [320, 360, 390, 430]) {
     await weight.fill("62.5");
     await bar.getByRole("button", { name: /Увеличить/ }).tap();
     await expect(weight).toBeFocused();
-    expect(Number(await weight.inputValue())).toBeGreaterThan(62.5);
+    await expect(weight).toHaveValue("65");
     await weight.fill("62.5");
     await record.tap();
     await expect(reps).toBeFocused();
