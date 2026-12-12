@@ -75,13 +75,11 @@ export default function HistoryList({
   workouts,
   entryName,
   renderItem,
-  actions,
   empty,
 }: {
   workouts: Workout[];
   entryName: (entry: Workout["exercises"][number]) => string;
   renderItem: (workout: Workout, records: string[]) => ReactNode;
-  actions: ReactNode;
   empty: ReactNode;
 }) {
   const [query, setQuery] = useState<HistoryQuery>(HistoryFilter.EMPTY);
@@ -153,7 +151,6 @@ export default function HistoryList({
             </button>
           ) : null}
         </div>
-        <div className="history-actions">{actions}</div>
       </div>
       {sorted.length ? (
         <div className={`history-filters${range ? " has-range" : ""}`} role="group" aria-label="Отбор тренировок">

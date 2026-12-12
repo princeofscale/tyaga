@@ -576,15 +576,17 @@ test("anatomy atlas supports mouse, keyboard, mobile and enlarged text", async (
   await expect(page.locator(".anatomy-canvas svg .atlas-muscle")).toHaveCount(
     35,
   );
+  const selection = page.getByRole("region", { name: "Карта мышц", exact: true })
+    .getByRole("heading", { level: 2 });
+  await expect(selection).toHaveText("Грудные");
   const chest = page.getByRole("button", { name: /^Грудные: / });
-  await chest.locator("path").first().click();
-  await expect(page.locator(".anatomy-selection h2")).toHaveText("Грудные");
+  // The paths are clipped into three mouse targets; the whole zone remains a keyboard target.
+  await chest.locator('.muscle-subhead[clip-path$="-chest-mid)"] path').first().click();
+  await expect(selection).toHaveText("Середина груди");
   const back = page.getByRole("button", { name: /^Широчайшие и верх спины: / });
   await back.focus();
   await page.keyboard.press("Enter");
-  await expect(page.locator(".anatomy-selection h2")).toHaveText(
-    "Широчайшие и верх спины",
-  );
+  await expect(selection).toHaveText("Широчайшие и верх спины");
   await page.getByRole("button", { name: "Спереди", exact: true }).click();
   await expect(page.locator(".body-figure")).toHaveCount(1);
   await page.getByRole("button", { name: "Оба вида", exact: true }).click();
@@ -636,22 +638,27 @@ test("wger browse, attribution and recording survive reload and edit", async ({
     .getByRole("group", { name: "Каталог упражнений" })
     .getByRole("button", { name: /Вся база|База/ })
     .click();
-  await page.getByLabel("Поиск упражнений").fill("bench");
-  await expect(page.locator(".exlib-card").first()).toBeVisible({
-    timeout: 30000,
+  const searchResults = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return response.ok() && url.pathname === "/api/exercises" && url.searchParams.get("q") === "bench";
   });
-  await expect(page.locator(".catalog-loading")).toHaveCount(0);
-  await page.screenshot({ path: "artifacts/wger-v3.png", fullPage: true });
+  await page.getByLabel("Поиск упражнений").fill("bench");
+  await searchResults;
+  // The full catalog mixes in curated Tyaga matches; pick a loggable wger result after loading.
   const card = page
-    .locator(".exlib-card")
+    .locator('.exlib-grid[aria-busy="false"] .exlib-card[data-exercise-id^="wger:"]')
     .filter({ has: page.locator(".exlib-icon-btn.is-primary:not([disabled])") })
     .first();
+  await expect(card).toBeVisible({ timeout: 30000 });
+  await expect(page.locator(".catalog-loading")).toHaveCount(0);
+  await page.screenshot({ path: "artifacts/wger-v3.png", fullPage: true });
   const name = (await card.locator(".exlib-card-title-btn").textContent())!;
   await card
-    .getByRole("button", { name: `Техника и мышцы: ${name}` })
+    .getByRole("button", { name: `Техника и мышцы: ${name}`, exact: true })
     .click();
-  await page.getByText("Источник и лицензии", { exact: true }).click();
-  await expect(page.locator(".wger-attribution a").first()).toHaveAttribute(
+  const exerciseDetail = page.getByRole("dialog", { name, exact: true });
+  await exerciseDetail.getByText("Источник и лицензии", { exact: true }).click();
+  await expect(exerciseDetail.locator(".wger-attribution a").first()).toHaveAttribute(
     "href",
     /wger/,
   );
@@ -659,7 +666,7 @@ test("wger browse, attribution and recording survive reload and edit", async ({
     path: "artifacts/wger-detail-v3.png",
     fullPage: true,
   });
-  await page
+  await exerciseDetail
     .getByRole("button", { name: "Добавить в тренировку", exact: true })
     .click();
   await page

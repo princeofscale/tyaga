@@ -241,7 +241,10 @@ for (const size of SIZES) {
     const box = (await buttons.first().boundingBox())!;
     expect(box.height).toBeGreaterThanOrEqual(43.99);
     expect(box.y + box.height, "кнопка на первом экране").toBeLessThanOrEqual(size.height);
-    await expect(page.getByRole("button", { name: "Экспорт JSON", exact: true })).toBeVisible();
+    const actions = page.getByRole("group", { name: "Действия с историей" });
+    for (const name of ["Записать тренировку", "Экспорт CSV", "Экспорт JSON", "Импорт истории"]) {
+      await expect(actions.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
+    }
     await buttons.first().click();
     const chip = page.locator(".retro-chip");
     await expect(chip).toHaveText("10 нояб. · выбрать дату");
@@ -286,9 +289,10 @@ for (const size of SIZES) {
     const rect = await retro.evaluate((el) => {
       const r = el.getBoundingClientRect();
       const first = document.querySelector(".history-panel .session-item")?.getBoundingClientRect().top ?? Infinity;
-      return { top: r.top, bottom: r.bottom, h: r.height, w: r.width, list: first };
+      return { bottom: r.bottom, pageBottom: r.bottom + scrollY, h: r.height, list: first };
     });
     expect(rect.h).toBeGreaterThanOrEqual(43.99);
+    expect(rect.pageBottom, "кнопка на первом экране при просмотре с начала истории").toBeLessThanOrEqual(size.height);
     expect(rect.bottom, "кнопка выше первой карточки списка").toBeLessThanOrEqual(rect.list);
     // REQ05: баннер
     const banner = page.locator(".import-undo");

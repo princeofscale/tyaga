@@ -75,6 +75,38 @@ export default function HistoryScreen({
     <>
       <header className="screen-head history-head">
         <h1>История тренировок</h1>
+        <div className="history-actions" role="group" aria-label="Действия с историей">
+          {workouts.length ? (
+            <button className="button primary history-log" onClick={onStartBackdated}>
+              <Plus size={17} aria-hidden="true" />
+              Записать тренировку
+            </button>
+          ) : null}
+          <button
+            className="button secondary history-io"
+            title="Экспорт CSV"
+            onClick={onExportCsv}
+          >
+            <FileSpreadsheet size={17} aria-hidden="true" />
+            <span className="history-io-label">Экспорт CSV</span>
+          </button>
+          <button
+            className="button secondary history-io"
+            title="Экспорт JSON"
+            onClick={onExportHistory}
+          >
+            <Download size={17} aria-hidden="true" />
+            <span className="history-io-label">Экспорт JSON</span>
+          </button>
+          <button
+            className="button secondary history-io"
+            title="Импорт истории"
+            onClick={onOpenImport}
+          >
+            <Upload size={17} aria-hidden="true" />
+            <span className="history-io-label">Импорт истории</span>
+          </button>
+        </div>
       </header>
       {!compact && overview}
       {pendingImport ? (
@@ -197,40 +229,6 @@ export default function HistoryScreen({
         workouts={displayed}
         entryName={entryName}
         renderItem={renderSession}
-        actions={
-          <>
-            {workouts.length ? (
-              <button className="button primary history-log" onClick={onStartBackdated}>
-                <Plus size={17} aria-hidden="true" />
-                Записать тренировку
-              </button>
-            ) : null}
-            <button
-              className="button secondary history-io"
-              title="Экспорт CSV"
-              onClick={onExportCsv}
-            >
-              <FileSpreadsheet size={17} aria-hidden="true" />
-              <span className="history-io-label">Экспорт CSV</span>
-            </button>
-            <button
-              className="button secondary history-io"
-              title="Экспорт JSON"
-              onClick={onExportHistory}
-            >
-              <Download size={17} aria-hidden="true" />
-              <span className="history-io-label">Экспорт JSON</span>
-            </button>
-            <button
-              className="button secondary history-io"
-              title="Импорт истории"
-              onClick={onOpenImport}
-            >
-              <Upload size={17} aria-hidden="true" />
-              <span className="history-io-label">Импорт истории</span>
-            </button>
-          </>
-        }
         empty={
           <div className="empty-state">
             <History size={36} />
