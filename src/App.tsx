@@ -1077,23 +1077,18 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
       return;
     }
     const { workout: performed, removed } = new WorkoutSession(draft.workout).withoutUnperformed();
-    const isBackdated = BackdatedWorkout.isBackdated(draft, settings.timeZone);
-    const autoDuration = draft.editing
-      ? draft.workout.duration
-      : isBackdated
-        ? Math.max(
-            10,
-            Math.round(
-              performed.exercises.reduce(
-                (sum, ex) =>
-                  sum +
-                  ex.sets.reduce((sSum, s) => sSum + (s.done ? (s.warmup ? 1.5 : 3) : 0), 0),
-                0,
-              ),
-            ),
-          )
-        : Math.max(1, Math.round(elapsedMs(draft) / 60000));
-    const workout = new WorkoutSession(performed).completedWithDuration(autoDuration);
+    const manual = BackdatedWorkout.manualDuration(draft, settings.timeZone);
+    const minutes = manual
+      ? draft.editing || performed.duration
+        ? performed.duration
+        : BackdatedWorkout.estimateMinutes(performed)
+      : Math.max(1, Math.round(elapsedMs(draft) / 60000));
+    if (manual && !draft.editing && (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440)) {
+      setSaveError("Укажи длительность от 1 до 1440 минут или оставь поле пустым.");
+      setSaving(false);
+      return;
+    }
+    const workout = new WorkoutSession(performed).completedWithDuration(minutes);
     try {
       let result: { workout: Workout };
       try {

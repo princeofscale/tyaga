@@ -46,6 +46,7 @@ import { friendsApi } from "../services/FriendsApi";
 import { CLOUD_URL, cloudState } from "../device/cloudSync";
 import { fmt } from "../lib/model";
 import { localDate } from "../lib/calendar";
+import { workingSets } from "../lib/quantity";
 import { useNow } from "../lib/useNow";
 import type { Routine, Workout } from "../lib/types";
 import { useLiveRoom } from "../lib/liveRoomContext";
@@ -1002,7 +1003,7 @@ export default function FriendsScreen({
                             </div>
                             <h3 className="friend-feed-title">{item.name || "Тренировка"}</h3>
                             <p className="friend-feed-stats">
-                              <span>{item.setsCount} подх.</span>
+                              <span>{workingSets(item.setsCount)}</span>
                               <span>·</span>
                               <span>{item.duration} мин</span>
                               <span>·</span>
@@ -1338,7 +1339,7 @@ export default function FriendsScreen({
                       </span>
                     </div>
                     <p className="friend-feed-stats">
-                      <span>{item.setsCount} подх.</span>
+                      <span>{workingSets(item.setsCount)}</span>
                       <span>·</span>
                       <span>{item.duration} мин</span>
                       <span>·</span>

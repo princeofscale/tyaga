@@ -146,7 +146,7 @@ test("save/reload/edit/export/settings/repeat preserve the actual workout and ti
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/");
-  // Night Session opens the actual journal; the old demo toggle was removed.
+  // На вкладке «Мышцы» теперь показан объём по зонам, а не план на 20 минут.
   await expect(page.getByRole("heading", { name: "Сегодня", exact: true })).toBeVisible();
   await page.screenshot({ path: "artifacts/desktop-v2.png", fullPage: true });
   await page
@@ -154,16 +154,18 @@ test("save/reload/edit/export/settings/repeat preserve the actual workout and ti
     .getByRole("button", { name: "Прогресс", exact: true })
     .click();
   await page.getByRole("tab", { name: "Мышцы", exact: true }).click();
-  await page.getByRole("button", { name: "20 мин", exact: true }).click();
-  await expect(page.locator(".plan-item")).not.toHaveCount(0);
-  expect(await page.locator(".plan-item").count()).toBeLessThanOrEqual(2);
-  await page.screenshot({ path: "artifacts/planner-v2.png", fullPage: true });
+  await page.getByRole("button", { name: /^Грудь / }).click();
+  await expect(page.getByText("Прямых: 0", { exact: true })).toBeVisible();
+  await page.screenshot({ path: "artifacts/muscle-volume.png", fullPage: true });
+  const start = Date.now();
+  await page.clock.setFixedTime(new Date(start));
   await startBench(page, "[E2E] Журнал");
   const metadata = page.getByRole("button", { name: "Дата, длительность и заметки", exact: true });
   const fields = page.getByRole("group", { name: "Дата и длительность записи", exact: true });
-  const duration = fields.getByLabel("Длительность тренировки, минуты", { exact: true });
+  const duration = fields.locator(".workout-auto-duration-val strong");
   await metadata.click();
-  await duration.fill("42");
+  await expect(duration).toHaveText("0");
+  await fields.getByLabel("Заметки").fill("Первый подход");
   const rest = await page.locator(".rest-digits").textContent();
   await page.reload();
   await page
@@ -173,9 +175,12 @@ test("save/reload/edit/export/settings/repeat preserve the actual workout and ti
     page.getByLabel("Жим штанги лёжа, подход 1, вес", { exact: true }),
   ).toHaveValue("70");
   await metadata.click();
-  await expect(duration).toHaveValue("42");
+  await expect(fields.getByLabel("Заметки")).toHaveValue("Первый подход");
   expect(await page.locator(".rest-digits").textContent()).not.toBe("00:00");
   expect(rest).not.toBe("00:00");
+  await page.getByRole("button", { name: "Возобновить таймер тренировки", exact: true }).click();
+  await page.clock.setFixedTime(new Date(start + 12 * 60_000));
+  await expect(duration).toHaveText("12");
   await page.screenshot({ path: "artifacts/workout-v2.png", fullPage: true });
   await page
     .getByRole("button", { name: "Завершить тренировку", exact: true })
@@ -203,7 +208,8 @@ test("save/reload/edit/export/settings/repeat preserve the actual workout and ti
   ).toBeVisible();
   let data = await (await request.get("/api/data")).json();
   expect(data.workouts[0].exercises[0].sets[0].weight).toBe(75);
-  expect(data.workouts[0].duration).toBe(42);
+  expect(data.workouts[0].duration).toBe(12);
+  expect(data.workouts[0].notes).toBe("Первый подход");
   const downloadPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: "Экспорт JSON", exact: true }).click();
   const download = await downloadPromise;
@@ -406,7 +412,7 @@ test("dumbbells, explicit sides and assistance keep distinct input rules", async
   }
   await expect(page.getByLabel("Тренажёр / блок", { exact: true })).toHaveCount(0);
   await expect(page.getByLabel("Выполненные стороны")).toHaveAttribute("data-value", "both");
-  await expect(page.locator(".session-summary-stats")).toContainText("800");
+  await expect(page.locator(".hud-tonnage-inline b")).toHaveText("800 кг");
   await page
     .getByRole("button", { name: "Завершить тренировку", exact: true })
     .click();
@@ -462,6 +468,21 @@ test("a rejected save scrolls its reason into view instead of failing silently",
   expect(hidden, "причина спрятана под шапкой тренировки").toBe(false);
 });
 
+test("rest notification prompt survives pause but disappears when rest expires", async ({ page }) => {
+  await page.clock.install();
+  await startBench(page, "[E2E] Уведомления отдыха");
+  const prompt = page.getByRole("button", { name: "Включить уведомление на телефон" });
+  const rest = page.getByRole("region", { name: "Таймер отдыха" });
+  await expect(prompt).toBeVisible();
+  await rest.getByRole("button", { name: "Приостановить таймер" }).click();
+  await page.clock.fastForward(5 * 60_000);
+  await expect(prompt).toBeVisible();
+  await rest.getByRole("button", { name: "Продолжить таймер" }).click();
+  await page.clock.fastForward(5 * 60_000);
+  await expect(rest).toBeHidden();
+  await expect(prompt).toBeHidden();
+});
+
 test("warmup-only is blocked and timer completion is announced after restoration", async ({
   page,
 }) => {
@@ -510,7 +531,7 @@ test("mobile layout, detailed muscle sources and 200% text stay usable", async (
     .click();
   await page.getByLabel("Поиск упражнений").fill("Махи гантелями");
   await page
-    .getByRole("button", { name: "Техника и мышцы", exact: true })
+    .getByRole("button", { name: "Техника и мышцы: Махи гантелями в стороны", exact: true })
     .click();
   await expect(
     page.getByText("Средняя дельтовидная", { exact: true }),

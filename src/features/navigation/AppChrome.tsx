@@ -64,7 +64,7 @@ function ResumePillClock({ draft, timeZone }: { draft: Draft; timeZone?: string 
       document.removeEventListener("visibilitychange", onVis);
     };
   }, [running]);
-  if (manual) return <b>{draft.workout.duration} мин</b>;
+  if (manual) return <b>{BackdatedWorkout.durationText(draft)}</b>;
   const totalSec = Math.floor(elapsedMs(draft, now) / 1000);
   const h = Math.floor(totalSec / 3600);
   const mVal = Math.floor((totalSec % 3600) / 60);

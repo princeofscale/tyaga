@@ -1,10 +1,46 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Flame, TrendingDown, TrendingUp } from "lucide-react";
-import { HistoryHeatmap } from "../domain/HistoryHeatmap";
+import { HistoryHeatmap, type HeatmapCell } from "../domain/HistoryHeatmap";
+import { DateText } from "../domain/DateText";
 import { fmt, type Workout } from "../lib/model";
-import { quantityWord } from "../lib/quantity";
+import { quantityWord, workingSets } from "../lib/quantity";
 
 const DAY_LABELS = ["Пн", "", "Ср", "", "Пт", "", "Вс"] as const;
+
+const daySummary = (cell: HeatmapCell) =>
+  `${DateText.day(cell.date)}: ${cell.isFuture ? "впереди" : cell.workingSets ? workingSets(cell.workingSets) : "отдых"}`;
+
+function ActivityCalendar({ weeks }: { weeks: HeatmapCell[][] }) {
+  const [open, setOpen] = useState(false);
+  const [selected, setSelected] = useState<string>();
+  const days = open ? weeks.slice().reverse().flat() : [];
+  const current = days.find((cell) => cell.date === selected) ?? days.find((cell) => cell.isToday);
+  return (
+    <details className="activity-calendar" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>Календарь по дням</summary>
+      <p role="status">{current && daySummary(current)}</p>
+      <div role="group" aria-label="Дни активности" className="activity-calendar-days">
+        {["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map((day) => (
+          <span key={day} aria-hidden="true">{day}</span>
+        ))}
+        {days.map((cell) => (
+          <button
+            key={cell.date}
+            type="button"
+            aria-label={daySummary(cell)}
+            aria-pressed={cell === current}
+            disabled={cell.isFuture}
+            onClick={() => setSelected(cell.date)}
+          >
+            {Number(cell.date.slice(-2))}
+            <small>{DateText.monthShort(cell.date)}</small>
+            <i aria-hidden="true" className={`hm-cell lvl-${cell.level}`} />
+          </button>
+        ))}
+      </div>
+    </details>
+  );
+}
 
 export default function HistoryHeatmapCard({
   workouts,
@@ -76,6 +112,8 @@ export default function HistoryHeatmapCard({
           ))}
         </div>
       </div>
+
+      <ActivityCalendar weeks={data.weeks} />
 
       {/* Сравнение: эта неделя vs прошлая */}
       <div className="heatmap-wow" aria-label="Сравнение последних 7 дней с предыдущими">

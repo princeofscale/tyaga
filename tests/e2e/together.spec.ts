@@ -88,10 +88,20 @@ async function openFriends(page: Page) {
 const roomCard = (page: Page) => page.getByRole("region", { name: "Комната совместной тренировки" });
 const codeLabel = (code: string) => `Код комнаты ${[...code].join(" ")}`;
 async function startBench(page: Page) {
+  // Краткий статус для друзей не зависит от комнаты. При правке старой записи
+  // этот маршрут не регистрируется: там отправка статуса по-прежнему ошибка.
+  const presence: unknown[] = [];
+  await page.route("**/api/friends/status", (route) => {
+    if (route.request().method() !== "PUT") return route.fallback();
+    presence.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ok: true } });
+  });
   await page.getByRole("button", { name: "Начать тренировку", exact: true }).click();
   await page.getByRole("button", { name: "Добавить упражнение", exact: true }).click();
   await page.getByRole("button", { name: "Добавить Жим штанги лёжа", exact: true }).click();
   await page.getByRole("button", { name: "Готово", exact: true }).click();
+  await expect.poll(() => presence[0]).toEqual({ source: "workout", inGym: true, focus: expect.any(String) });
+  return presence;
 }
 async function markFirstSet(page: Page) {
   await page.getByLabel("Жим штанги лёжа, подход 1, вес", { exact: true }).fill("70");
@@ -156,7 +166,7 @@ test("during a workout the strip shows the partner, my sets reach the room and f
   const f = await fixture(page, { room: roomWithPartner() });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await startBench(page);
+  const presence = await startBench(page);
   const strip = page.getByRole("region", { name: "Напарники в комнате" });
   await expect(strip).toContainText("Дмитрий");
   await expect(strip).toContainText("Жим штанги лёжа · 2/4");
@@ -166,6 +176,7 @@ test("during a workout the strip shows the partner, my sets reach the room and f
   expect(f.live.pushed.at(-1)!.tonnageKg).toBeGreaterThan(0);
   await page.getByRole("button", { name: "Завершить тренировку", exact: true }).click();
   await expect.poll(() => f.live.pushed.at(-1)?.phase, { timeout: 5000 }).toBe("done");
+  await expect.poll(() => presence.at(-1)).toEqual({ source: "workout", inGym: false, focus: "" });
   f.clean();
 });
 
@@ -235,13 +246,22 @@ test("editing a saved workout is not broadcast to the room", async ({ page }) =>
   f.clean();
 });
 
-test("without a room, workout sets are not sent anywhere", async ({ page }) => {
+test("without a room, only a brief friends status is sent, not workout set details", async ({ page }) => {
   const f = await fixture(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await startBench(page);
+  const presence = await startBench(page);
   await markFirstSet(page);
-  await page.waitForTimeout(1500);
+  await expect.poll(() => presence.at(-1)).toMatchObject({
+    focus: expect.stringMatching(/^Тренировка · 1\/\d+ подх\.$/),
+  });
+  for (const status of presence) {
+    expect(status).toEqual({
+      source: "workout",
+      inGym: true,
+      focus: expect.stringMatching(/^Тренируется сейчас$|^Тренировка · \d+\/\d+ подх\.$/),
+    });
+  }
   expect(f.live.seen).toEqual(["GET /api/friends/live"]);
   expect(f.live.pushed).toEqual([]);
   f.clean();

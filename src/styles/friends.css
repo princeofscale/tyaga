@@ -381,7 +381,7 @@
   .friend-row-actions {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
   }
   .friend-row-actions .button, .friend-row-actions .icon-button {
     min-block-size: 44px;
@@ -477,7 +477,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
   }
   .friend-card-actions .button, .friend-card-actions .icon-button {
     min-block-size: 44px;

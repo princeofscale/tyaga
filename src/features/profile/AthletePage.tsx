@@ -13,7 +13,7 @@ import {
   Users,
 } from "lucide-react";
 import { m, useReducedMotion } from "motion/react";
-import type { FriendAthleteWorkouts, FriendWorkout } from "../../domain/FriendsService";
+import { FriendsService, type FriendAthleteWorkouts, type FriendWorkout } from "../../domain/FriendsService";
 import { StrengthTotal } from "../../domain/StrengthTotal";
 import { TrainingVolume } from "../../domain/TrainingVolume";
 import { VolumeLabel } from "../../domain/VolumeLabel";
@@ -21,6 +21,7 @@ import type { AccountProfile } from "../../lib/account";
 import { addCalendarDays, calendarWeek } from "../../lib/calendar";
 import { fmt, type Workout } from "../../lib/model";
 import { quantity } from "../../lib/quantity";
+import { useNow } from "../../lib/useNow";
 import { friendsApi } from "../../services/FriendsApi";
 import { profilePath } from "../navigation/profileRoute";
 import plate from "../../assets/tyaga-plate.webp";
@@ -133,7 +134,8 @@ export default function AthletePage({
   const own = athleteId === "me" || athleteId === account.id;
   const reduced = useReducedMotion();
   const [limit, setLimit] = useState(8);
-  const [peer, setPeer] = useState<FriendAthleteWorkouts>();
+  const [peer, setPeer] = useState<FriendAthleteWorkouts & { receivedAt: number }>();
+  const clock = useNow(!!peer && FriendsService.isOnline(peer.athlete, peer.serverTime), 5000);
   const [error, setError] = useState(false);
   const [request, setRequest] = useState(0);
   useEffect(() => {
@@ -148,7 +150,7 @@ export default function AthletePage({
         signal,
       )
       .then((data) => {
-        if (!signal.aborted) setPeer(data);
+        if (!signal.aborted) setPeer({ ...data, receivedAt: Date.now() });
       })
       .catch(() => {
         if (!signal.aborted) setError(true);
@@ -208,6 +210,10 @@ export default function AthletePage({
       </section>
     );
   const name = own ? account.displayName : peer!.athlete.displayName;
+  const focus = peer && FriendsService.isOnline(
+    peer.athlete,
+    peer.serverTime + Math.max(0, clock - peer.receivedAt),
+  ) ? peer.athlete.focus : "";
   const initials = name
     .trim()
     .split(/\s+/)
@@ -247,7 +253,7 @@ export default function AthletePage({
             <p>
               {own
                 ? "Тренировки видны только друзьям"
-                : [peer?.athlete.gym, peer?.athlete.focus].filter(Boolean).join(" · ") || "В друзьях"}
+                : [peer?.athlete.gym, focus].filter(Boolean).join(" · ") || "В друзьях"}
             </p>
           </div>
           <div className="ath-actions">

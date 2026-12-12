@@ -436,6 +436,7 @@ test("профиль напарника: история браузера, рес
   await dima.getByRole("button").click();
   await expect(page).toHaveURL(/\/p\/dima$/);
   await expect(page.getByRole("heading", { name: "Лента тренировок" })).toBeVisible();
+  await expect(page.getByText("Атлетика на Лесной · Спина и бицепс", { exact: true })).toBeVisible();
   await expect(page.locator(".ath-page")).not.toContainText(/@|Вес тела|Код приглашения|Сохранить профиль/);
   await expect(page.getByRole("button", { name: "Редактировать", exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
@@ -447,7 +448,10 @@ test("профиль напарника: история браузера, рес
   await page.goForward();
   await expect(page).toHaveURL(/\/p\/dima$/);
   await expect(respect).toHaveAttribute("aria-pressed", "true");
+  // Напарник пропал из сети: сервер ещё хранит фокус, но статус уже истёк.
+  f.data.friends[0].activeUntil = Date.now() - 1;
   await page.reload();
+  await expect(page.getByText("Атлетика на Лесной", { exact: true })).toBeVisible();
   await expect(respect).toHaveText("Респект · 3");
   await respect.click();
   await expect(respect).toHaveText("Респект · 2");

@@ -177,10 +177,12 @@ test("R01-REQ05: цифры недели ссылаются на пояснен�
   await expect(week).toContainText("1 тренировка");
   await expect(week).toContainText("4 подхода");
   const summary = page.locator(".week-summary");
-  await expect(summary).toContainText("зачтено зонам");
+  await expect(summary).toContainText("8,5 / 108 экв. подх.");
   await expect(summary).not.toContainText("Один подход засчитывается каждой зоне");
   await summary.click();
-  await expect(page.locator(".zones-panel")).toContainText("Один подход засчитывается каждой зоне");
+  await expect(page.getByRole("tab", { name: "Мышцы", exact: true })).toHaveAttribute("aria-selected", "true");
+  await page.getByText("Как считается нагрузка по твоим целям").click();
+  await expect(page.getByText(/Один подход засчитывается каждой зоне/)).toBeVisible();
   for (const path of ["Сегодня", "История", "Прогресс", "Упражнения"]) {
     await nav(page, path).click();
     await expect(page.locator("body")).not.toContainText(/(^|[^а-яё])сет(ов|а|ы)?([^а-яё]|$)/i);
@@ -278,14 +280,18 @@ for (const size of [
   });
 }
 
-test("R01-REQ08: контекст подхода открывается из панели строки и сохраняется", async ({ page }) => {
-  await round01Fixture(page);
+test("R01-REQ08: быстрая правка RIR из панели выбранного подхода сохраняется", async ({ page }) => {
+  const fixture = await round01Fixture(page);
   await startWith(page, BENCH);
-  await expect(page.getByText("Контекст подхода 1", { exact: true })).toHaveCount(0);
+  const controls = page.locator(".set-quick-controls-dock");
+  await expect(controls).toHaveCount(0);
   await weight(page, 1).click();
-  await page.getByRole("button", { name: "Контекст подхода 1", exact: true }).click();
-  await page.getByText("Подход 1: амплитуда, хват и углы", { exact: true }).click();
-  await expect(page.getByLabel("Подход 1: амплитуда", { exact: true })).toBeVisible();
+  await expect(controls).toContainText("Быстрая правка · подход 1");
+  await controls.getByRole("button", { name: "2", exact: true }).click();
+  await expect(rir(page, 1)).toHaveValue("2");
+  await mark(page, 1);
+  await page.getByRole("button", { name: "Завершить тренировку", exact: true }).click();
+  await expect.poll(() => fixture.savedBodies[0]?.exercises[0].sets[0].rir).toBe(2);
 });
 
 test("R01-REQ09: число на вкладке «Основные» равно числу карточек", async ({ page }) => {

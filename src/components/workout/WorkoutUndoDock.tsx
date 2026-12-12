@@ -1,4 +1,4 @@
-import { useState, type RefObject } from "react";
+import { useCallback, useState, useSyncExternalStore, type RefObject } from "react";
 import { AnimatePresence, m } from "motion/react";
 import { Bell, RotateCcw, Trash2, X } from "lucide-react";
 import { WorkoutRestTimer } from "../../domain/WorkoutRestTimer";
@@ -24,6 +24,21 @@ type Props = {
   onAnnounce: (text: string) => void;
 };
 
+// Дедлайн остаётся в черновике для действия «+30». Обновляем только при истечении,
+// не заставляя всю панель перерисовываться на каждом тике WorkoutRestBar.
+function useRestRunning(until: number | null) {
+  const subscribe = useCallback((sync: () => void) => {
+    if (until === null) return () => {};
+    const timer = window.setTimeout(sync, Math.max(0, until - Date.now()));
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, [until]);
+  return useSyncExternalStore(subscribe, () => until !== null && until > Date.now());
+}
+
 /** Одна нижняя стопка: «Отменить удаление» и таймер отдыха идут друг под другом в одном липком блоке. */
 export function WorkoutUndoDock({
   dockRef,
@@ -43,11 +58,12 @@ export function WorkoutUndoDock({
 }: Props) {
   const [notifyBusy, setNotifyBusy] = useState(false);
   const lastRemoval = draft.removals?.at(-1);
+  const restRunning = useRestRunning(draft.restUntil);
 
   return (
     <>
       {/* Предложение остаётся в потоке, не закрывая кнопки подходов над таймером. */}
-      {(draft.restUntil != null || draft.pausedRest != null) &&
+      {(restRunning || draft.pausedRest != null) &&
       notificationState?.supported &&
       !(notificationState.enabled && notificationState.permission) &&
       onEnableNotifications ? (

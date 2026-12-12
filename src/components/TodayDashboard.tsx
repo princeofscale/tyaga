@@ -67,7 +67,7 @@ function LiveDraftChip({ draft, timeZone }: { draft: Draft; timeZone?: string })
   }, [running]);
 
   const text = manual
-    ? `${draft.workout.duration} мин`
+    ? BackdatedWorkout.durationText(draft)
     : formatClock(Math.floor(elapsedMs(draft, now) / 1000));
 
   return (

@@ -31,7 +31,7 @@ function journal(): Workout[] {
   });
 }
 
-/** «Друзья»: друг, входящая заявка, приглашение на встречу и на челлендж — все кнопки, что бывают на вкладке. */
+/** «Друзья»: друзья, входящая заявка и лента тренировок. */
 async function mockFriends(page: Page) {
   const today = "2026-11-10";
   const data = {
@@ -49,24 +49,9 @@ async function mockFriends(page: Page) {
       { id: "w-25", athleteId: "dima", displayName: "Дмитрий", name: "Большой день", date: today, duration: 90, setsCount: 25, volumeKg: 9000, kudosCount: 0, hasGivenKudos: false },
       { id: "w-1", athleteId: "lena", displayName: "Елена", name: "Короткая", date: today, duration: 10, setsCount: 1, volumeKg: 100, kudosCount: 0, hasGivenKudos: false },
     ],
-    meetups: [{
-      id: "meet-1", hostId: "dima", hostName: "Дмитрий", name: "Ноги вместе", startsAt: NOW.getTime() + 86_400_000, gym: "Атлетика на Лесной", cancelled: false, myResponse: "invited",
-      participants: [
-        { id: "dima", displayName: "Дмитрий", response: "accepted", gym: "Атлетика на Лесной" },
-        { id: "round01-user", displayName: "Саша", response: "invited", gym: "" },
-      ],
-    }],
     weekStart: "2026-11-09", today, serverTime: NOW.getTime(),
   };
-  const challenge = {
-    id: "ch-1", hostId: "dima", name: "Ноябрь в ритме", startDate: "2026-11-09", endDate: "2026-12-06", today, cancelled: false, myResponse: "invited",
-    participants: [
-      { id: "dima", displayName: "Дмитрий", response: "accepted", target: 3, weeks: [] },
-      { id: "round01-user", displayName: "Саша", response: "invited", target: 3, weeks: [] },
-    ],
-  };
   await page.route("**/api/friends", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(data) }));
-  await page.route("**/api/challenges", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ accountId: "round01-user", challenges: [challenge] }) }));
 }
 
 /** Видимые кнопки, ссылки, поля, списки и summary в main короче 44 px по любой стороне. */
@@ -125,42 +110,47 @@ for (const size of SIZES) {
     await page.setViewportSize(size);
     await round01Fixture(page, { workouts: journal() });
     await page.reload();
-    await nav(page, "Прогресс").click();
-    await page.getByRole("button", { name: "12 нед.", exact: true }).click();
-    const cells = page.locator(".heatmap-grid .heat-cell");
+    await nav(page, "История").click();
+    const panel = page.getByRole("region", { name: "Теплокарта активности за 16 недель" });
+    await panel.getByText("Календарь по дням", { exact: true }).click();
+    const days = panel.getByRole("group", { name: "Дни активности" });
+    const cells = days.getByRole("button");
     await expect(cells.first()).toBeAttached();
     await cells.first().scrollIntoViewIfNeeded();
     const boxes = await cells.evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, w: r.width, h: r.height }; }));
-    expect(boxes.length).toBeGreaterThan(40);
-    for (const b of boxes) { expect(b.w).toBeGreaterThanOrEqual(44); expect(b.h).toBeGreaterThanOrEqual(44); }
+    expect(boxes).toHaveLength(16 * 7);
+    expect(Math.min(...boxes.map((b) => b.w))).toBeGreaterThanOrEqual(44);
+    expect(Math.min(...boxes.map((b) => b.h))).toBeGreaterThanOrEqual(44);
+    const overlaps: string[] = [];
     for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
       const a = boxes[i], b = boxes[j];
       const x = Math.min(a.l + a.w, b.l + b.w) - Math.max(a.l, b.l), y = Math.min(a.t + a.h, b.t + b.h) - Math.max(a.t, b.t);
-      expect(x > 0.5 && y > 0.5, `ячейки ${i} и ${j} перекрываются`).toBe(false);
+      if (x > 0.5 && y > 0.5) overlaps.push(`ячейки ${i} и ${j} перекрываются`);
     }
+    expect(overlaps).toEqual([]);
     expect(await overflow(page), "страница не прокручивается вбок").toBeLessThanOrEqual(1);
-    const wrap = await page.locator(".heatmap-wrapper").first().evaluate((el) => ({ client: el.clientWidth, scroll: el.scrollWidth }));
+    const wrap = await days.evaluate((el) => ({ client: el.clientWidth, scroll: el.scrollWidth }));
     expect(wrap.scroll, "семь столбцов помещаются в карточку").toBeLessThanOrEqual(wrap.client + 1);
     const oct12 = page.getByRole("button", { name: /^12 окт\. 2026: 3 рабочих подхода$/ });
     await expect(oct12).toHaveCount(1);
     await oct12.tap();
     await expect(oct12).toHaveAttribute("aria-pressed", "true");
-    await expect(page.locator(".heatmap-detail-card")).toContainText("12 окт");
-    await expect(page.locator(".heatmap-detail-card")).toContainText("3 рабочих подхода");
-    await expect(page.locator(".heatmap-grid .heat-cell[aria-pressed=true]")).toHaveCount(1);
+    await expect(panel.getByRole("status")).toContainText("12 окт");
+    await expect(panel.getByRole("status")).toContainText("3 рабочих подхода");
+    await expect(days.getByRole("button", { pressed: true })).toHaveCount(1);
     /* соседние дни (11 и 13 окт.) выбираются отдельно, а не 12-м */
     await page.getByRole("button", { name: /^13 окт\. 2026/ }).tap();
-    await expect(page.locator(".heatmap-detail-card")).toContainText("13 окт");
-    if (SHOTS) await page.locator(".heatmap-panel").screenshot({ path: `${SHOTS}/Календарь-${size.width}.png` });
+    await expect(panel.getByRole("status")).toContainText("13 окт");
+    if (SHOTS) await panel.screenshot({ path: `${SHOTS}/Календарь-${size.width}.png` });
   });
 
-  test(`R07-REQ03: «Не участвую», «Не смогу» и «Удалить» — высота не меньше 44, между кнопками не меньше 8 px ${size.width}×${size.height}`, async ({ page }) => {
+  test(`R07-REQ03: действия с заявками и друзьями — высота не меньше 44, между кнопками не меньше 8 px ${size.width}×${size.height}`, async ({ page }) => {
     await page.setViewportSize(size);
     await round01Fixture(page);
     await mockFriends(page);
     await page.reload();
     await nav(page, "Друзья").click();
-    const names = ["Не участвую", "Не смогу", "Удалить", "Моя карточка прогресса"];
+    const names = ["Принять", "Отклонить заявку: Артём", "Удалить друга: Дмитрий", "Тренировки друга: Дмитрий"];
     for (const name of names) {
       const btn = page.getByRole("button", { name: new RegExp(name) }).first();
       await btn.scrollIntoViewIfNeeded();
@@ -172,8 +162,8 @@ for (const size of SIZES) {
       const all = [...document.querySelectorAll("main button, main a")].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
       const result: { text: string; gap: number }[] = [];
       for (const el of all) {
-        const text = (el as HTMLElement).innerText.trim();
-        if (!/^(Не участвую|Не смогу|Удалить)$/.test(text)) continue;
+        const text = el.getAttribute("aria-label") ?? (el as HTMLElement).innerText.trim();
+        if (!/^(Принять$|Отклонить заявку:|Удалить друга:|Тренировки друга:)/.test(text)) continue;
         const a = el.getBoundingClientRect();
         let min = Infinity;
         for (const other of all) {
@@ -187,7 +177,7 @@ for (const size of SIZES) {
       }
       return result;
     });
-    expect(gaps.length).toBeGreaterThanOrEqual(3);
+    expect(gaps.length).toBeGreaterThanOrEqual(6);
     for (const g of gaps) expect(g.gap, `${g.text}: отступ до соседней кнопки`).toBeGreaterThanOrEqual(8);
     expect(await overflow(page)).toBeLessThanOrEqual(1);
   });
@@ -237,14 +227,14 @@ test("R07-REQ01: конкретные повторы → «3 × 10 · 60 кг»"
   await expect(page.locator(".set-row .set-kind.normal")).toHaveCount(3);
 });
 
-test("R07-REQ02: «рабочих подходов» склоняется в ленте друзей и встречах", async ({ page }) => {
+test("R07-REQ02: «рабочих подходов» склоняется в ленте друзей", async ({ page }) => {
   await round01Fixture(page);
   await mockFriends(page);
   await page.reload();
   await nav(page, "Друзья").click();
-  const feed = page.locator(".friends-feed");
+  const feed = page.getByRole("region", { name: "Тренировки друзей" });
   await expect(feed).toBeVisible();
-  const body = (await page.locator("main").innerText()).replace(/\s+/g, " ");
+  const body = (await feed.innerText()).replace(/\s+/g, " ");
   for (const phrase of ["18 рабочих подходов", "14 рабочих подходов", "21 рабочий подход", "2 рабочих подхода", "25 рабочих подходов", "1 рабочий подход"])
     expect(body, phrase).toContain(phrase);
   expect(body).not.toMatch(/\b(18|14|21|2|25|1) рабочих подх\.|подходов подходов/);
@@ -308,7 +298,10 @@ test("R07-REQ04: обычная сегодняшняя тренировка — 
   const fields = page.getByRole("group", { name: "Дата и длительность записи", exact: true });
   await expect(fields).toBeHidden();
   await metadata.click();
-  await expect(fields.getByLabel("Длительность тренировки, минуты", { exact: true })).toBeVisible();
+  const duration = fields.getByRole("status");
+  await expect(duration).toContainText("Длительность");
+  await expect(duration).toContainText("Идёт таймер");
+  await expect(fields.getByLabel("Длительность тренировки, минуты", { exact: true })).toHaveCount(0);
   const notes = fields.getByLabel("Заметки", { exact: true });
   await notes.fill("Пауза на груди");
   await metadata.click();
@@ -521,9 +514,10 @@ for (const size of SIZES) {
     if (bottomNav.wide.length || bottomNav.overlaps.length) problems.push(`Нижняя навигация: ${JSON.stringify(bottomNav)}`);
     // «Прогресс» → «Зал личных рекордов»: плашки не сжаты, высота 44, зазор ≥ 8, ряд прокручивается
     await nav(page, "Прогресс").click();
-    const row = page.locator(".pr-filter-chips").first();
+    await page.getByRole("tab", { name: "Рекорды", exact: true }).click();
+    const row = page.getByRole("group", { name: "Фильтр рекордов по мышцам" });
     await row.scrollIntoViewIfNeeded();
-    const chips = await row.locator(".filter-chip").evaluateAll((els) =>
+    const chips = await row.getByRole("button").evaluateAll((els) =>
       els.map((el) => { const r = el.getBoundingClientRect(); return { text: (el as HTMLElement).innerText.trim(), l: r.left, r: r.right, h: r.height, w: r.width, sw: el.scrollWidth, cw: el.clientWidth }; }));
     expect(chips.length).toBeGreaterThanOrEqual(6);
     for (const c of chips) {

@@ -47,7 +47,7 @@ npm run test:e2e -- tests/e2e/friends.spec.ts tests/e2e/workout.spec.ts -g 'пр
 npm run test:e2e -- tests/e2e/offline-and-set-prefill.spec.ts -g 'оболочка и каталог|QA-R03-07'
 ```
 
-Обычный Playwright сам поднимает локальные серверы и применяет миграции к тестовой D1 в `.wrangler/e2e`. При изменении схемы дополнительно запусти `npm run check:migrations`. Для изменений Android проверь `npm run build:android` в окружении с Android SDK. В отчёте отделяй пройденные проверки от непройденных; для ошибки укажи сценарий и причину. Не ослабляй проверки ради зелёного прогона.
+Перед обычным запуском Playwright останови локальный Worker на порту 8787. Вне CI Playwright может переиспользовать уже запущенный сервер: миграции к тестовой D1 в `.wrangler/e2e` применяются только при запуске Worker самим Playwright. При изменении схемы дополнительно запусти `npm run check:migrations`. Для изменений Android проверь `npm run build:android` в окружении с Android SDK. В отчёте отделяй пройденные проверки от непройденных; для ошибки укажи сценарий и причину. Не ослабляй проверки ради зелёного прогона.
 
 <!-- OMX:AGENTS:START -->
 <!-- AUTONOMY DIRECTIVE — DO NOT REMOVE -->
