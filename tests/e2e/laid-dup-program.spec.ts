@@ -42,8 +42,7 @@ async function laidApp(page: Page, options: { routines?: Routine[]; workouts?: W
 /** Шесть дней цикла живут под спойлером «Отдельные дни цикла Лейда» — раскрываем его, чтобы карточки были видны. */
 const openLaidDays = async (page: Page) => {
   const disclosure = page.locator("details.laid-routines-disclosure").first();
-  await disclosure.waitFor({ state: "attached", timeout: 15_000 }).catch(() => {});
-  if (!(await disclosure.count())) return;
+  await expect(disclosure).toBeAttached({ timeout: 15_000 });
   await disclosure.evaluate((el) => {
     (el as HTMLDetailsElement).open = true;
   });
@@ -51,6 +50,10 @@ const openLaidDays = async (page: Page) => {
 const openPrograms = async (page: Page) => {
   await nav(page, "Программы").click();
   await expect(page.getByRole("heading", { name: "Сохранённые программы" })).toBeVisible();
+};
+// При создании нового цикла раскрывать ещё нечего; открываем дни только для существующего цикла.
+const openLaidPrograms = async (page: Page) => {
+  await openPrograms(page);
   await openLaidDays(page);
 };
 /** Подмена даты: часы страницы показывают `iso`, приложение перезагружается. */
@@ -92,7 +95,7 @@ async function fillMaxes(page: Page, m: LaidMaxes = MAXES) {
 
 /** Начать программу и вернуть значения подходов базового упражнения: «вес×повторы». */
 async function startAndRead(page: Page, routineName: string, exercise: string, count = 5) {
-  await openPrograms(page);
+  await openLaidPrograms(page);
   await card(page, routineName).getByRole("button", { name: "Начать", exact: true }).click();
   await expect(page.getByLabel(`${exercise}, подход 1, вес`, { exact: true })).toBeVisible();
   const out: string[] = [];
@@ -239,7 +242,7 @@ test("R10-REQ02: переключатель «Добавить к оригина
 test("R10-REQ02: Лейд уже есть — повторное нажатие спрашивает: «Обновить максимумы» или «Создать ещё раз»; копий без спроса нет", async ({ page }) => {
   test.setTimeout(90_000);
   const { puts, store } = await laidApp(page, { routines: sixRoutines() });
-  await openPrograms(page);
+  await openLaidPrograms(page);
   await page.getByRole("button", { name: /Дэвид Лейд · DUP/ }).click();
   await expect(dialog(page)).toContainText("Программа Лейда уже есть");
   expect(puts).toHaveLength(0);
@@ -262,7 +265,7 @@ test("R10-REQ02: Лейд уже есть — повторное нажатие 
 test("DUP v2: «Улучшить программу» доступна в окне «Обновить максимумы» и переводит весь цикл на v2 одной кнопкой; после апгрейда старые переключатели скрыты", async ({ page }) => {
   test.setTimeout(90_000);
   const { store } = await laidApp(page, { routines: sixRoutines() });
-  await openPrograms(page);
+  await openLaidPrograms(page);
   await page.getByRole("button", { name: /Дэвид Лейд · DUP/ }).click();
   await dialog(page).getByRole("button", { name: "Обновить максимумы", exact: true }).click();
   const d = dialog(page);
@@ -306,7 +309,7 @@ test("DUP v2: не застревает на неделе 1 при пропус�
   });
   // Прошла 1-я неделя (часть тренировок пропущена), сейчас 2-я неделя: должно показывать Неделю 2 и круг 2/3
   await setToday(page, "2026-11-17");
-  await openPrograms(page);
+  await openLaidPrograms(page);
   await expect(page.locator(".laid-week")).toContainText("Неделя 2 из 10");
   await expect(page.locator(".laid-week")).toContainText("круг 2/3");
 
@@ -370,7 +373,7 @@ test("R10-REQ03: пропущенный день не ломает следую�
   const saved: Workout = { ...doneWorkout("Лейд · Ноги 1", "2026-11-10", [["squat", 85, 5, 1]]), routineId: legs1.id };
   await laidApp(page, { routines, workouts: [saved] });
   await setToday(page, "2026-11-12");
-  await openPrograms(page);
+  await openLaidPrograms(page);
   const lead = page.getByLabel("Программа Дэвида Лейда");
   await expect(lead).toContainText("Неделя 1 из 9 · волна 1");
   const row = (name: string) => lead.locator("li", { hasText: name }).first();
@@ -394,7 +397,7 @@ for (const size of SIZES) {
     const saved: Workout = { ...doneWorkout("Лейд · Ноги 1", "2026-11-10", [["squat", 85, 5, 1]]), routineId: routines[0].id };
     await laidApp(page, { routines, workouts: [saved] });
     await setToday(page, "2026-11-12");
-    await openPrograms(page);
+    await openLaidPrograms(page);
     expect(await smallTargets(page)).toEqual([]);
     expect(await overflow(page)).toBeLessThanOrEqual(1);
     expect((await clipped(page)).wide).toEqual([]);
@@ -457,7 +460,7 @@ test("R10-REQ04: на неделе 10 расписание говорит «ци
   test.setTimeout(90_000);
   const { puts } = await laidApp(page, { routines: sixRoutines() });
   await setToday(page, "2027-01-11");
-  await openPrograms(page);
+  await openLaidPrograms(page);
   const lead = page.getByLabel("Программа Дэвида Лейда");
   await expect(lead).toContainText("Неделя 10 · схема недели 9 · цикл закончен — обнови максимумы");
   await lead.getByRole("button", { name: "Расписание (9 нед.)", exact: true }).click();
@@ -480,7 +483,7 @@ test("R10-REQ04: «Можно обновить максимум» — оценк
   const strong = doneWorkout("Жим", "2026-11-17", [["bench", 90, 1, 1]]);
   const { puts } = await laidApp(page, { routines: sixRoutines(), workouts: [strong] });
   await setToday(page, "2026-11-18");
-  await openPrograms(page);
+  await openLaidPrograms(page);
   const lead = page.getByLabel("Программа Дэвида Лейда");
   await expect(lead.locator(".laid-suggest")).toContainText("Можно обновить максимум: жим лёжа 80 → 90 кг.");
   await lead.getByRole("button", { name: "Пересчитать с недели 2", exact: true }).click();
@@ -499,7 +502,7 @@ test("R10-REQ04: «Можно обновить максимум» — оценк
 test("R10-REQ05: дни программы Лейда меняются обычным редактором; периодизация и состав сохраняются", async ({ page }) => {
   test.setTimeout(90_000);
   const { puts } = await laidApp(page, { routines: sixRoutines() });
-  await openPrograms(page);
+  await openLaidPrograms(page);
   await page.getByRole("button", { name: "Редактировать программу Лейд · Ноги 1", exact: true }).click();
   const editor = dialog(page);
   await expect(editor.getByRole("heading", { name: "Редактировать программу" })).toBeVisible();
@@ -539,7 +542,7 @@ test("R10-REQ05: резервная копия содержит периодиз
   expect(untouched.name).toBe("Старая программа");
   // повторный вход: программы и их периодизация читаются заново
   await page.reload();
-  await openPrograms(page);
+  await openLaidPrograms(page);
   await expect(page.getByLabel("Программа Дэвида Лейда")).toContainText("Неделя 1 из 9 · волна 1");
   await expect(page.getByRole("heading", { name: "Старая программа" })).toBeVisible();
 });
@@ -615,7 +618,7 @@ test("QA-R10-07: сбой одной вкладки не гасит прилож
 test("QA-R10-08: редактор Лейда — у основного лифта пояснение вместо плоской схемы, схема не затирается; вспомогательные правятся как обычно", async ({ page }) => {
   test.setTimeout(90_000);
   const { puts } = await laidApp(page, { routines: sixRoutines() });
-  await openPrograms(page);
+  await openLaidPrograms(page);
   await page.getByRole("button", { name: "Редактировать программу Лейд · Ноги 1", exact: true }).click();
   const editor = dialog(page);
   const lift = editor.locator("article.routine-editor-exercise").first();
@@ -646,7 +649,7 @@ test("QA-R10-08: редактор Лейда — у основного лифт�
 test("QA-R10-06: шесть программ Лейда в «Программах» идут Пн → Сб, даже если пришли в обратном порядке", async ({ page }) => {
   test.setTimeout(60_000);
   await laidApp(page, { routines: [...sixRoutines()].reverse() });
-  await openPrograms(page);
+  await openLaidPrograms(page);
   const names = await page.locator("article.routine-card h3").allTextContents();
   expect(names.filter((n) => n.startsWith("Лейд"))).toEqual(LaidDupPlan.DAYS.map((d) => LaidDupPlan.NAMES[d]));
 });
@@ -655,7 +658,7 @@ test("QA-R10-05: фиолетовая тема — акцентный текст
   test.setTimeout(90_000);
   await page.addInitScript(() => localStorage.setItem("tyaga_theme_accent", "violet"));
   await laidApp(page, { routines: sixRoutines() });
-  await openPrograms(page);
+  await openLaidPrograms(page);
   const worst = async () =>
     page.evaluate(() => {
       const parse = (c: string) => (c.match(/[\d.]+/g) ?? []).slice(0, 4).map(Number);
@@ -819,7 +822,7 @@ test("QA-R10-14: копия программы Лейда — веса теку�
   const plan = LaidDupPlan.planFor(legs1, "2026-11-10")!;
   const want = LaidDupPlan.liftSets(plan).map((s) => [s.weight, s.reps]);
   expect(want[0]).not.toEqual([85, 5]);
-  await openPrograms(page);
+  await openLaidPrograms(page);
   await page.getByRole("button", { name: "Копировать программу Лейд · Ноги 1", exact: true }).click();
   await dialog(page).getByRole("button", { name: "Сохранить программу", exact: true }).click();
   await expect(dialog(page)).toHaveCount(0);
