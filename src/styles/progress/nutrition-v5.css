@@ -9,7 +9,9 @@
   .nut-card {
     container-type: inline-size;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 14px;
+    overflow-wrap: anywhere;
     padding: 18px;
     border-radius: 18px;
     background: var(--bg-card);
@@ -117,8 +119,14 @@
 
   .nut-kpi-grid {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
     gap: 10px;
+  }
+
+  @container (min-width: 16rem) {
+    .nut-kpi-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
 
   @container (min-width: 640px) {
@@ -220,6 +228,16 @@
     padding-top: 10px;
     border-top: 1px solid var(--line);
     font-size: 0.84rem;
+  }
+
+  .nut-checkin-bar > .button {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    white-space: normal;
+  }
+
+  .nut-checkin-bar > .button svg {
+    flex-shrink: 0;
   }
 
   /* Phase choice cards: transparent 2px border so selection never causes layout shift */
@@ -427,13 +445,14 @@
   /* Forms (modern-web-guidance: >= 1rem font, >= 48px height, :user-invalid) */
   .nut-log-form {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
   }
 
   .nut-form-grid,
   .nut-profile-grid {
     display: grid;
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 10px;
   }
 

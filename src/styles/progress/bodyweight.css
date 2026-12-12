@@ -503,6 +503,7 @@
   .bw-history-note {
     flex: 1 1 140px;
     margin: 0;
+    overflow-wrap: anywhere;
     font-size: 0.8rem;
     color: var(--ink-soft);
   }

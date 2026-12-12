@@ -425,7 +425,7 @@ for (const size of [
     await page.getByRole("button", { name: "Убрать последний подход" }).first().click();
     const buttons = [
       page.getByRole("button", { name: "Минус 15 секунд", exact: true }),
-      page.getByRole("button", { name: "Плюс 15 секунд", exact: true }),
+      page.getByRole("button", { name: "Плюс 30 секунд", exact: true }),
       page.getByRole("button", { name: "Приостановить таймер", exact: true }),
       page.getByRole("button", { name: "Пропустить отдых", exact: true }),
       page.getByRole("button", { name: "Отменить удаление", exact: true }),

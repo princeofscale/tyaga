@@ -3,7 +3,7 @@ import { mark, round01Fixture, startWith } from "./fixtures/round01";
 
 const ENDPOINT = "https://fcm.googleapis.com/fcm/send/browser-test";
 
-test("web rest subscribes this browser, schedules outside the tab, and cancels on pause", async ({ page }) => {
+test("web rest subscribes this browser, reschedules on +30, and cancels on pause", async ({ page }) => {
   await page.addInitScript((endpoint) => {
     const notices: string[] = [];
     const messages: Array<{ type: string }> = [];
@@ -67,11 +67,13 @@ test("web rest subscribes this browser, schedules outside the tab, and cancels o
   await expect.poll(current).toMatchObject({ endpoint: ENDPOINT, exerciseId: "bench", exerciseName: "Жим штанги лёжа" });
   const first = current()!;
   await expect.poll(() => page.evaluate(() => Reflect.get(window, "__webRest").messages.some((msg: { type: string }) => msg.type === "SCHEDULE_REST"))).toBe(true);
+  await page.getByRole("button", { name: "Плюс 30 секунд" }).click();
+  await expect.poll(current).toMatchObject({ workoutId: first.workoutId, until: Number(first.until) + 30_000 });
   await page.getByRole("button", { name: "Приостановить таймер" }).click();
   await expect.poll(() => requests.find((r) => r.path.endsWith("rest-timer") && r.method === "DELETE" && r.body?.workoutId === first.workoutId)?.body)
     .toMatchObject({ endpoint: ENDPOINT, workoutId: first.workoutId });
   await page.getByRole("button", { name: "Продолжить таймер" }).click();
-  await expect.poll(() => requests.filter((r) => r.method === "PUT" && r.path.endsWith("rest-timer")).length).toBe(2);
+  await expect.poll(() => requests.filter((r) => r.method === "PUT" && r.path.endsWith("rest-timer")).length).toBe(3);
   await page.getByRole("button", { name: "Свернуть тренировку" }).click();
   // The pending alarm belongs to the server even when the workout screen is no longer visible.
   await expect.poll(() => page.evaluate(() => Reflect.get(window, "__webRest").messages.at(-1)?.inWorkout)).toBe(false);

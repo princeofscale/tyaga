@@ -2,13 +2,14 @@ import { memo, useEffect, useRef, useState } from "react";
 import { m } from "motion/react";
 import { Bell, Pause, Play, X } from "lucide-react";
 import { audioHaptics } from "../../lib/audioHaptics";
-import type { Draft } from "../../lib/draft";
+import { WorkoutRestTimer } from "../../domain/WorkoutRestTimer";
 import type { RestTimerState } from "../../services/RestTimerService";
 import { formatWorkoutClock } from "./formatWorkoutClock";
 
 /** Изолированный таймер отдыха внизу экрана — тикает только пока идёт отдых. */
 export const WorkoutRestBar = memo(function WorkoutRestBar({
-  draft,
+  restUntil,
+  pausedRest,
   restSeconds,
   restLabel,
   soundEnabled,
@@ -20,7 +21,8 @@ export const WorkoutRestBar = memo(function WorkoutRestBar({
   onSkip,
   onAnnounce,
 }: {
-  draft: Draft;
+  restUntil: number | null;
+  pausedRest: number | null;
   restSeconds: number;
   restLabel?: string | null;
   soundEnabled: boolean;
@@ -28,7 +30,7 @@ export const WorkoutRestBar = memo(function WorkoutRestBar({
   notificationState?: RestTimerState | null;
   onEnableNotifications?: () => void;
   onShift: (seconds: number) => void;
-  onTogglePause: (remaining: number) => void;
+  onTogglePause: () => void;
   onSkip: () => void;
   onAnnounce: (text: string) => void;
 }) {
@@ -36,13 +38,21 @@ export const WorkoutRestBar = memo(function WorkoutRestBar({
   const [notifyBusy, setNotifyBusy] = useState(false);
   const announcedTimer = useRef<number | null>(null);
   const lastTickSecond = useRef<number | null>(null);
-  const activeCountdown = draft.pausedRest === null && draft.restUntil !== null;
+  const paused = pausedRest !== null;
 
   useEffect(() => {
-    if (!activeCountdown) return;
-    const sync = () => setNow(Date.now());
-    sync();
+    announcedTimer.current = null;
+    lastTickSecond.current = null;
+    if (paused || restUntil === null) return;
+    const deadline = restUntil;
     const id = setInterval(sync, 500);
+    function sync() {
+      const time = Date.now();
+      setNow(time);
+      // Keep the expired deadline in the draft for the notification's +30 action.
+      if (time >= deadline) clearInterval(id);
+    }
+    sync();
     const onVis = () => {
       if (document.visibilityState === "visible") sync();
     };
@@ -51,40 +61,32 @@ export const WorkoutRestBar = memo(function WorkoutRestBar({
       clearInterval(id);
       document.removeEventListener("visibilitychange", onVis);
     };
-  }, [activeCountdown, draft.restUntil]);
+  }, [paused, restUntil]);
 
-  const remaining =
-    draft.pausedRest ??
-    (draft.restUntil
-      ? Math.max(0, Math.ceil((draft.restUntil - now) / 1000))
-      : 0);
+  const remaining = WorkoutRestTimer.remaining({ restUntil, pausedRest }, now);
 
   useEffect(() => {
-    if (
-      draft.restUntil &&
-      draft.pausedRest === null &&
-      draft.restUntil <= now &&
-      announcedTimer.current !== draft.restUntil
-    ) {
-      announcedTimer.current = draft.restUntil;
+    const audible = soundEnabled && document.visibilityState === "visible";
+    if (!paused && restUntil !== null && remaining === 0 && announcedTimer.current !== restUntil) {
+      announcedTimer.current = restUntil;
       onAnnounce("Отдых завершён");
-      if (soundEnabled && document.visibilityState === "visible") audioHaptics.playTimerAlert();
+      if (audible) audioHaptics.playTimerAlert();
     } else if (remaining > 0) {
       onAnnounce("");
-      if (remaining <= 3 && soundEnabled && document.visibilityState === "visible" && lastTickSecond.current !== remaining) {
+      if (!paused && remaining <= 3 && audible && lastTickSecond.current !== remaining) {
         lastTickSecond.current = remaining;
         audioHaptics.playCountdownTick();
       }
     }
-  }, [draft.restUntil, draft.pausedRest, now, remaining, soundEnabled, onAnnounce]);
+  }, [restUntil, paused, remaining, soundEnabled, onAnnounce]);
 
-  if (!(remaining > 0 || draft.pausedRest !== null)) return null;
+  if (remaining <= 0) return null;
 
   return (
     <m.section
       className="rest-bar"
       aria-label="Таймер отдыха"
-      data-paused={draft.pausedRest !== null}
+      data-paused={paused}
       initial={reducedMotion ? false : { opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: reducedMotion ? 0 : 0.16, ease: "easeOut" }}
@@ -99,7 +101,7 @@ export const WorkoutRestBar = memo(function WorkoutRestBar({
       <div className="rest-body">
         <div className="rest-copy">
           <span>
-            {draft.pausedRest !== null
+            {paused
               ? "Отдых на паузе"
               : restLabel || "Отдых"}
           </span>
@@ -122,13 +124,13 @@ export const WorkoutRestBar = memo(function WorkoutRestBar({
           type="button"
           className="icon-button"
           aria-label={
-            draft.pausedRest !== null
+            paused
               ? "Продолжить таймер"
               : "Приостановить таймер"
           }
-          onClick={() => onTogglePause(remaining)}
+          onClick={onTogglePause}
         >
-          {draft.pausedRest !== null ? <Play size={20} /> : <Pause size={20} />}
+          {paused ? <Play size={20} /> : <Pause size={20} />}
         </button>
         <button
           type="button"
