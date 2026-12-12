@@ -20,8 +20,8 @@ test("heavier files go to different shards; new files use test counts with stabl
   const shards = balanceSpecs(new Map(entries), 3, rates);
   assert.deepEqual(shards, [
     { files: ["a.spec.ts"], tests: 2, seconds: 20 },
-    { files: ["b.spec.ts"], tests: 3, seconds: 15 },
-    { files: ["c.spec.ts", "d.spec.ts"], tests: 4, seconds: 20 },
+    { files: ["b.spec.ts"], tests: 3, seconds: 10.5 },
+    { files: ["c.spec.ts", "d.spec.ts"], tests: 4, seconds: 14 },
   ]);
   assert.deepEqual(balanceSpecs(new Map(entries.reverse()), 3, rates), shards);
   assert.throws(() => balanceSpecs(new Map(entries), 5, rates), /nonempty shards/);

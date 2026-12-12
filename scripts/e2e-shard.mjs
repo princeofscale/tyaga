@@ -8,17 +8,23 @@ import { fileURLToPath } from "node:url";
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 const playwright = createRequire(import.meta.url).resolve("@playwright/test/cli");
 
-// Estimated seconds per test. Keep unknown/new specs in the plan using their
-// current test counts. Rates are hints for scheduling, not deadlines.
-const defaultSecondsPerTest = 5;
+// Scheduling estimates only, not deadlines. After removing startup, the
+// non-critical shards in Checks #49006856580 usually spent 3–4s per test.
+const defaultSecondsPerTest = 3.5;
 const secondsPerTest = new Map([
-  // Checks #49005136877: 7.2 min for 92 tests. Scale with the inventory instead
-  // of pinning the file to an entire shard as it changes.
-  ["multi-tab-draft-and-signout.spec.ts", 432 / 92],
-  // In the same run the rest of old shard 3 took ~6.4 min across 38 tests
-  // after subtracting startup and one 120s retry. The room spec was 33 of 38.
-  ["live-room-edits-and-swap-filters.spec.ts", 10],
-  // The only spec on old shard 7: 120s including about 15s of startup.
+  // Full room file was 366s before the readiness fix and split; the extracted
+  // connectivity/failure cases contain fixed 12–15s observation windows.
+  ["live-room-edits-and-swap-filters.spec.ts", 8],
+  ["live-room-connection.spec.ts", 16],
+  ["live-room-worker-failures.spec.ts", 17],
+  // The original multi-tab file took 432s, including ~90s of Laid scenarios.
+  // The smaller core file retains the long 20-race and stale-tab cases.
+  ["multi-tab-draft-and-signout.spec.ts", 5.5],
+  ["multi-tab-workout-controls.spec.ts", 4.5],
+  ["laid-programs-and-restore.spec.ts", 4],
+  // Laid duplications dominated the old shard 2 (355s across 64 tests).
+  ["laid-dup-program.spec.ts", 5.5],
+  // The only spec on old shard 7: 113s including ~11s startup.
   ["workout-cancel-undo.spec.ts", 3],
 ]);
 

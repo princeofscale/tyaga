@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WorkoutImport } from "../src/domain/WorkoutImport";
@@ -16,13 +16,24 @@ import { ApiError } from "../src/services/ApiClient";
 import { ImportService } from "../src/services/ImportService";
 import type { Exercise, Workout } from "../src/lib/types";
 
+let yearCsv: string | undefined;
+function yearCsvFixture() {
+  if (yearCsv !== undefined) return yearCsv;
+  const dir = mkdtempSync(join(tmpdir(), "tyaga-r05-"));
+  try {
+    const csv = join(dir, "year.csv");
+    execFileSync(process.execPath, ["tests/fixtures/gen-year-csv.mjs", csv, join(dir, "year.json")], { stdio: "ignore" });
+    return (yearCsv = readFileSync(csv, "utf8"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 /** Годовой Strong-экспорт из генератора: 240 тренировок, 52 названия. */
 function yearFile() {
-  const dir = mkdtempSync(join(tmpdir(), "tyaga-r05-"));
-  const csv = join(dir, "year.csv");
-  execFileSync("node", ["tests/fixtures/gen-year-csv.mjs", csv, join(dir, "year.json")], { stdio: "ignore" });
+  // Share the immutable input, not the parsed workouts that a test might mutate.
   return new WorkoutImport({ dateOrder: "dmy", weightUnit: "kg", distanceUnit: "km", timeZone: "Europe/Saratov" }).parse(
-    readFileSync(csv, "utf8"),
+    yearCsvFixture(),
     "strong",
   );
 }

@@ -1,48 +1,15 @@
 import { test, expect, type BrowserContext, type Page } from "@playwright/test";
 import { nav, NOW, round01Fixture, startWith, doneWorkout, openExerciseSwap } from "./fixtures/round01";
-import { liveMock, mockLive, roomWithPartner, type LiveMock } from "./fixtures/live";
+import type { LiveMock } from "./fixtures/live";
+import { BENCH, SIZES, SIZES3, lift, liveWithMyState, overflow, round09Mobile } from "./fixtures/round09";
 import { smallInDialog, clipped } from "./fixtures/touch";
 import type { Workout } from "../../src/lib/types";
 
 /**
- * Раунд 9: R09-REQ01…REQ05 на телефоне (390×844, 360×800, 320×640), приложение на подставных ответах.
+ * Раунд 9: правка, замена упражнений и таймер отдыха на телефоне (390×844, 360×800, 320×640), приложение на подставных ответах.
  * Сегодня в фикстуре — вторник 10 нояб. 2026.
  */
-test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, locale: "ru-RU", timezoneId: "Europe/Saratov" });
-
-const BENCH = "Жим штанги лёжа";
-const SIZES = [{ width: 390, height: 844 }, { width: 360, height: 800 }];
-const SIZES3 = [...SIZES, { width: 320, height: 640 }];
-const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-
-/** Подход: вес, повторы, ✓. */
-async function lift(page: Page, n: number, kg: string, reps: string) {
-  await page.getByLabel(`${BENCH}, подход ${n}, вес`, { exact: true }).fill(kg);
-  await page.getByLabel(`${BENCH}, подход ${n}, повторы`, { exact: true }).fill(reps);
-  await page.getByRole("button", { name: `Отметить выполненным: ${BENCH}, подход ${n}`, exact: true }).click();
-}
-
-/** Как воркер: «мой» участник в комнате получает то, что приложение выложило. `fail.left` — сколько отправок оборвать. */
-async function liveWithMyState(page: Page, fail: { left: number; down?: boolean; hang?: boolean; putHang?: boolean; put503?: boolean } = { left: 0 }, shared?: LiveMock): Promise<LiveMock> {
-  const live = shared ?? (await mockLive(page, liveMock(roomWithPartner())));
-  if (shared) await mockLive(page, shared);
-  await page.route("**/api/friends/live/state", (route) => {
-    if (fail.left > 0) {
-      fail.left--;
-      return route.abort("failed");
-    }
-    // Частичный отказ: чтение комнаты работает, запись состояния — нет.
-    if (fail.putHang) return new Promise<void>(() => {});
-    if (fail.put503) return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "unavailable" }) });
-    const state = route.request().postDataJSON();
-    live.pushed.push(state);
-    live.room!.members.find((m) => m.isMe)!.state = state;
-    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ room: live.room }) });
-  });
-  // «Без сети»: подставные ответы браузер выдаёт и при setOffline, поэтому обрыв связи с комнатой — здесь.
-  await page.route("**/api/friends/live**", (route) => (fail.hang ? new Promise<void>(() => {}) : fail.down ? route.abort("internetdisconnected") : route.fallback()));
-  return live;
-}
+test.use(round09Mobile);
 
 // ───────────── REQ01: правка сохранённой тренировки не меняет строку в комнате ─────────────
 for (const size of SIZES) {
@@ -370,67 +337,6 @@ for (const size of REST_SIZES) {
   });
 }
 
-// ───────────── REQ05: «Нет связи» в шапке комнаты ─────────────
-const LOST = "Нет связи — напарник видит старое";
-
-test("R09-REQ05: в комнате без сети ≤ 15 с появляется «Нет связи …», подходы считаются; со связью строка исчезает ≤ 15 с", async ({ page }) => {
-  test.setTimeout(150_000);
-  await round01Fixture(page);
-  const net: { left: number; down: boolean } = { left: 0, down: false };
-  const live = await liveWithMyState(page, net);
-  await page.reload();
-  await startWith(page, BENCH);
-  await lift(page, 1, "60", "8");
-  await expect.poll(() => live.pushed.at(-1)?.setsDone).toBe(1);
-  await expect(page.locator(".room-badge-lost")).toHaveCount(0);
-  net.down = true;
-  const off = Date.now();
-  await lift(page, 2, "60", "8");
-  await lift(page, 3, "60", "8");
-  // работа не блокируется: счётчик и итог растут
-  await expect(page.locator(".workout-live-hud")).toContainText("3");
-  await expect(page.locator(".hud-tonnage-inline b")).toContainText("1 440");
-  const lost = page.locator(".room-badge-lost");
-  await expect(lost).toBeVisible({ timeout: 15_000 });
-  expect(Date.now() - off, "строка появилась позже 15 с").toBeLessThanOrEqual(15_500);
-  await expect(lost).toHaveText(LOST);
-  const box = await lost.evaluate((el) => ({ h: el.getBoundingClientRect().height, line: parseFloat(getComputedStyle(el).lineHeight), wide: el.scrollWidth > el.clientWidth + 1 }));
-  expect(box.h, "одна строка").toBeLessThan(box.line * 1.6);
-  expect(box.wide).toBe(false);
-  expect(await page.locator(".room-badge").innerText()).not.toMatch(/сервер|синхрон/i);
-  expect(await overflow(page)).toBeLessThanOrEqual(1);
-  // связь вернулась: строка исчезает, напарник получает 3/3
-  net.down = false;
-  const back = Date.now();
-  await expect(lost).toHaveCount(0, { timeout: 15_000 });
-  expect(Date.now() - back).toBeLessThanOrEqual(15_500);
-  await expect.poll(() => live.pushed.at(-1)?.setsDone, { timeout: 15_000 }).toBe(3);
-});
-
-test("R09-REQ05: без комнаты строки нет даже без сети", async ({ page, context }) => {
-  test.setTimeout(90_000);
-  await round01Fixture(page);
-  await startWith(page, BENCH);
-  await context.setOffline(true);
-  await lift(page, 1, "60", "8");
-  await page.waitForTimeout(14_000);
-  await expect(page.locator(".room-badge-lost, .room-badge")).toHaveCount(0);
-  expect(await page.locator("main").innerText()).not.toContain("Нет связи");
-});
-
-test("R09-REQ05: один пропущенный запрос «Нет связи» не показывает", async ({ page }) => {
-  test.setTimeout(90_000);
-  await round01Fixture(page);
-  const live = await liveWithMyState(page, { left: 1 });
-  await page.reload();
-  await startWith(page, BENCH);
-  await lift(page, 1, "60", "8");
-  // первый запрос оборван, повтор через несколько секунд дошёл
-  await expect.poll(() => live.pushed.at(-1)?.setsDone, { timeout: 15_000 }).toBe(1);
-  await page.waitForTimeout(12_000);
-  await expect(page.locator(".room-badge-lost")).toHaveCount(0);
-});
-
 // ───────────── Доработка 1 ─────────────
 // QA-R09-01: две тренировки за один день
 test("R09-QA-01: правка более ранней тренировки того же дня комнату не трогает; правка завершённой в комнате шлёт ровно один итог; правка другого дня — ничего", async ({ page }) => {
@@ -521,122 +427,6 @@ test("R09-QA-03: «Блок» для кроссовера — строки с б
   expect(found.rows).toBe(found.n);
   for (const label of found.labels) expect(label).toBe("Блок / Кроссовер");
 });
-
-/** Считаем успешные ответы, а не попытки опроса или секунды ожидания. */
-function roomReads(page: Page) {
-  let count = 0;
-  page.on("response", (response) => {
-    if (!response.ok() || response.request().method() !== "GET" || new URL(response.url()).pathname !== "/api/friends/live") return;
-    void response.json().then(({ room }) => { if (room) count++; }).catch(() => undefined);
-  });
-  return () => count;
-}
-
-// QA-R09-04: потеря связи в простое и при молчащем воркере; QA-R09-07: одна строка на 390/360/320
-for (const size of SIZES3) {
-  test(`R09-QA-04/07: в простое (без нажатий) «Нет связи» ≤ 15 с и в одну строку; со связью исчезает ${size.width}×${size.height}`, async ({ page }) => {
-    test.setTimeout(150_000);
-    await page.setViewportSize(size);
-    await round01Fixture(page);
-    const net: { left: number; down: boolean } = { left: 0, down: false };
-    const live = await liveWithMyState(page, net);
-    const reads = roomReads(page);
-    await page.reload();
-    await startWith(page, BENCH);
-    await lift(page, 1, "60", "8");
-    await expect.poll(() => live.pushed.at(-1)?.setsDone).toBe(1);
-    // два опроса комнаты подряд успели пройти: связь «известна», дальше тишина без нажатий
-    await expect.poll(reads, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
-    net.down = true;
-    const off = Date.now();
-    const lost = page.locator(".room-badge-lost");
-    await expect(lost).toBeVisible({ timeout: 16_000 });
-    expect(Date.now() - off, "строка появилась позже 15 с").toBeLessThanOrEqual(15_500);
-    await expect(lost).toHaveText(LOST);
-    const box = await lost.evaluate((el) => ({ h: el.getBoundingClientRect().height, line: parseFloat(getComputedStyle(el).lineHeight), wide: el.scrollWidth > el.clientWidth + 1 }));
-    expect(box.h, "одна строка").toBeLessThan(box.line * 1.6);
-    expect(box.wide).toBe(false);
-    for (const label of ["Поделиться", "Выйти из комнаты"]) {
-      const b = (await page.locator(".room-badge").getByRole("button", { name: label, exact: true }).boundingBox())!;
-      expect(b.width).toBeGreaterThanOrEqual(43.99);
-      expect(b.height).toBeGreaterThanOrEqual(43.99);
-    }
-    expect(await overflow(page)).toBeLessThanOrEqual(1);
-    net.down = false;
-    await expect(lost).toHaveCount(0, { timeout: 15_000 });
-  });
-}
-
-test("R09-QA-04: молчащий воркер (запросы висят) — «Нет связи» ≤ 15 с; без комнаты строки нет", async ({ page }) => {
-  test.setTimeout(150_000);
-  await round01Fixture(page);
-  const net: { left: number; down: boolean; hang: boolean } = { left: 0, down: false, hang: false };
-  const live = await liveWithMyState(page, net);
-  const reads = roomReads(page);
-  await page.reload();
-  await startWith(page, BENCH);
-  await lift(page, 1, "60", "8");
-  await expect.poll(() => live.pushed.at(-1)?.setsDone).toBe(1);
-  await expect.poll(reads, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
-  net.hang = true;
-  const off = Date.now();
-  await expect(page.locator(".room-badge-lost")).toBeVisible({ timeout: 20_000 });
-  expect(Date.now() - off, "при молчащем воркере строка позже 15 с").toBeLessThanOrEqual(15_500);
-});
-
-test("R09-QA-04: «offline» браузера — строка появляется быстро и без нажатий", async ({ page, context }) => {
-  test.setTimeout(120_000);
-  await round01Fixture(page);
-  const net: { left: number; down: boolean } = { left: 0, down: false };
-  const live = await liveWithMyState(page, net);
-  await page.reload();
-  await startWith(page, BENCH);
-  await lift(page, 1, "60", "8");
-  await expect.poll(() => live.pushed.at(-1)?.setsDone).toBe(1);
-  net.down = true;
-  await context.setOffline(true);
-  const off = Date.now();
-  await expect(page.locator(".room-badge-lost")).toBeVisible({ timeout: 15_000 });
-  expect(Date.now() - off).toBeLessThanOrEqual(15_500);
-  net.down = false;
-  await context.setOffline(false);
-  await expect(page.locator(".room-badge-lost")).toHaveCount(0, { timeout: 15_000 });
-});
-
-// QA-R09-12: отправка состояния не доходит, а опрос комнаты проходит
-for (const mode of ["putHang", "put503"] as const) {
-  test(`R09-QA-12: ${mode === "putHang" ? "PUT состояния молчит" : "PUT состояния отвечает 503"} при живом опросе — «Нет связи» ≤ 15 с, после возврата PUT строка исчезает`, async ({ page }) => {
-    test.setTimeout(150_000);
-    await round01Fixture(page);
-    const net: { left: number; putHang: boolean; put503: boolean } = { left: 0, putHang: false, put503: false };
-    const live = await liveWithMyState(page, net);
-    const reads = roomReads(page);
-    await page.reload();
-    await startWith(page, BENCH);
-    await lift(page, 1, "60", "8");
-    await expect.poll(() => live.pushed.at(-1)?.setsDone).toBe(1);
-    await expect.poll(reads, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
-    await expect(page.locator(".room-badge-lost")).toHaveCount(0);
-    net[mode] = true;
-    const before = reads();
-    const tap = Date.now();
-    await lift(page, 2, "60", "8");
-    await expect(page.locator(".room-badge-lost")).toBeVisible({ timeout: 20_000 });
-    expect(Date.now() - tap, "при отказе записи строка позже 15 с").toBeLessThanOrEqual(15_500);
-    expect(reads(), "опрос комнаты всё это время проходил").toBeGreaterThan(before);
-    // Подход напарника может появиться только после очередного удачного чтения.
-    // Оно не должно погасить предупреждение, пока запись недоступна.
-    const partner = live.room!.members.find((member) => !member.isMe)!;
-    partner.state = { ...partner.state!, setsDone: 3 };
-    await expect(page.getByRole("region", { name: "Напарники в комнате" }))
-      .toContainText("Жим штанги лёжа · 3/4", { timeout: 10_000 });
-    await expect(page.locator(".room-badge-lost")).toBeVisible();
-    // запись вернулась: отправка проходит, строка исчезает, у напарника свежее состояние
-    net[mode] = false;
-    await expect(page.locator(".room-badge-lost")).toHaveCount(0, { timeout: 12_000 });
-    await expect.poll(() => live.pushed.at(-1)?.setsDone).toBe(2);
-  });
-}
 
 // QA-R09-08 / 09: вкладки одного браузера делят ключ черновика
 async function staleTab(page: Page, context: BrowserContext, live: LiveMock) {
