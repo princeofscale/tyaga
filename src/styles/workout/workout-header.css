@@ -718,6 +718,9 @@
     display: grid;
   }
   .workout-screen .rest-copy > span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-family: var(--font-body);
     font-size: 0.6875rem;
     line-height: 1.3;

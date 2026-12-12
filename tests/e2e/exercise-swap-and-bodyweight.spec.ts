@@ -177,20 +177,20 @@ for (const size of SIZES) {
       await expect(dialog.getByRole("heading", { name: "Записать вес" })).toBeVisible();
       if (count) {
         await expect(dialog.locator("svg, canvas").first()).toBeAttached();
-        await expect(dialog.getByText("Последний замер").first()).toBeAttached();
+        await expect(dialog.getByText(/Последний замер/).first()).toBeAttached();
       }
       // ввод «82,4» и сохранение
       await field.fill("82,4");
       await dialog.getByRole("button", { name: /Сохранить замер|Обновить замер/ }).click();
-      await expect(dialog.locator(".progress-metric.accent")).toContainText("82,4");
-      await expect(dialog.locator(".progress-metric.accent")).toContainText("Последний замер");
+      await expect(dialog.getByRole("region", { name: "Сводка веса тела" })).toContainText("82,4");
+      await expect(dialog.getByRole("region", { name: "Сводка веса тела" })).toContainText("Последний замер");
       await expect.poll(() => f.weights.documents.size).toBe(count + 1);
       const docs = f.weights.documents.size;
       // повторное сохранение за ту же дату обновляет запись
       await field.fill("82,0");
       await dialog.getByRole("button", { name: "Обновить замер" }).click();
-      await expect(dialog.locator(".progress-metric.accent")).toContainText("82");
-      await expect(dialog.locator(".progress-metric.accent")).not.toContainText("82,4");
+      await expect(dialog.getByRole("region", { name: "Сводка веса тела" })).toContainText("82");
+      await expect(dialog.getByRole("region", { name: "Сводка веса тела" })).not.toContainText("82,4");
       const kgs = () => [...f.weights.documents.values()].map((d) => (d.value as BodyweightEntry | null)?.weightKg);
       await expect.poll(() => kgs().includes(82), { message: JSON.stringify([...f.weights.documents.values()].slice(-3)) }).toBe(true);
       expect(kgs(), "82,4 заменено, а не добавлено рядом").not.toContain(82.4);
@@ -210,6 +210,7 @@ test("R08-REQ03: профильное «Вес тела, кг» и вкладк�
   expect((await field.boundingBox())!.y).toBeLessThanOrEqual(844);
   await nav(page, "Сегодня").click();
   await page.getByRole("button", { name: "Мой профиль", exact: true }).click();
+  await page.getByRole("button", { name: "Редактировать", exact: true }).click();
   await expect(page.getByLabel("Вес тела, кг")).toBeVisible();
 });
 

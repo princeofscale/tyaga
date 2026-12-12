@@ -182,6 +182,15 @@ export default function MuscleVolumePanel({
         </div>
       </m.section>
 
+      <details className="progress-caption">
+        <summary>Как считается нагрузка по твоим целям</summary>
+        <p>
+          Один подход засчитывается каждой зоне, которая работает в упражнении:
+          основной мышце — целиком, вспомогательной — наполовину. Поэтому число больше, чем подходов в записи,
+          если работают несколько мышц. В зачёт цели идёт не больше её значения для каждой зоны.
+        </p>
+      </details>
+
       {/* 4 карточки телеметрии по фазам */}
       <section className="tel-metric-grid" aria-label="Сводка фаз объёма">
         <article className="tel-metric-card is-accent">

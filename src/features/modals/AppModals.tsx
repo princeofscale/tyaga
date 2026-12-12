@@ -69,7 +69,7 @@ export type AppModalId =
   | "method"
   | "personal"
   | "import"
-  | "profile"
+  | "account"
   | "plate"
   | "orm"
   | "bodyweight"
@@ -850,7 +850,7 @@ export function AppModals({
         ) : null;
       })()}
 
-      {modal === "profile" ? (
+      {modal === "account" ? (
         <Modal title="Мой профиль" onClose={() => setModal(null)}>
           <Suspense fallback={<ModalFallback />}>
             <AccountProfileForm

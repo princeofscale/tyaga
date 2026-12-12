@@ -440,41 +440,6 @@
           grid-template-columns: 1fr;
         }
   }
-  .settings-safety-toggle {
-      display: flex;
-      align-items: flex-start;
-      gap: 12px;
-      margin-top: 16px;
-      padding: 12px 14px;
-      border: 1px solid var(--line);
-      border-radius: 12px;
-      background: var(--surface-2);
-      cursor: pointer;
-    }
-  .settings-safety-toggle input[type="checkbox"] {
-      width: 22px;
-      height: 22px;
-      min-width: 22px;
-      min-height: 22px;
-      margin-top: 2px;
-      accent-color: var(--accent);
-      cursor: pointer;
-    }
-  .settings-safety-toggle > span {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      min-width: 0;
-    }
-  .settings-safety-toggle b {
-      font-size: 0.875rem;
-      color: var(--text);
-    }
-  .settings-safety-toggle small {
-      font-size: 0.78rem;
-      line-height: 1.5;
-      color: var(--muted);
-    }
   .avoided-manager {
       margin-top: 14px;
       padding: 12px 14px;

@@ -140,8 +140,9 @@ test.describe("R04-REQ03: код восстановления", () => {
   test("«Мой профиль» → пароль → новый код; закрыть можно только после «Я сохранил код»", async ({ page }) => {
     const f = await round01Fixture(page);
     await page.locator(".profile-button").click();
+    await page.getByRole("button", { name: "Редактировать", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Мой профиль" });
-    // Поля профиля по-прежнему доступны сразу (AGENTS.md §2.1).
+    // В редакторе доступны все поля аккаунта.
     await expect(dialog.getByLabel("Имя", { exact: true })).toBeVisible();
     await expect(dialog.getByLabel("Вес тела, кг", { exact: true })).toBeVisible();
     await expect(dialog.getByLabel("Часовой пояс", { exact: true })).toBeVisible();
@@ -157,6 +158,9 @@ test.describe("R04-REQ03: код восстановления", () => {
     await expect(code).toContainText("Прежний больше не подходит");
     const done = code.getByRole("button", { name: "Код сохранён", exact: true });
     await expect(done).toBeDisabled();
+    await page.goBack();
+    await expect(code.getByRole("alert")).toContainText("отметь «Я сохранил код»");
+    await expect(page).toHaveURL(/\/p\/me$/);
     await page.keyboard.press("Escape");
     await expect(code.getByRole("alert")).toContainText("отметь «Я сохранил код»");
     await expect(code).toBeVisible();
@@ -370,14 +374,18 @@ test("R04-REQ06: «Зал рекордов» считает 77,5 × 8 так ж�
 });
 
 for (const size of SIZES) {
-  test(`R04-REQ07: «Быстрая правка» ${size.width}×${size.height} — кнопки панели и «Контекст подхода» ≥44×44, строка ≤56 px, без скролла, ✓ не перекрыт`, async ({ page }) => {
+  test(`R04-REQ07: «Быстрая правка» ${size.width}×${size.height} — кнопки панели и типа подхода ≥44×44, строка ≤56 px, без скролла, ✓ не перекрыт`, async ({ page }) => {
     await page.setViewportSize(size);
     await round01Fixture(page);
     await startWith(page, BENCH);
     const weight = page.getByLabel(`${BENCH}, подход 1, вес`, { exact: true });
     await weight.fill("60");
     await weight.focus();
-    await expect(page.getByRole("button", { name: /^Контекст подхода 1/ })).toBeVisible();
+    await expect(page.getByText('Быстрая правка · подход 1', { exact: true })).toBeVisible();
+    const kind = page.getByRole('button', { name: /^Подход 1: рабочий/ });
+    const box = await kind.boundingBox();
+    expect(box!.height).toBeGreaterThanOrEqual(43.99);
+    expect(box!.width).toBeGreaterThanOrEqual(43.99);
     const m = await page.evaluate(() => {
       const dock = document.querySelector<HTMLElement>(".set-quick-controls-dock")!;
       const small = [...dock.querySelectorAll<HTMLElement>("button")]
@@ -427,6 +435,7 @@ test("R04-REQ08: в профиле часовой пояс выбирается 
   await page.setViewportSize({ width: 1280, height: 900 });
   const f = await round01Fixture(page);
   await page.locator(".profile-button").click();
+  await page.getByRole("button", { name: "Редактировать", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Мой профиль" });
   await dialog.getByLabel("Выбрать пояс из списка").selectOption("Asia/Yekaterinburg");
   await expect(dialog.getByLabel("Часовой пояс", { exact: true })).toHaveValue("Asia/Yekaterinburg");
@@ -450,7 +459,7 @@ test("R04-REQ09: «Создать программу» — поле назван
   await expect(name).toHaveValue("Мой push");
 });
 
-test("R04-REQ09: «База» → «присед» — «Приседания со штангой» в первых пяти строках", async ({ page }) => {
+test("R04-REQ09: «Вся база» → «присед» — «Приседания со штангой» в первых пяти строках", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await round01Fixture(page);
   await page.route("**/api/exercises**", (route) => {
@@ -471,7 +480,7 @@ test("R04-REQ09: «База» → «присед» — «Приседания с
   await page.getByRole("button", { name: "Начать тренировку", exact: true }).first().click();
   await page.getByRole("button", { name: "Добавить упражнение", exact: true }).click();
   const picker = page.getByRole("dialog");
-  await picker.getByRole("button", { name: /^База/ }).click();
+  await picker.getByRole("button", { name: /^Вся база/ }).click();
   await picker.getByLabel("Поиск упражнений").fill("присед");
   const titles = picker.locator("button[aria-label^='Добавить ']");
   await expect(titles.first()).toHaveAttribute("aria-label", "Добавить Приседания со штангой", { timeout: 10000 });
@@ -483,6 +492,7 @@ test("QA-R04-07: несуществующий часовой пояс в про�
   await page.setViewportSize({ width: 1280, height: 900 });
   await round01Fixture(page);
   await page.locator(".profile-button").click();
+  await page.getByRole("button", { name: "Редактировать", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Мой профиль" });
   const zone = dialog.getByLabel("Часовой пояс", { exact: true });
   await zone.fill("Not/AZone");
@@ -498,24 +508,25 @@ test("QA-R04-07: несуществующий часовой пояс в про�
 });
 
 for (const size of SIZES) {
-  test(`QA-R04-04: «Быстрая правка» ${size.width}×${size.height} — шесть кнопок веса в одну строку, «амплитуда, хват и углы» ≥44 px`, async ({ page }) => {
+  test(`QA-R04-04: «Быстрая правка» ${size.width}×${size.height} — шесть кнопок веса в одну строку, повторы и RIR ≥44 px`, async ({ page }) => {
     await page.setViewportSize(size);
     await round01Fixture(page);
     await startWith(page, BENCH);
     const weight = page.getByLabel(`${BENCH}, подход 1, вес`, { exact: true });
     await weight.fill("60");
     await weight.focus();
-    await page.getByRole("button", { name: /^Контекст подхода 1/ }).click();
-    const m = await page.evaluate(() => {
-      const tops = [...document.querySelectorAll<HTMLElement>(".stepper-weights-group .stepper-btn")].map((b) => Math.round(b.getBoundingClientRect().top));
-      const sum = document.querySelector<HTMLElement>(".set-context-panel .execution-fields > summary")?.getBoundingClientRect();
-      const det = document.querySelector<HTMLElement>(".set-context-panel .execution-fields")?.getBoundingClientRect();
-      return { rows: new Set(tops).size, buttons: tops.length, sum: sum && [sum.width, sum.height], det: det && [det.width, det.height] };
-    });
-    expect(m.buttons).toBe(6);
-    expect(m.rows, "шесть кнопок веса в одной строке").toBe(1);
-    expect(m.sum![1]).toBeGreaterThanOrEqual(43.99);
-    expect(m.det![1]).toBeGreaterThanOrEqual(43.99);
+    const panel = page.locator(".set-quick-controls-dock");
+    const steps = panel.locator(".stepper-weights-group .stepper-btn");
+    await expect(steps).toHaveCount(6);
+    const tops = await steps.evaluateAll((els) => els.map((b) => Math.round(b.getBoundingClientRect().top)));
+    expect(new Set(tops).size, "шесть кнопок веса в одной строке").toBe(1);
+    const controls = panel.locator(".stepper-reps-group button, .rir-quick-group button");
+    await expect(controls).toHaveCount(9);
+    expect(await controls.evaluateAll((els) => els.every((el) => el.getBoundingClientRect().height >= 43.99))).toBe(true);
+    await panel.getByRole("button", { name: "Увеличить повторы на 1" }).click();
+    await expect(page.getByLabel(`${BENCH}, подход 1, повторы`, { exact: true })).toHaveValue("1");
+    await panel.getByRole("button", { name: "3", exact: true }).click();
+    await expect(page.getByLabel(`${BENCH}, подход 1, RIR`, { exact: true })).toHaveValue("3");
   });
 }
 
