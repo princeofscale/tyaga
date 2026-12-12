@@ -385,7 +385,6 @@
     --accent-strong: var(--accent-hover);
     --accent-soft: color-mix(in srgb, var(--accent) 9%, var(--bg));
     --accent-line: color-mix(in srgb, var(--accent) 30%, var(--line));
-    --accent-dim: color-mix(in srgb, var(--accent) 48%, var(--surface));
     --ease-out: cubic-bezier(.22, 1, .36, 1);
     font-family: var(--font-body);
     font-variant-numeric: tabular-nums;
@@ -612,6 +611,10 @@
     border-radius: var(--r-field);
     color: var(--text);
     transition: border-color 150ms ease-out, box-shadow 150ms ease-out, background-color 150ms ease-out;
+  }
+  input::placeholder, textarea::placeholder {
+    color: var(--faint);
+    opacity: 1;
   }
   input:focus, select:focus, textarea:focus {
     border-color: var(--accent);

@@ -240,7 +240,11 @@ test("R10-REQ03: номер недели по календарю от понед
   assert.equal(LaidDupPlan.weekOf("2026-12-28", "2027-01-04"), 1);
 });
 
-const laidDone = (routine: Routine, date: string): Workout => ({ ...makeWorkout([], [], TZ), id: `w-${routine.id}-${date}`, date, routineId: routine.id });
+const laidDone = (routine: Routine, date: string): Workout => {
+  const w = makeWorkout([routine.exercises[0].exerciseId], [], TZ);
+  Object.assign(w.exercises[0].sets[0], { weight: 60, reps: 6, done: true });
+  return { ...w, id: `w-${routine.id}-${date}`, date, routineId: routine.id };
+};
 
 test("R10-REQ03: старт Ноги 1 недели 1 — тяжёлый подход, четыре рабочих, заметка недели, вспомогательные без выдуманных чисел", () => {
   const legs1 = byDay(six(), "legs1");

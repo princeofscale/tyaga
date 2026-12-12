@@ -1175,18 +1175,34 @@
     max-width: 38rem;
     margin-inline: auto;
   }
+  .workout-screen .workout-dock[data-unpinned] {
+    position: relative;
+    bottom: auto;
+  }
+  @container workout (max-width: 27rem) {
+    .workout-screen .workout-dock {
+      align-self: center;
+      width: min(calc(100% + 20px), calc(100vw - 12px));
+      margin-inline: 0;
+    }
+  }
   .workout-screen .rest-progress {
     height: 2px;
   }
   .workout-screen .rest-body {
-    --rest-target: max(44px, 1.75rem);
+    --rest-target: max(48px, 1.75rem);
     grid-template-columns: minmax(0, 1fr) repeat(4, var(--rest-target));
-    gap: 5px;
+    gap: 8px;
     min-height: 0;
     padding: 6px 7px;
   }
+  .workout-screen .rest-body > button {
+    min-height: 48px;
+    min-width: 48px;
+  }
   .workout-screen .rest-body > button:not(.icon-button) {
     width: 100%;
+    min-height: 48px;
     font-family: var(--font-mono);
   }
   .workout-screen.is-gym-mode .workout-command-strip {
@@ -1196,13 +1212,31 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  @container workout (max-width: 21rem) {
-    .workout-screen.is-gym-mode .rest-body {
-      grid-template-columns: repeat(4, minmax(44px, 1fr));
+  .workout-screen.is-gym-mode .workout-bar .workout-command-strip .finish-button:not(:disabled) {
+    background: var(--surface-2);
+    color: var(--text);
+    border-color: var(--line-strong);
+  }
+  .workout-screen.is-gym-mode .workout-bar .workout-command-strip .finish-button:hover:not(:disabled) {
+    background: var(--surface-3);
+    border-color: var(--accent);
+  }
+  .workout-screen .rest-copy {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+  @container workout (max-width: 20rem) {
+    .workout-screen .rest-body { gap: 5px; }
+    .workout-screen .rest-copy > span:first-child { font-size: 0.75rem; }
+  }
+  @container workout (max-width: 17.5rem) {
+    .workout-screen .rest-body {
+      grid-template-columns: repeat(4, minmax(48px, 1fr));
     }
-    .workout-screen.is-gym-mode .rest-copy {
+    .workout-screen .rest-copy {
       grid-column: 1 / -1;
       display: flex;
+      flex-flow: row wrap;
       justify-content: space-between;
       align-items: center;
       gap: 0.5rem;

@@ -1,6 +1,8 @@
 import type { Exercise, Workout } from "../lib/types";
-import { AnalyticsFacts, type FactsOptions } from "./AnalyticsFacts";
+import { AnalyticsFacts } from "./AnalyticsFacts";
 import { MuscleParticipation } from "./MuscleParticipation";
+import { resolveMuscleMapping, targetVolumeRoles } from "./TargetVolumeRoles";
+import type { AnalysisOptions } from "./TrainingAnalytics";
 
 export type UnmarkedExercise = { exerciseId: string; name: string; sets: number; exercise?: Exercise };
 export type CoverageReport = { exercises: number; sets: number; items: UnmarkedExercise[] };
@@ -12,8 +14,8 @@ export type CoverageReport = { exercises: number; sets: number; items: UnmarkedE
 export class MuscleCoverage {
   /** Нет мышц ни в самом упражнении, ни в отмеченных владельцем группах. */
   static unmarked(exercise: Exercise | undefined) {
-    if (!exercise) return false;
-    return !exercise.primary.length && !exercise.secondary.length && !(exercise.custom?.declaredZones?.length ?? 0);
+    const { primary, secondary } = targetVolumeRoles(exercise);
+    return primary.length === 0 && secondary.length === 0;
   }
 
   /** Есть зоны (например, архивный каталог v1), но нет детальной анатомической разметки мышц для карты тела. */
@@ -28,20 +30,22 @@ export class MuscleCoverage {
   }
 
   /** Упражнения каталога (не «Мои») без мышц, которые есть в журнале: их размечают своей копией. */
-  static catalogGaps(workouts: Workout[], options: FactsOptions = {}) {
+  static catalogGaps(workouts: Workout[], options: AnalysisOptions = {}) {
     return this.report(workouts, options).items.filter((i) => i.exercise && !i.exercise.custom).map((i) => i.exercise!);
   }
 
   /** Подходы выбранных тренировок (те же, что идут в «Мышцы»), которые попали в упражнения без разметки. */
-  static report(workouts: Workout[], options: FactsOptions = {}, nameOf?: (id: string, fallback: string) => string): CoverageReport {
+  static report(workouts: Workout[], options: AnalysisOptions = {}, nameOf?: (id: string, fallback: string) => string): CoverageReport {
     const byId = new Map<string, UnmarkedExercise>();
     for (const fact of new AnalyticsFacts(workouts, options).sets()) {
-      if (!this.unmarked(fact.exercise)) continue;
+      const exercise = resolveMuscleMapping(fact, options.mapping);
+      if (!this.unmarked(exercise)) continue;
+      const fallbackName = fact.entry.displayNameSnapshot ?? exercise?.name ?? fact.entry.exerciseId;
       const row = byId.get(fact.entry.exerciseId) ?? {
         exerciseId: fact.entry.exerciseId,
-        name: nameOf?.(fact.entry.exerciseId, fact.exercise?.name ?? fact.entry.exerciseId) ?? fact.exercise?.name ?? fact.entry.exerciseId,
+        name: nameOf?.(fact.entry.exerciseId, fallbackName) ?? fallbackName,
         sets: 0,
-        exercise: fact.exercise,
+        exercise,
       };
       row.sets += 1;
       byId.set(fact.entry.exerciseId, row);

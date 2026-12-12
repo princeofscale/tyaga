@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useState } from "react";
-import { Award, ChevronRight, Minus, Plus, Sparkles, Target, TrendingUp } from "lucide-react";
+import { Award, ChevronRight, Minus, Plus, Target, TrendingUp } from "lucide-react";
 import {
   StrengthForecast,
   type BiologicalSex,
   type LiftForecast,
+  type StrengthWeighIn,
 } from "../domain/StrengthForecast";
-import { BiomechanicsProfileStore } from "../domain/BiomechanicsProfile";
-import type { BigLiftId } from "../domain/StrengthTotal";
+import { SBD_LIFTS, type BigLiftId } from "../domain/StrengthTotal";
 import { DateText } from "../domain/DateText";
 import { fmt, type Workout } from "../lib/model";
 import { useStorageRevision } from "../lib/useNow";
 
+const fmtMass = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format;
 const SEX_STORAGE_KEY = "tyaga-dots-sex-v1";
 const TARGETS_STORAGE_KEY = "tyaga-lift-targets-v1";
 const LIFT_ORDER: readonly BigLiftId[] = ["bench", "squat", "deadlift", "ohp"];
@@ -177,20 +178,17 @@ type Props = {
   workouts: Workout[];
   today?: string;
   timeZone?: string;
-  bodyMassKg?: number | null;
+  weighIns?: readonly StrengthWeighIn[];
   onOpenLift?: (progressKey: string) => void;
 };
 
-/**
- * Карточка #5: индекс относительной силы DOTS / Wilks + разрядный прогресс
- * и интерактивный прогноз дат достижения целевых рекордов по базовым движениям.
- */
+/** Индексы по тренировочным рекордам и прогноз достижения индивидуальных целей. */
 export default function StrengthForecastCard({
   accountId,
   workouts,
   today,
   timeZone,
-  bodyMassKg,
+  weighIns,
   onOpenLift,
 }: Props) {
   const [sex, setSex] = useState<BiologicalSex>(() => readSavedSex(accountId));
@@ -199,26 +197,15 @@ export default function StrengthForecastCard({
   );
   const [selectedLift, setSelectedLift] = useState<BigLiftId>("bench");
 
-  const bioRev = useStorageRevision(["tyaga:biomechanics-profile-change", "tyaga:preferences-change"]);
+  const preferenceRev = useStorageRevision(["tyaga:preferences-change"]);
   useEffect(() => {
     setSex(readSavedSex(accountId));
     setTargets(readSavedTargets(accountId));
-  }, [accountId, bioRev]);
-  const profile = useMemo(() => {
-    void bioRev;
-    return BiomechanicsProfileStore.read(undefined, accountId);
-  }, [accountId, bioRev]);
+  }, [accountId, preferenceRev]);
 
   const report = useMemo(
-    () =>
-      new StrengthForecast(workouts, {
-        timeZone,
-        today,
-        bodyMassKg,
-        sex,
-        longLevers: profile.longLevers,
-      }).build(targets),
-    [workouts, timeZone, today, bodyMassKg, sex, profile.longLevers, targets],
+    () => new StrengthForecast(workouts, { timeZone, today, weighIns, sex }).build(targets),
+    [workouts, timeZone, today, weighIns, sex, targets],
   );
 
   const changeSex = (next: BiologicalSex) => {
@@ -251,17 +238,18 @@ export default function StrengthForecastCard({
   };
 
   const activeLift = report.lifts[selectedLift];
-  const { dots } = report;
+  const { dots, total } = report;
+  const missingNames = total.missingLifts.map((id) => total.lifts[id].label.toLocaleLowerCase("ru-RU")).join(", ");
 
   return (
-    <section className="tel-card strength-forecast-card" aria-label="Прогноз рекордов и индекс DOTS">
+    <section className="tel-card strength-forecast-card" aria-label="Тренировочный DOTS и прогноз целей">
       <div className="sf-head">
         <div className="sf-title-group">
           <span className="tel-eyebrow-pill">
             <Award size={14} aria-hidden="true" />
-            DOTS · Прогноз рекордов
+            Сила · Прогноз целей
           </span>
-          <h2>Разряд и сроки целей</h2>
+          <h2>Тренировочный DOTS</h2>
         </div>
 
         <div className="sf-sex-toggle" role="group" aria-label="Шкала DOTS">
@@ -284,61 +272,40 @@ export default function StrengthForecastCard({
         </div>
       </div>
 
-      {/* Блок DOTS / Wilks / Разряд */}
       <div className="sf-dots-box">
-        {dots.dots !== null && dots.tier ? (
+        {dots.dots !== null && dots.mass ? (
           <>
-            <div className="sf-dots-top">
-              <div className="sf-dots-numbers">
-                <strong className="sf-dots-score">
-                  {fmt(dots.dots)}
-                  <small> DOTS</small>
-                </strong>
-                {dots.wilks !== null ? (
-                  <span className="sf-dots-sub-pill">Wilks {fmt(dots.wilks)}</span>
-                ) : null}
-                {dots.longLeversBonusPct > 0 && dots.adjustedDots !== null ? (
-                  <span
-                    className="sf-dots-sub-pill is-biomech"
-                    title="Ориентировочная поправка +4 % на амплитуду при длинных рычагах (не меняет официальный разряд DOTS)"
-                  >
-                    <Sparkles size={12} aria-hidden="true" />
-                    рычаги ≈ {fmt(dots.adjustedDots)}
-                  </span>
-                ) : null}
-              </div>
-              <span className={`sf-tier-badge is-${dots.tier.id}`}>{dots.tier.label}</span>
+            <div className="sf-dots-numbers">
+              <strong className="sf-dots-score">{fmt(dots.dots)}<small> DOTS</small></strong>
+              {dots.wilks !== null && <span className="sf-dots-sub-pill">Wilks (классический): {fmt(dots.wilks)}</span>}
             </div>
-
-            <div className="sf-tier-bar-wrap">
-              <div className="sf-tier-meta">
-                <span>
-                  {dots.tier.nextLabel
-                    ? `До «${dots.tier.nextLabel}» (${dots.tier.nextDots} DOTS)`
-                    : "Максимальный разряд шкалы"}
-                </span>
-                <b>
-                  {dots.tier.dotsToNext !== null ? `ещё ${fmt(dots.tier.dotsToNext)}` : "Элита"}
-                </b>
-              </div>
-              <div className="sf-tier-track" aria-hidden="true">
-                <span
-                  className="sf-tier-fill"
-                  style={{ width: `${Math.max(4, Math.round(dots.tier.progress * 100))}%` }}
-                />
-              </div>
-            </div>
+            <p>Сумма расчётных 1ПМ: <b>{fmt(total.totalKg)} кг</b>. Вес из журнала: {fmtMass(dots.mass.weightKg)} кг · {DateText.day(dots.mass.date)}.</p>
+            {dots.dotsBodyMassKg !== null && dots.dotsBodyMassKg !== dots.mass.weightKg && (
+              <p>Масса для формулы DOTS ограничена: {fmtMass(dots.dotsBodyMassKg)} кг.</p>
+            )}
+            {dots.wilksBodyMassKg !== null && dots.wilksBodyMassKg !== dots.mass.weightKg && (
+              <p>Масса для классического Wilks ограничена: {fmtMass(dots.wilksBodyMassKg)} кг.</p>
+            )}
           </>
         ) : (
           <div className="sf-dots-empty">
             <Award size={18} aria-hidden="true" />
-            <span>
-              {report.total.totalKg <= 0
-                ? "Запиши присед, жим и становую — посчитаем DOTS, Wilks и разряд."
-                : "Укажи вес тела во вкладке «Вес тела» для расчёта DOTS и разряда."}
-            </span>
+            <span>{total.missingLifts.length
+              ? `Записано ${total.countedLifts} из 3 движений. Для индекса нужны: ${missingNames}.`
+              : `Все три движения есть (${fmt(total.totalKg)} кг). Нет взвешивания в журнале на ${DateText.day(dots.recordCutoff!)} или раньше.`}</span>
           </div>
         )}
+        <p>Лучшие расчётные 1ПМ в приседе, жиме и тяге могут быть из разных дней. Это не результат соревнований.</p>
+        <details>
+          <summary>Какие записи входят в оценку</summary>
+          <ul>{SBD_LIFTS.map((id) => {
+            const lift = total.lifts[id];
+            return <li key={id}>{lift.label}: {lift.e1rmKg !== null && lift.date
+              ? `${fmt(lift.e1rmKg)} кг · ${DateText.day(lift.date)}` : "нет подходящей записи"}</li>;
+          })}</ul>
+          <p>Для каждого движения берётся лучший рабочий подход на 1–10 повторений по формуле Эпли; для одного повтора — поднятый вес. Разминка, разгрузочные тренировки и отмеченные частичные повторы не учитываются.</p>
+          <p>Для индексов берётся последнее взвешивание не позднее самого позднего из этих рекордов. Более поздний вес не меняет прежний балл.</p>
+        </details>
       </div>
 
       {/* Выбор базового движения */}

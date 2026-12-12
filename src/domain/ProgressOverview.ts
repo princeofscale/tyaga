@@ -1,7 +1,9 @@
 import { AnalyticsFacts } from "./AnalyticsFacts";
 import { addCalendarDays, calendarWeek, daysBetween, localDate } from "../lib/calendar";
 import { DateText } from "./DateText";
-import { volumeSummary, type Workout } from "../lib/model";
+import { muscleLoad, volumeSummary, type Workout } from "../lib/model";
+import { MuscleCoverage } from "./MuscleCoverage";
+import { VolumeLandmarksCalculator } from "./VolumeLandmarks";
 import { PersonalRecordsCalculator } from "./PersonalRecords";
 export type OverviewPeriod = "4w" | "8w" | "12w" | "6m" | "year" | "all";
 export const OVERVIEW_PERIODS: { id: OverviewPeriod; label: string }[] = [
@@ -95,6 +97,18 @@ export class ProgressOverview {
     return labels;
   }
 
+  /** Запрашивается при раскрытии разбора. Из недельного отчёта берём только зачёт подходов, не нормы. */
+  static muscleVolume(current: Workout[], timeZone: string, now = new Date()) {
+    const options = { timeZone, now };
+    const loads = muscleLoad(current, undefined, options);
+    const groups = VolumeLandmarksCalculator.assessWeeklyLoads(loads)
+      .filter(({ actualSets }) => actualSets > 0)
+      .map(({ muscle, muscleName, directSets, indirectSets, actualSets }) =>
+        ({ muscle, muscleName, directSets, indirectSets, actualSets }))
+      .sort((a, b) => b.actualSets - a.actualSets);
+    return { groups, unmarkedSets: MuscleCoverage.report(current, options).sets };
+  }
+
   static calculate(
     workouts: Workout[],
     days: number,
@@ -124,8 +138,16 @@ export class ProgressOverview {
         after = p.bestE1rm?.e1rm;
       return before && after ? [((after - before) / before) * 100] : [];
     });
-    const sets = new AnalyticsFacts(current, options).sets().length,
-      previousSets = new AnalyticsFacts(previous, options).sets().length;
+    const facts = new AnalyticsFacts(current, options).sets();
+    const sets = facts.length;
+    let knownRirSets = 0;
+    let rirSum = 0;
+    for (const { set } of facts) {
+      if (set.rir === null) continue;
+      knownRirSets++;
+      rirSum += set.rir;
+    }
+    const previousSets = new AnalyticsFacts(previous, options).sets().length;
     const volume = volumeSummary(current, "working", options);
     const previousVolume = volumeSummary(previous, "working", options);
     return {
@@ -141,6 +163,9 @@ export class ProgressOverview {
       totalWeeks: calendarWeeks,
       days,
       sets,
+      knownRirSets,
+      unknownRirSets: sets - knownRirSets,
+      avgRir: knownRirSets ? rirSum / knownRirSets : null,
       previousSets,
       volumeKg: volume.total,
       previousVolumeKg: previousVolume.total,

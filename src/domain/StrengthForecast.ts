@@ -1,41 +1,24 @@
-import { AnalyticsFacts } from "./AnalyticsFacts";
-import { DeloadEngine } from "./DeloadEngine";
-import { OneRepMaxFormulas } from "./OneRepMaxFormulas";
-import { StrengthTotal, type BigLiftId, type StrengthTotalSummary } from "./StrengthTotal";
-import { TrainingVolume } from "./TrainingVolume";
-import { addCalendarDays, browserTimeZone, localDate } from "../lib/calendar";
-import { exerciseForEntry } from "../lib/catalog";
-import { progressKey } from "../lib/model";
-import type { Workout, WorkoutExercise } from "../lib/types";
+import { BIG_LIFTS, SBD_LIFTS, StrengthTotal, type BigLiftId, type StrengthTotalSummary } from "./StrengthTotal";
+import { addCalendarDays, browserTimeZone, isCalendarDate, localDate } from "../lib/calendar";
+import type { Workout } from "../lib/types";
 
 export type BiologicalSex = "male" | "female";
 
-export type StrengthTierId =
-  | "novice"
-  | "basic"
-  | "intermediate"
-  | "advanced"
-  | "kms"
-  | "elite";
-
-export interface StrengthTierInfo {
-  id: StrengthTierId;
-  label: string;
-  minDots: number;
-  nextDots: number | null;
-  nextLabel: string | null;
-  progress: number;
-  dotsToNext: number | null;
+/** A dated, actual measurement from the account's weight journal; never an EMA or an undated profile value. */
+export interface StrengthWeighIn {
+  date: string;
+  weightKg: number;
 }
 
 export interface DotsSummary {
   dots: number | null;
-  adjustedDots: number | null;
   wilks: number | null;
   sex: BiologicalSex;
-  bodyMassKg: number | null;
-  longLeversBonusPct: number;
-  tier: StrengthTierInfo | null;
+  /** Date of the latest contributing lift, used only as a weighing cutoff, not the date of a meet or of all PRs. */
+  recordCutoff: string | null;
+  mass: (StrengthWeighIn & { source: "journal" }) | null;
+  dotsBodyMassKg: number | null;
+  wilksBodyMassKg: number | null;
 }
 
 export interface DatedE1rmPoint {
@@ -74,37 +57,11 @@ export interface StrengthForecastReport {
   lifts: Record<BigLiftId, LiftForecast>;
 }
 
-const BIG_LIFT_IDS: readonly BigLiftId[] = ["bench", "squat", "deadlift", "ohp"];
-
-const LIFT_DEFAULTS: Record<BigLiftId, { label: string; short: string; defaultTarget: number; step: number; match: (id: string, name: string) => boolean }> = {
-  bench: {
-    label: "Жим лёжа",
-    short: "Жим",
-    defaultTarget: 100,
-    step: 10,
-    match: (id, name) => id === "bench" || /жим штанги лёжа/i.test(name),
-  },
-  squat: {
-    label: "Присед",
-    short: "Присед",
-    defaultTarget: 140,
-    step: 10,
-    match: (id, name) => id === "squat" || /приседания со штангой/i.test(name),
-  },
-  deadlift: {
-    label: "Становая",
-    short: "Тяга",
-    defaultTarget: 180,
-    step: 10,
-    match: (id, name) => id === "deadlift-bar" || id === "deadlift" || /^становая тяга со штангой/i.test(name),
-  },
-  ohp: {
-    label: "Армейский жим",
-    short: "Жим стоя",
-    defaultTarget: 70,
-    step: 5,
-    match: (id, name) => id === "ohp-bar" || /жим штанги стоя/i.test(name),
-  },
+const LIFT_DEFAULTS: Record<BigLiftId, { defaultTarget: number; step: number }> = {
+  bench: { defaultTarget: 100, step: 10 },
+  squat: { defaultTarget: 140, step: 10 },
+  deadlift: { defaultTarget: 180, step: 10 },
+  ohp: { defaultTarget: 70, step: 5 },
 };
 
 const DOTS_COEFFS: Record<BiologicalSex, readonly [number, number, number, number, number]> = {
@@ -117,14 +74,11 @@ const WILKS_COEFFS: Record<BiologicalSex, readonly [number, number, number, numb
   female: [594.31747775582, -27.23842536447, 0.82112226871, -0.00930733913, 4.731582e-5, -9.054e-8],
 };
 
-const TIERS: ReadonlyArray<{ id: StrengthTierId; label: string; minDots: number }> = [
-  { id: "novice", label: "Новичок", minDots: 0 },
-  { id: "basic", label: "Базовый", minDots: 200 },
-  { id: "intermediate", label: "Уверенный", minDots: 275 },
-  { id: "advanced", label: "Продвинутый", minDots: 340 },
-  { id: "kms", label: "КМС-уровень", minDots: 410 },
-  { id: "elite", label: "Элита", minDots: 475 },
-];
+// Out-of-range masses use the boundary coefficient, without rewriting the actual weighing.
+// OpenPowerlifting reference: https://gitlab.com/openpowerlifting/opl-data/-/tree/main/crates/coefficients/src
+const DOTS_LIMITS = { male: [40, 210], female: [40, 150] } as const;
+const WILKS_LIMITS = { male: [40, 201.9], female: [26.51, 154.53] } as const;
+const clampMass = (kg: number, [lower, upper]: readonly [number, number]) => Math.max(lower, Math.min(upper, kg));
 
 const MS_PER_DAY = 86_400_000;
 const round1 = (n: number) => Math.round(n * 10) / 10;
@@ -139,15 +93,14 @@ function daysBetween(startIso: string, endIso: string): number {
 
 /**
  * ООП-движок прогнозирования рекордов (e1RM-регрессия до целевых вех)
- * и расчёта индексов относительной силы DOTS / Wilks с учётом длинных рычагов.
+ * и расчёта тренировочных индексов DOTS и классического Wilks.
  */
 export class StrengthForecast {
   private readonly workouts: readonly Workout[];
   private readonly timeZone: string;
   private readonly today: string;
-  private readonly bodyMassKg: number | null;
+  private readonly weighIns: readonly StrengthWeighIn[];
   private readonly sex: BiologicalSex;
-  private readonly longLevers: boolean;
   private readonly now: Date;
 
   constructor(
@@ -155,9 +108,10 @@ export class StrengthForecast {
     options: {
       timeZone?: string;
       today?: string;
+      /** Current undated weight from older callers is never used to score an earlier performance. */
       bodyMassKg?: number | null;
+      weighIns?: readonly StrengthWeighIn[];
       sex?: BiologicalSex;
-      longLevers?: boolean;
       now?: Date;
     } = {},
   ) {
@@ -165,20 +119,16 @@ export class StrengthForecast {
     this.timeZone = options.timeZone ?? browserTimeZone();
     this.now = options.now ?? new Date();
     this.today = options.today ?? localDate(this.now, this.timeZone);
-    this.bodyMassKg =
-      typeof options.bodyMassKg === "number" && Number.isFinite(options.bodyMassKg) && options.bodyMassKg > 0
-        ? options.bodyMassKg
-        : null;
+    this.weighIns = options.weighIns ?? [];
     this.sex = options.sex ?? "male";
-    this.longLevers = options.longLevers === true;
   }
 
-  /** Официальный коэффициент и баллы DOTS (IPF / OpenPowerlifting). */
+  /** Баллы по формуле DOTS (не IPF GL и не спортивный разряд). */
   static computeDots(totalKg: number, bodyMassKg: number | null, sex: BiologicalSex = "male"): number | null {
     if (!Number.isFinite(totalKg) || totalKg <= 0 || !bodyMassKg || !Number.isFinite(bodyMassKg) || bodyMassKg <= 0) {
       return null;
     }
-    const bw = Math.max(40, Math.min(210, bodyMassKg));
+    const bw = clampMass(bodyMassKg, DOTS_LIMITS[sex]);
     const [a, b, c, d, e] = DOTS_COEFFS[sex];
     const denom = a * bw ** 4 + b * bw ** 3 + c * bw ** 2 + d * bw + e;
     if (!Number.isFinite(denom) || denom <= 0) return null;
@@ -190,42 +140,32 @@ export class StrengthForecast {
     if (!Number.isFinite(totalKg) || totalKg <= 0 || !bodyMassKg || !Number.isFinite(bodyMassKg) || bodyMassKg <= 0) {
       return null;
     }
-    const bw = Math.max(40, Math.min(200, bodyMassKg));
+    const bw = clampMass(bodyMassKg, WILKS_LIMITS[sex]);
     const [a, b, c, d, e, f] = WILKS_COEFFS[sex];
     const denom = a + b * bw + c * bw ** 2 + d * bw ** 3 + e * bw ** 4 + f * bw ** 5;
     if (!Number.isFinite(denom) || denom <= 0) return null;
     return round1(totalKg * (500 / denom));
   }
 
-  /** Определяет разрядный уровень и прогресс до следующей ступени по баллам DOTS. */
-  static classifyTier(dots: number | null): StrengthTierInfo | null {
-    if (dots === null || !Number.isFinite(dots) || dots <= 0) return null;
-    let idx = 0;
-    for (let i = 0; i < TIERS.length; i++) {
-      if (dots >= TIERS[i].minDots) idx = i;
+  private scoreSnapshot(total: StrengthTotalSummary): DotsSummary {
+    // These records can be months apart. This is a cutoff for choosing a weighing, not a single date of performance.
+    const dates = SBD_LIFTS.map((id) => total.lifts[id].date).filter((d): d is string => d !== null);
+    const recordCutoff = total.missingLifts.length === 0 && dates.length === SBD_LIFTS.length ? dates.sort().at(-1)! : null;
+    let mass: DotsSummary["mass"] = null;
+    if (recordCutoff) {
+      for (const { date, weightKg } of this.weighIns) {
+        if (isCalendarDate(date) && date <= recordCutoff && Number.isFinite(weightKg) && weightKg > 0 && (!mass || date > mass.date)) {
+          mass = { date, weightKg, source: "journal" };
+        }
+      }
     }
-    const cur = TIERS[idx];
-    const next = TIERS[idx + 1] ?? null;
-    if (!next) {
-      return {
-        id: cur.id,
-        label: cur.label,
-        minDots: cur.minDots,
-        nextDots: null,
-        nextLabel: null,
-        progress: 1,
-        dotsToNext: null,
-      };
-    }
-    const span = Math.max(1, next.minDots - cur.minDots);
+    const bodyMassKg = mass?.weightKg ?? null;
     return {
-      id: cur.id,
-      label: cur.label,
-      minDots: cur.minDots,
-      nextDots: next.minDots,
-      nextLabel: next.label,
-      progress: Math.max(0, Math.min(1, (dots - cur.minDots) / span)),
-      dotsToNext: round1(Math.max(0, next.minDots - dots)),
+      sex: this.sex, recordCutoff, mass,
+      dots: StrengthForecast.computeDots(total.totalKg, bodyMassKg, this.sex),
+      wilks: StrengthForecast.computeWilks(total.totalKg, bodyMassKg, this.sex),
+      dotsBodyMassKg: mass ? clampMass(mass.weightKg, DOTS_LIMITS[this.sex]) : null,
+      wilksBodyMassKg: mass ? clampMass(mass.weightKg, WILKS_LIMITS[this.sex]) : null,
     };
   }
 
@@ -463,87 +403,29 @@ export class StrengthForecast {
     };
   }
 
-  /** Полный отчёт: тотал, DOTS/Wilks/разряд и прогнозы по 4 базовым движениям. */
+  /** Тренировочная сумма лучших оценок, её датированный снимок и отдельные прогнозы движений. */
   build(customTargets: Partial<Record<BigLiftId, number>> = {}): StrengthForecastReport {
-    const total = StrengthTotal.fromWorkouts(this.workouts, this.timeZone, this.bodyMassKg, this.now);
-    const rawDots = StrengthForecast.computeDots(total.totalKg, this.bodyMassKg, this.sex);
-    const longLeversBonusPct = this.longLevers ? 4 : 0;
-    const adjustedDots = rawDots !== null && this.longLevers ? round1(rawDots * 1.04) : rawDots;
-    const wilks = StrengthForecast.computeWilks(total.totalKg, this.bodyMassKg, this.sex);
-    const tier = StrengthForecast.classifyTier(rawDots);
-
-    const eligible = new AnalyticsFacts([...this.workouts], {
-      now: this.now,
-      timeZone: this.timeZone,
-      through: this.today,
-    }).workouts();
-
+    const observations = StrengthTotal.observations(this.workouts, this.timeZone, this.now, this.today);
+    const total = StrengthTotal.fromObservations(observations);
     const perLiftPoints: Record<BigLiftId, Map<string, number>> = {
-      bench: new Map(),
-      squat: new Map(),
-      deadlift: new Map(),
-      ohp: new Map(),
+      bench: new Map(), squat: new Map(), deadlift: new Map(), ohp: new Map(),
     };
     const perLiftKey: Partial<Record<BigLiftId, string>> = {};
-
-    for (const w of eligible) {
-      if (DeloadEngine.isDeloadName(w.name)) continue;
-      for (const entry of w.exercises) {
-        const def = exerciseForEntry(entry);
-        const name = entry.displayNameSnapshot ?? def?.name ?? entry.exerciseId;
-        for (const id of BIG_LIFT_IDS) {
-          if (!LIFT_DEFAULTS[id].match(entry.exerciseId, name)) continue;
-          const bestInEntry = StrengthForecast.bestEntryE1rm(entry);
-          if (bestInEntry <= 0) continue;
-          const prev = perLiftPoints[id].get(w.date) ?? 0;
-          if (bestInEntry > prev) perLiftPoints[id].set(w.date, bestInEntry);
-          if (!perLiftKey[id]) perLiftKey[id] = progressKey(entry);
-        }
-      }
+    for (const { id, date, e1rmKg, key } of observations) {
+      const points = perLiftPoints[id];
+      if (e1rmKg > (points.get(date) ?? 0)) points.set(date, e1rmKg);
+      perLiftKey[id] ??= key;
     }
 
     const lifts = {} as Record<BigLiftId, LiftForecast>;
-    for (const id of BIG_LIFT_IDS) {
-      const meta = LIFT_DEFAULTS[id];
-      const pts: DatedE1rmPoint[] = [...perLiftPoints[id].entries()]
-        .map(([date, e1rm]) => ({ date, e1rm: round1(e1rm) }))
-        .sort((a, b) => a.date.localeCompare(b.date));
+    for (const id of BIG_LIFTS) {
+      const points = Array.from(perLiftPoints[id], ([date, e1rm]) => ({ date, e1rm }));
+      const { label, short, progressKey } = total.lifts[id];
       lifts[id] = this.forecastSeries({
-        id,
-        label: meta.label,
-        short: meta.short,
-        progressKey: total.lifts[id].progressKey ?? perLiftKey[id] ?? null,
-        points: pts,
-        targetKg: customTargets[id],
-        defaultTarget: meta.defaultTarget,
-        targetStep: meta.step,
+        id, label, short, progressKey: progressKey ?? perLiftKey[id] ?? null, points,
+        targetKg: customTargets[id], defaultTarget: LIFT_DEFAULTS[id].defaultTarget, targetStep: LIFT_DEFAULTS[id].step,
       });
     }
-
-    return {
-      today: this.today,
-      total,
-      dots: {
-        dots: rawDots,
-        adjustedDots,
-        wilks,
-        sex: this.sex,
-        bodyMassKg: this.bodyMassKg,
-        longLeversBonusPct,
-        tier,
-      },
-      lifts,
-    };
-  }
-
-  private static bestEntryE1rm(entry: WorkoutExercise): number {
-    let best = 0;
-    for (const set of entry.sets) {
-      const raw = TrainingVolume.e1rm(set, entry);
-      if (raw === null) continue;
-      const e1rm = OneRepMaxFormulas.round(raw);
-      if (e1rm > best) best = e1rm;
-    }
-    return best;
+    return { today: this.today, total, dots: this.scoreSnapshot(total), lifts };
   }
 }

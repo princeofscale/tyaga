@@ -21,6 +21,7 @@ import {
   addCalendarDays,
   browserTimeZone,
   demoWorkouts,
+  differentTimeZones,
   entryName,
   exerciseCatalog,
   localDate,
@@ -48,6 +49,7 @@ import { usePendingWorkouts } from "./hooks/usePendingWorkouts";
 import { usePreferencesSync } from "./hooks/usePreferencesSync";
 import { useFriendPresence } from "./hooks/useFriendPresence";
 import { useRestNotifications } from "./hooks/useRestNotifications";
+import { useLockScreenSets } from "./hooks/useLockScreenSets";
 import { useTrainingTools } from "./lib/webmcp";
 import { offlineSnapshot } from "./lib/offlineSnapshot";
 import { OfflineMutationQueue } from "./lib/offlineMutationQueue";
@@ -79,16 +81,18 @@ import { GymInventoryStore } from "./domain/GymInventory";
 import { LaidDupPlan, LAID_WEEKS, type LaidAutoUpdate } from "./domain/LaidDupPlan";
 import { inferEnergyAndBodyweight } from "./domain/SmartCoach";
 import { LiveBroadcastPolicy, LiveStateBuilder } from "./domain/LiveSession";
+import { TimeZoneChoices } from "./domain/TimeZoneChoices";
 import { MuscleCoverage } from "./domain/MuscleCoverage";
 import { PendingWorkouts, type PendingDecision } from "./domain/PendingWorkouts";
 import PendingConflictModal from "./components/PendingConflictModal";
 import { SupplementsStore, type SupplementsState } from "./domain/Supplements";
 import { TrainingCalendar, calendarWeekday, type ScheduledTraining } from "./domain/TrainingCalendar";
 import { DAY_NAMES, TrainingProgram } from "./domain/TrainingProgram";
-import { VolumeLandmarksCalculator } from "./domain/VolumeLandmarks";
+import { AnalyticsFacts } from "./domain/AnalyticsFacts";
 import { WorkoutIdleClock } from "./domain/WorkoutIdleClock";
 import { IdleClockReview } from "./components/workout/IdleClockReview";
 import { WorkoutSession } from "./domain/WorkoutSession";
+import { WorkoutInput } from "./domain/WorkoutInput";
 import TodayDashboard from "./components/TodayDashboard";
 import SessionCard from "./components/SessionCard";
 import TabErrorBoundary from "./components/TabErrorBoundary";
@@ -146,7 +150,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
   const pendingFavorites = useRef(new Set<string>());
   const [importBusy, setImportBusy] = useState(false);
   const [stored, setWorkouts] = useState<Workout[]>([]);
-  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [settings, setSettings] = useState<Settings>(() => ({ ...DEFAULT_SETTINGS, timeZone: account.timeZone }));
   useEffect(() => {
     weights.setTimeZone(settings.timeZone ?? account.timeZone);
   }, [weights, settings.timeZone, account.timeZone]);
@@ -351,15 +355,13 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
             setLastImportRun(null);
             setPendingImport(null);
           });
-        setSettings({
-          ...data.settings,
-          timeZone: data.settings.timeZone ?? browserTimeZone(),
-        });
+        const calendarSettings = { ...data.settings, timeZone: data.settings.timeZone ?? account.timeZone ?? browserTimeZone() };
+        setSettings(calendarSettings);
         setDemo(false);
         setOfflineData(false);
         offlineSnapshot.saveData(account.id, {
           workouts: data.workouts,
-          settings: { ...data.settings, timeZone: data.settings.timeZone ?? browserTimeZone() },
+          settings: calendarSettings,
           product: productData,
         });
       } catch (e) {
@@ -377,7 +379,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
             ]);
             setProduct(copy.product);
             setWorkouts(copy.workouts);
-            setSettings(copy.settings);
+            setSettings({ ...copy.settings, timeZone: copy.settings.timeZone ?? account.timeZone ?? browserTimeZone() });
             setDemo(false);
             setOfflineData(true);
           } else setLoadError(e.message);
@@ -386,7 +388,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
         if (!signal?.aborted && !background) setLoading(false);
       }
     },
-    [account.id],
+    [account.id, account.timeZone],
   );
   loadRef.current = load;
 
@@ -473,15 +475,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
   const liveNow = useLiveClock();
   const today = localDate(liveNow, settings.timeZone);
   const currentWeekStart = weekStart(liveNow, settings.timeZone);
-  const currentWeek = useMemo(
-    () =>
-      displayed.filter(
-        (w) =>
-          w.date >= currentWeekStart &&
-          w.date <= today,
-      ),
-    [displayed, currentWeekStart, today],
-  );
+  const currentWindow = useMemo(() => ({ from: currentWeekStart, through: today, mapping }), [currentWeekStart, today, mapping]);
   const familyKey = useMemo(
     () =>
       `${exerciseCatalog.adoptFamilies(product.customExercises)}:${product.customExercises.map((e) => e.id).join("|")}`,
@@ -493,21 +487,13 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     [displayed, settings.timeZone, familyKey],
   );
   const currentLoads = useMemo(
-    () => muscleLoad(currentWeek, settings, { mapping }),
-    [currentWeek, settings, mapping],
+    () => muscleLoad(displayed, settings, currentWindow),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [displayed, settings, currentWindow, familyKey],
   );
   const realLoads = useMemo(
-    () =>
-      muscleLoad(
-        workouts.filter(
-          (w) =>
-            w.date >= currentWeekStart &&
-            w.date <= today,
-        ),
-        settings,
-        { mapping },
-      ),
-    [workouts, settings, mapping, currentWeekStart, today],
+    () => demo ? muscleLoad(workouts, settings, currentWindow) : currentLoads,
+    [workouts, settings, currentWindow, demo, currentLoads],
   );
   const deloadStore = useMemo(() => new DeloadPlan(undefined, account.id), [account.id]);
   const [deload, setDeload] = useState<DeloadPlanRecord | null>(null);
@@ -517,7 +503,9 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     setDeload(deloadStore.read(today));
   });
 
-  const timeZone = settings.timeZone ?? browserTimeZone();
+  const timeZone = settings.timeZone ?? account.timeZone ?? browserTimeZone();
+  const deviceZone = browserTimeZone();
+  const zoneMismatch = useMemo(() => differentTimeZones(timeZone, deviceZone), [timeZone, deviceZone]);
   const laidAutoBusy = useRef(false);
   useEffect(() => {
     if (loading || demo || offlineData || laidAutoBusy.current) return;
@@ -657,21 +645,16 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
         : [],
     [todaySlot, workouts, timeZone, today],
   );
-  const weekAssessments = useMemo(
-    () => VolumeLandmarksCalculator.assessWeeklyLoads(currentLoads),
-    [currentLoads],
-  );
   const weekDone = currentLoads.reduce(
-    (n, load) => n + Math.min(load.direct + load.indirect * 0.5, load.goal),
+    (n, load) => n + Math.min(load.direct, load.goal),
     0,
   );
   const weekGoal = currentLoads.reduce((n, load) => n + load.goal, 0);
-  const weekGrowthZones = weekAssessments.filter(
-    (a) => a.phase === "min_growth" || a.phase === "optimal_growth",
-  ).length;
-  const weekMaintenanceZones = weekAssessments.filter((a) => a.phase === "maintenance").length;
-  const monthWorkouts = displayed.filter(
-    (w) => w.date >= addCalendarDays(today, -27) && w.date <= today,
+  const monthWorkouts = useMemo(
+    () => new AnalyticsFacts(displayed, {
+      from: addCalendarDays(today, -27), through: today, timeZone, setKind: "all",
+    }).workouts(),
+    [displayed, today, timeZone],
   );
 
   const go = (v: ProductView, progress?: ProgressTab) => {
@@ -792,7 +775,14 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     () => go("workout"),
     view === "workout" && !workoutReadOnly,
     tabs.role === "owner",
+    tabs.commitExternal,
+    warn,
   );
+
+  const [selectedLockSet, setSelectedLockSet] = useState<string | null>(null);
+  const lockSetOptions = useMemo(() => ({ settings, history: workouts, routines: product.routines, selectedSetId: selectedLockSet }), [settings, workouts, product.routines, selectedLockSet]);
+  const lockSets = useLockScreenSets({ accountId: account.id, draft, owner: tabs.role === "owner", loaded: !loading && !demo,
+    durable: persistence === "saved", timer: restNotification.state, options: lockSetOptions, commit: tabs.commitExternal, warn });
 
   const start = (ids: string[] = [], name?: string, template?: Workout, retro = false) => {
     if (draft) {
@@ -806,15 +796,15 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
       setModal(null);
       return;
     }
-    const workout =
-      template ?? makeWorkout(ids, DeloadEngine.regular(workouts), settings.timeZone, true);
+    const startedAt = new Date();
+    const workout = template ?? makeWorkout(ids, DeloadEngine.regular(workouts), timeZone, true, startedAt);
     workout.exercises = BodyMass.workout(
       workout,
       weights.massAt(workout.date, account.bodyMassKg),
     ).exercises;
     if (name) workout.name = name;
     AppModals.preload();
-    setDraft({ ...newDraft(workout), ...(retro ? { retro: true } : {}) });
+    setDraft({ ...newDraft(WorkoutInput.proposal(workout), false, startedAt.getTime()), ...(retro ? { retro: true } : {}) });
     setConflict(null);
     setDemo(false);
     setSaveError("");
@@ -856,7 +846,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
       d
         ? {
             ...d,
-            workout: new WorkoutSession(d.workout).add(
+            workout: WorkoutInput.proposal(new WorkoutSession(d.workout).add(
               BodyMass.entry(
                 makeExerciseEntry(
                   id,
@@ -869,7 +859,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                 ),
                 weights.massAt(d.workout.date, account.bodyMassKg),
               ),
-            ),
+            ), d.workout),
           }
         : null,
     );
@@ -1410,6 +1400,13 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
           >
+            {!loading && zoneMismatch && (view === "overview" || view === "progress") ? (
+              <p className="tiny journal-zone-note">
+                Даты тренировок — по поясу журнала: {TimeZoneChoices.label(timeZone, liveNow)}.
+                {" "}На устройстве: {TimeZoneChoices.label(deviceZone, liveNow)}. История не сдвигается.
+                {" "}<button className="text-button" type="button" onClick={openSettings}>Настроить пояс</button>
+              </p>
+            ) : null}
             {update && update.versionCode !== dismissedUpdate && view !== "workout" ? (
               <div className="update-banner" role="status">
                 <Download size={18} aria-hidden="true" />
@@ -1562,7 +1559,8 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                       </time>
                     </header>
                     <TodayDashboard
-                      timeZone={settings.timeZone}
+                      timeZone={timeZone}
+                      volumeReferences={settings.volumeReferences}
                       accountId={account.id}
                       bodyMassKg={weights.massAt(today, account.bodyMassKg)}
                       workouts={workouts}
@@ -1590,8 +1588,6 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                       load={{
                         done: weekDone,
                         goal: weekGoal,
-                        growthZones: weekGrowthZones,
-                        maintenanceZones: weekMaintenanceZones,
                         totalZones: currentLoads.length,
                       }}
                       onStart={() => {
@@ -1679,9 +1675,10 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                         deloadPlan={deload}
                         routines={product.routines}
                         focusRequest={restNotification.focus}
-                        notificationError={restNotification.error}
+                        notificationError={lockSets.error || restNotification.error}
                         notificationState={restNotification.state}
                         onOpenRestNotifications={() => setModal("rest_notifications")}
+                        onLockSelection={restNotification.state?.lockSetsSupported ? setSelectedLockSet : undefined}
                         draft={draft}
                         readOnly={workoutReadOnly}
                         update={editTimedDraft}
@@ -1692,7 +1689,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                         persistence={persistence}
                         onExport={exportDraft}
                         onPick={openPicker}
-                        onSave={() => void saveWorkout()}
+                        onSave={() => void lockSets.finish(saveWorkout)}
                         onSaveAsTemplate={saveWorkoutAsTemplate}
                         onDiscard={discardDraft}
                         onMinimize={() => go("overview")}
@@ -1816,6 +1813,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                     <ProgressScreen
                       accountId={account.id}
                       bodyMassKg={weights.massAt(today, account.bodyMassKg)}
+                      weighIns={demo ? [] : weights.tracker.getEntries()}
                       displayed={displayed}
                       routines={product.routines}
                       customExercises={product.customExercises}
@@ -1829,6 +1827,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                       mapping={mapping}
                       onMappingChange={setMapping}
                       onOpenMethod={() => setModal("method")}
+                      onOpenRollingVolume={() => setModal("rp_volume")}
                       onOpenSettings={openSettings}
                       onOpenExerciseDetail={setExerciseDetail}
                       onOpenLibraryWithMuscle={(zone, marking) => {
@@ -1880,6 +1879,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                         timeZone={settings.timeZone ?? browserTimeZone()}
                         accountId={account.id}
                         minorMode={settings.minorMode}
+                        volumeReferences={settings.volumeReferences}
                         personal={product.customExercises}
                         favorites={product.favorites}
                         onFavorite={(id) => void favoriteExercise(id)}

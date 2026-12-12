@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ProgressOverview as Overview, OVERVIEW_PERIODS, type OverviewPeriod } from "../domain/ProgressOverview";
 import { browserTimeZone } from "../lib/calendar";
+import type { BodyweightEntry } from "../domain/BodyweightTracker";
 import { StrengthTotal } from "../domain/StrengthTotal";
 import { DAY_NAMES } from "../domain/TrainingProgram";
 import { DateText } from "../domain/DateText";
@@ -11,7 +12,7 @@ import StrengthForecastCard from "./StrengthForecastCard";
 import WeakLinkRadarCard from "./WeakLinkRadarCard";
 import HypertrophyAuditCard from "./HypertrophyAuditCard";
 import { quantity } from "../lib/quantity";
-import type { Workout, Settings, Routine } from "../lib/model";
+import { fmt, type Workout, type Settings, type Routine } from "../lib/model";
 
 function AnalysisSection({
   title,
@@ -54,6 +55,35 @@ function AnalysisSection({
   );
 }
 
+function PeriodMuscles({ current, timeZone, now }: { current: Workout[]; timeZone: string; now: Date }) {
+  const { groups, unmarkedSets } = useMemo(
+    () => Overview.muscleVolume(current, timeZone, now), [current, timeZone, now],
+  );
+  return (
+    <div className="overview-muscles">
+      {groups.length ? (
+        <>
+          <p className="progress-caption">
+            Прямой подход даёт 1, косвенный — 0,5. Стабилизация не входит в объём.
+            Один подход может задействовать несколько групп.
+          </p>
+          <dl>
+            {groups.map(({ muscle, muscleName, actualSets, directSets, indirectSets }) => (
+              <div key={muscle}>
+                <dt>{muscleName}</dt>
+                <dd><strong>{fmt(actualSets)} экв. подх.</strong></dd>
+                <dd className="progress-caption">Прямых: {directSets} · косвенных: {indirectSets}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="progress-caption">Здесь — весь выбранный период. Во вкладке «Мышцы» цели учитывают только прямые подходы за календарную неделю.</p>
+        </>
+      ) : <p className="progress-caption">Нет подходов с разметкой мышц за этот период.</p>}
+      {unmarkedSets > 0 && <p className="progress-caption">Без разметки мышц: {quantity(unmarkedSets, "подход", "подхода", "подходов")}. В сводке они учтены.</p>}
+    </div>
+  );
+}
+
 const percent = (value: number) => (value > 0 ? "+" : "") + value + "%";
 const signedInt = (value: number) => (value > 0 ? `+${value}` : `${value}`);
 
@@ -64,6 +94,7 @@ export default function ProgressOverview({
   today,
   settings,
   bodyMassKg,
+  weighIns,
   onStrength,
   onOpenExerciseDetail,
   openAnalysis,
@@ -75,6 +106,7 @@ export default function ProgressOverview({
   today: string;
   settings: Settings;
   bodyMassKg: number | null;
+  weighIns?: readonly BodyweightEntry[];
   onStrength: (key: string) => void;
   onOpenExerciseDetail: (exerciseId: string) => void;
   openAnalysis: boolean;
@@ -89,7 +121,7 @@ export default function ProgressOverview({
     const data = Overview.calculate(workouts, days, zone, now, today);
     const buckets = data.workouts ? Overview.weekly(data.current, data.start, data.end, zone, now) : [];
     const pulse = StrengthTotal.weekdayPulse(data.current, zone, now);
-    return { data, buckets, pulse };
+    return { data, buckets, pulse, now };
   }, [period, workouts, zone, today]);
   const { data, buckets, pulse } = summary;
   const total = useMemo(() => StrengthTotal.fromWorkouts(workouts, zone, bodyMassKg), [workouts, zone, bodyMassKg]);
@@ -123,38 +155,39 @@ export default function ProgressOverview({
         </header>
 
         {data.workouts ? (
-          <dl className="progress-metrics">
-            <div>
-              <dt>Тренировки</dt>
-              <dd>{data.workouts}</dd>
-              <dd className="progress-caption">Активных недель: {data.activeWeeks} из {data.totalWeeks}</dd>
-            </div>
-            <div>
-              <dt>Рабочие подходы</dt>
-              <dd>{data.sets}</dd>
-              {data.workloadChange !== null ? (
-                <dd className="progress-caption">{percent(data.workloadChange)} к прошлому периоду</dd>
-              ) : null}
-            </div>
-            <div>
-              <dt>Тоннаж</dt>
-              <dd>{VolumeLabel.short(data.volumeKg)}</dd>
-              <dd className="progress-caption">
-                {VolumeLabel.overviewCaption(data.volumeKg, data.volumeUnknown)}
-              </dd>
-            </div>
-            <div>
-              <dt>Изменение 1ПМ</dt>
-              <dd>{data.strengthChange === null ? "—" : percent(data.strengthChange)}</dd>
-              <dd className="progress-caption">
-                {data.comparedLifts
-                  ? "Оценка к прошлому периоду · " + quantity(data.comparedLifts, "упражнение", "упражнения", "упражнений")
-                  : period === "all"
-                    ? "За весь журнал"
-                    : "Нет сопоставимых записей"}
-              </dd>
-            </div>
-          </dl>
+          <div className="overview-recorded">
+            <h3>Записанная работа</h3>
+            <dl className="progress-metrics">
+              <div>
+                <dt>Тренировки</dt>
+                <dd>{data.workouts}</dd>
+                <dd className="progress-caption">Активных недель: {data.activeWeeks} из {data.totalWeeks}</dd>
+              </div>
+              <div>
+                <dt>Рабочие подходы</dt>
+                <dd>{data.sets}</dd>
+                {data.workloadChange !== null && (
+                  <dd className="progress-caption">{percent(data.workloadChange)} к прошлому периоду</dd>
+                )}
+              </div>
+              <div>
+                <dt>Тоннаж</dt>
+                <dd>{VolumeLabel.short(data.volumeKg)}</dd>
+                <dd className="progress-caption">{VolumeLabel.overviewCaption(data.volumeKg, data.volumeUnknown)}</dd>
+              </div>
+              <div>
+                <dt>RIR указан</dt>
+                <dd>{data.knownRirSets} из {data.sets}</dd>
+                <dd className="progress-caption">
+                  {data.avgRir === null ? "Нет данных о запасе" : `Средний RIR: ${fmt(data.avgRir)}`}
+                </dd>
+              </div>
+            </dl>
+            <p className="progress-caption">
+              Разминка не входит в сводку. RIR — запас повторений.
+              {data.unknownRirSets > 0 && ` Пропуск не означает отказ. Без RIR: ${data.unknownRirSets}. Эти подходы учтены${data.knownRirSets ? ", но не входят в среднее" : ""}.`}
+            </p>
+          </div>
         ) : <p className="progress-caption">За этот период нет рабочих подходов.</p>}
         {period !== "all" && (data.workouts > 0 || data.previousWorkouts > 0) ? (
           <details
@@ -198,19 +231,30 @@ export default function ProgressOverview({
                       {data.volumeChange !== null ? percent(data.volumeChange) : "—"}
                     </span>
                   </div>
-                  <div className="progress-compare-row" role="row">
-                    <span role="rowheader">1ПМ</span>
-                    <span role="cell">{data.comparedLifts ? `${data.comparedLifts} упр.` : "—"}</span>
-                    <span role="cell">—</span>
-                    <span role="cell">
-                      {data.strengthChange !== null ? percent(data.strengthChange) : "—"}
-                    </span>
-                  </div>
                 </div>
               </div>
             ) : null}
           </details>
         ) : null}
+        {data.workouts > 0 && (
+          <div className="overview-calculations">
+            <h3>Расчёты за период</h3>
+            {period !== "all" && (
+              <div className="overview-strength-change">
+                <strong>Расчётный 1ПМ</strong>
+                <b>{data.strengthChange === null ? "—" : percent(data.strengthChange)}</b>
+                <p className="progress-caption">
+                  {data.comparedLifts
+                    ? `Среднее изменение лучших оценок к прошлому периоду · ${quantity(data.comparedLifts, "упражнение", "упражнения", "упражнений")}.`
+                    : "Для сравнения нужны оценки одного и того же упражнения в обоих периодах."}
+                </p>
+              </div>
+            )}
+            <AnalysisSection title="Объём по мышцам за период">
+              <PeriodMuscles current={data.current} timeZone={zone} now={summary.now} />
+            </AnalysisSection>
+          </div>
+        )}
       </section>
 
       {buckets.length ? (
@@ -238,19 +282,23 @@ export default function ProgressOverview({
         </>
       ) : null}
 
-      <StrengthTotalCard summary={total} bodyMassKg={bodyMassKg} onOpenLift={onStrength} />
+      <div className="overview-strength-history">
+        <h2>Сила за всё время</h2>
+        <p className="progress-caption">В каждом движении 1ПМ — оценка максимума на один повтор. Под оценкой — вес × повторы и дата из журнала.</p>
+        <StrengthTotalCard summary={total} bodyMassKg={bodyMassKg} onOpenLift={onStrength} />
+      </div>
 
       <section className="progress-analysis-accordion" aria-label="Дополнительный анализ">
         <AnalysisSection title="Дополнительный анализ" initiallyOpen={openAnalysis}>
           {coach}
         </AnalysisSection>
-        <AnalysisSection title="Разряд DOTS и прогноз целей" hint="Присед, жим, тяга">
+        <AnalysisSection title="Тренировочный DOTS и прогноз целей" hint="По расчётным 1ПМ: присед, жим, тяга">
           <StrengthForecastCard
             accountId={accountId}
             workouts={workouts}
             today={today}
             timeZone={zone}
-            bodyMassKg={bodyMassKg}
+            weighIns={weighIns}
             onOpenLift={onStrength}
           />
         </AnalysisSection>
@@ -264,7 +312,7 @@ export default function ProgressOverview({
             onOpenExerciseDetail={onOpenExerciseDetail}
           />
         </AnalysisSection>
-        <AnalysisSection title="Аудит гипертрофии" hint="Регионы мышц и безопасность">
+        <AnalysisSection title="Аудит гипертрофии" hint="Покрытие 18 областей по разметке упражнений">
           <HypertrophyAuditCard
             accountId={accountId}
             workouts={workouts}

@@ -1,7 +1,7 @@
-import type { RefObject } from "react";
+import { useState, useEffect, type RefObject } from "react";
 import { AnimatePresence, m } from "motion/react";
 import { RotateCcw, Trash2, X } from "lucide-react";
-import { WorkoutUndo } from "../../domain/WorkoutUndo";
+import type { WorkoutRemoval } from "../../domain/WorkoutUndo";
 import type { Draft } from "../../lib/draft";
 import type { RestTimerState } from "../../services/RestTimerService";
 import { WorkoutRestBar } from "./WorkoutRestBar";
@@ -9,17 +9,14 @@ import { WorkoutRestBar } from "./WorkoutRestBar";
 type Props = {
   dockRef: RefObject<HTMLDivElement | null>;
   draft: Draft;
-  removalKey: string;
   restSeconds: number;
   restLabel?: string | null;
   soundEnabled: boolean;
   reducedMotion: boolean | null;
-  toastPaused: boolean;
-  setToastPaused: (paused: boolean) => void;
   notificationState?: RestTimerState | null;
   onEnableNotifications?: () => void;
   onUpdate: (draft: Draft) => void;
-  onUndoError: (msg: string) => void;
+  onUndo: () => void;
   onShiftRest: (seconds: number) => void;
   onAnnounce: (text: string) => void;
 };
@@ -28,41 +25,54 @@ type Props = {
 export function WorkoutUndoDock({
   dockRef,
   draft,
-  removalKey,
   restSeconds,
   restLabel,
   soundEnabled,
   reducedMotion,
-  toastPaused,
-  setToastPaused,
   notificationState,
   onEnableNotifications,
   onUpdate,
-  onUndoError,
+  onUndo,
   onShiftRest,
   onAnnounce,
 }: Props) {
   const lastRemoval = draft.removals?.at(-1);
+  const [hidden, setHidden] = useState<WorkoutRemoval>();
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const toastPaused = hovered || focused;
+  const visible = lastRemoval && lastRemoval !== hidden;
+  // Only the shortcut expires. The last ten removals remain available from the workout menu.
+  useEffect(() => {
+    if (!visible || toastPaused) return;
+    const timer = window.setTimeout(() => setHidden(lastRemoval), 10_000);
+    return () => window.clearTimeout(timer);
+  }, [visible, lastRemoval, toastPaused]);
+  const dismiss = () => {
+    setHidden(lastRemoval);
+    setHovered(false);
+    setFocused(false);
+  };
 
   return (
     <div className="workout-dock" ref={dockRef}>
       <div className="workout-toast-region" role="region" aria-label="Уведомления тренировки">
         <AnimatePresence initial={false}>
-          {lastRemoval ? (
+          {visible ? (
             <m.div
               className={`workout-undo${toastPaused ? " is-paused" : ""}`}
-              key={removalKey}
+              key={lastRemoval.kind === "set" ? lastRemoval.set.id : lastRemoval.exercise.exerciseId}
               initial={reducedMotion ? false : { opacity: 0, y: 12, scale: 0.97 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={reducedMotion ? undefined : { opacity: 0, y: 10, scale: 0.97 }}
               transition={{ type: "spring", stiffness: 460, damping: 34 }}
               role="status"
-              onMouseEnter={() => setToastPaused(true)}
-              onMouseLeave={() => setToastPaused(false)}
-              onFocusCapture={() => setToastPaused(true)}
+              onPointerEnter={event => { if (event.pointerType === "mouse") setHovered(true); }}
+              onPointerLeave={() => setHovered(false)}
+              onFocusCapture={() => setFocused(true)}
               onBlurCapture={(e) => {
                 if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-                  setToastPaused(false);
+                  setFocused(false);
                 }
               }}
             >
@@ -76,7 +86,7 @@ export function WorkoutUndoDock({
                 <span className="workout-undo-sub">
                   {draft.removals!.length > 1
                     ? `В очереди ещё ${draft.removals!.length - 1} · можно вернуть`
-                    : "Исчезнет через 3 с · можно вернуть"}
+                    : "Можно вернуть и через меню ⋯"}
                 </span>
               </div>
               <div className="workout-undo-actions">
@@ -84,15 +94,7 @@ export function WorkoutUndoDock({
                   type="button"
                   className="workout-undo-btn"
                   aria-label="Отменить удаление"
-                  onClick={() => {
-                    try {
-                      setToastPaused(false);
-                      onUpdate(WorkoutUndo.restore(draft));
-                      onUndoError("");
-                    } catch (e) {
-                      onUndoError((e as Error).message);
-                    }
-                  }}
+                  onClick={() => { dismiss(); onUndo(); }}
                 >
                   <RotateCcw size={15} aria-hidden="true" />
                   <span>Вернуть</span>
@@ -101,10 +103,7 @@ export function WorkoutUndoDock({
                   type="button"
                   className="workout-undo-close"
                   aria-label="Скрыть уведомление"
-                  onClick={() => {
-                    setToastPaused(false);
-                    onUpdate({ ...draft, removals: [] });
-                  }}
+                  onClick={dismiss}
                 >
                   <X size={15} aria-hidden="true" />
                 </button>
@@ -134,7 +133,7 @@ export function WorkoutUndoDock({
               : { ...draft, pausedRest: rem, restUntil: null },
           )
         }
-        onSkip={() => onUpdate({ ...draft, restUntil: null, pausedRest: null })}
+        onSkip={() => onUpdate({ ...draft, restUntil: null, pausedRest: null, restSourceSetId: undefined, restFocus: undefined })}
         onAnnounce={onAnnounce}
       />
     </div>

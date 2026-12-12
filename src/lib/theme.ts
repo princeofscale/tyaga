@@ -14,11 +14,11 @@ export const THEMES: ThemeDef[] = [
   {
     id: "ember",
     name: "Коралл",
-    accent: "#e2441f",
-    accentHover: "#f2532e",
-    accentSubtle: "rgba(226, 68, 31, 0.14)",
-    accentGlow: "rgba(226, 68, 31, 0.34)",
-    onAccent: "#ffffff",
+    accent: "#ff7954",
+    accentHover: "#ff987b",
+    accentSubtle: "rgba(255, 121, 84, 0.14)",
+    accentGlow: "rgba(255, 121, 84, 0.34)",
+    onAccent: "#190d08",
   },
   {
     id: "cyan",
@@ -50,11 +50,11 @@ export const THEMES: ThemeDef[] = [
   {
     id: "violet",
     name: "Фиолетовый",
-    accent: "#8b5cf6",
-    accentHover: "#a78bfa",
-    accentSubtle: "rgba(139, 92, 246, 0.16)",
-    accentGlow: "rgba(139, 92, 246, 0.38)",
-    onAccent: "#ffffff",
+    accent: "#b18bff",
+    accentHover: "#c6a9ff",
+    accentSubtle: "rgba(177, 139, 255, 0.16)",
+    accentGlow: "rgba(177, 139, 255, 0.38)",
+    onAccent: "#110b20",
   },
   {
     id: "lime",

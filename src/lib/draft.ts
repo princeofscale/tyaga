@@ -17,6 +17,10 @@ export type Draft = {
   clock: { elapsedMs: number; runningSince: number | null };
   activity?: ClockActivity;
   idleReview?: boolean;
+  /** Opt-in within this workout only. An absent key never repeats effort. */
+  repeatRir?: boolean;
+  effortFloor?: number;
+  restSourceSetId?: string;
   restFocus?: { exerciseId: string; setId: string };
   restUntil: number | null;
   pausedRest: number | null;
@@ -139,6 +143,9 @@ export function parseDraft(text: string | null, mode: "restore" | "handoff" = "r
         elapsedMs: clockValid ? d.clock.elapsedMs : 0,
         runningSince: clockValid && Number.isFinite(d.clock.runningSince) ? d.clock.runningSince : null,
       },
+      repeatRir: d.repeatRir === true ? true : undefined,
+      effortFloor: typeof d.effortFloor === "number" && d.effortFloor >= 0 && d.effortFloor <= 10 ? d.effortFloor : undefined,
+      restSourceSetId: typeof d.restSourceSetId === "string" && d.restSourceSetId.length <= 80 ? d.restSourceSetId : undefined,
       restFocus:
         d.restFocus &&
         typeof d.restFocus.exerciseId === "string" &&

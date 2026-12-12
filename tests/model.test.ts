@@ -68,12 +68,14 @@ const legacy = (id: string, patch: Partial<SetEntry> = {}): Workout => ({
   exercises: [{ exerciseId: id, sets: [set(patch)] }],
 });
 
-test("working bench set has direct chest/triceps and separate shoulder assistance; warmup/undone are omitted", () => {
+test("working bench set credits chest directly and triceps/shoulders indirectly without changing anatomy", () => {
   const w = sample();
   w.exercises[0].sets.push(set({ warmup: true }), set({ done: false }));
   const loads = muscleLoad([w]);
   assert.equal(loads.find((m) => m.id === "chest")!.direct, 1);
-  assert.equal(loads.find((m) => m.id === "triceps")!.direct, 1);
+  assert.equal(loads.find((m) => m.id === "triceps")!.direct, 0);
+  assert.equal(loads.find((m) => m.id === "triceps")!.indirect, 1);
+  assert.equal(anatomicalLoad([w]).find((m) => m.id === "triceps-brachii")!.direct, 1);
   assert.equal(loads.find((m) => m.id === "shoulders")!.indirect, 1);
   assert.equal(loads.find((m) => m.id === "shoulders")!.total, 0);
   assert.equal(workingSets([w]), 1);

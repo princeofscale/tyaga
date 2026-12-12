@@ -55,8 +55,6 @@ export class ExerciseSwap {
         rir: null,
         warmup: false,
         done: false,
-        ...(timed ? { durationSeconds: 30 } : {}),
-        ...(assistance ? { assistanceKg: 0 } : {}),
       };
       const prior = previousWorking.length ? PreviousSets.pick(previousWorking, index) : undefined;
       return prior ? { ...base, ...PreviousSets.patch(prior, { timed, assistance }) } : base;

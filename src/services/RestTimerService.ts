@@ -4,6 +4,21 @@ import {
   type PluginListenerHandle,
 } from "@capacitor/core";
 import { ApiClient, ApiError } from "./ApiClient";
+import type { LockScreenCompletion, LockScreenPlan } from "../domain/LockScreenWorkout";
+
+export const lockSetPreference = {
+  key: (accountId: string) => `tyaga-lock-sets:${accountId}`,
+  enabled(accountId: string) {
+    try { return localStorage.getItem(this.key(accountId)) === "1"; }
+    catch { return false; }
+  },
+  set(accountId: string, value: boolean) {
+    if (value) localStorage.setItem(this.key(accountId), "1");
+    else localStorage.removeItem(this.key(accountId));
+  },
+};
+
+type LockSetScope = { accountId: string; workoutId?: string; startedAt?: number; discardEvents?: boolean };
 
 export type RestAction = {
   id: string;
@@ -24,6 +39,7 @@ export type RestTimerState = {
   action: RestAction | null;
   channel?: "android" | "web-push" | "web-local";
   pushSubscribed?: boolean;
+  lockSetsSupported?: boolean;
 };
 
 export type RestTimerCommand = {
@@ -43,6 +59,10 @@ export interface RestTimerBridge {
   disable(): Promise<RestTimerState>;
   clearSession?(accountId: string): Promise<void>;
   sync(command: RestTimerCommand): Promise<void>;
+  syncLockSets?(plan: LockScreenPlan): Promise<{ blocked: boolean }>;
+  getLockSetEvents?(scope: { accountId: string }): Promise<{ events: LockScreenCompletion[] }>;
+  acknowledgeLockSets?(scope: { accountId: string; ids: string[] }): Promise<void>;
+  clearLockSets?(scope: LockSetScope): Promise<void>;
   acknowledge(input: { id: string }): Promise<void>;
   openSettings(input: { kind: "notifications" | "exact" }): Promise<void>;
   test?: () => Promise<{ delivered: boolean; channel: string }>;
@@ -424,11 +444,32 @@ export class RestTimerService {
     return this.run(() => this.activeBridge().disable());
   }
 
-  clearSession(accountId: string) {
+  clearSession(accountId: string, discardEvents = false) {
     ++this.sequence;
-    return this.run(() => this.available()
-      ? this.native.sync({ accountId, workoutId: "", until: null })
-      : this.web.clearSession?.(accountId) ?? Promise.resolve());
+    return this.run(async () => {
+      if (!this.available()) return this.web.clearSession?.(accountId);
+      if ((await this.native.getState()).lockSetsSupported) {
+        await this.native.clearLockSets!({ accountId, discardEvents });
+      }
+      await this.native.sync({ accountId, workoutId: "", until: null });
+    });
+  }
+
+  // Called only after the installed native plugin advertises lockSetsSupported.
+  lockEvents(accountId: string) {
+    return this.run(() => this.native.getLockSetEvents!({ accountId }));
+  }
+
+  publishLockSets(plan: LockScreenPlan) {
+    return this.run(() => this.native.syncLockSets!(plan));
+  }
+
+  acknowledgeLockSets(accountId: string, ids: string[]) {
+    return this.run(() => this.native.acknowledgeLockSets!({ accountId, ids }));
+  }
+
+  clearLockSets(scope: LockSetScope) {
+    return this.run(() => this.native.clearLockSets!(scope));
   }
 
   sync(command: RestTimerCommand) {

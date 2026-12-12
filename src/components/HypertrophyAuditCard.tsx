@@ -4,6 +4,7 @@ import {
   REGION_META,
   type AuditedHypertrophyRegion,
 } from "../domain/BiomechanicsCatalogV3";
+import { dateWindowLabel, localDate, trailingWindow } from "../lib/calendar";
 import { BiomechanicsProfileStore } from "../domain/BiomechanicsProfile";
 import { HypertrophyAuditEngine } from "../domain/HypertrophyAuditEngine";
 import { JointGuardEngine, JointPainStore } from "../domain/JointGuardEngine";
@@ -151,21 +152,25 @@ export default function HypertrophyAuditCard({
         </div>
       </div>
 
+      <p className="tiny">
+        {effectiveSource === "week" ? `Последние 7 дней: ${dateWindowLabel(trailingWindow(today ?? localDate(new Date(), timeZone), 7))}.` : "План: рабочие подходы в шаблонах по назначенным дням недели, без разовых переносов."}
+        {report.unprofiledSets > 0 && ` Без региональной разметки: ${report.unprofiledSets} подх. Они не входят в этот расчёт.`}
+      </p>
       {report.totalSets === 0 ? (
         <div className="ha-empty">
           <Layers size={18} aria-hidden="true" />
           <span>
             {effectiveSource === "week"
-              ? "За последние 7 дней нет завершённых рабочих подходов. Запиши тренировку или переключись на «План»."
-              : "Добавь упражнения в программу — аудит проверит покрытие 18 регионов и нагрузку на суставы."}
+              ? "За этот период нет рабочих подходов с региональной разметкой."
+              : "Нет запланированных рабочих подходов с региональной разметкой."}
           </span>
         </div>
       ) : (
         <>
-          {/* Главная полоса: общий балл + 4 субиндекса */}
+          <p className="tiny">Справочная модель для 18 областей мышц. Баллы и веса упражнений заданы в каталоге. Они не измеряют рост мышц, утомление или риск травмы.</p>
           <div className="ha-score-grid">
             <div className={`ha-total-box ${scoreTone}`}>
-              <span className="ha-total-label">Индекс качества</span>
+              <span className="ha-total-label">Оценка модели</span>
               <strong className="ha-total-num">
                 {fmt(report.totalScore)}
                 <small>/100</small>
@@ -186,7 +191,7 @@ export default function HypertrophyAuditCard({
 
               <div className="ha-sub-row">
                 <div className="ha-sub-meta">
-                  <span>Стимул в растяжении (цель 45–70%)</span>
+                  <span>Акцент на растяжение (шкала модели: 45–70%)</span>
                   <b>{fmt(report.stretchStimulusShare)}%</b>
                 </div>
                 <div className="ha-bar" aria-hidden="true">
@@ -196,7 +201,7 @@ export default function HypertrophyAuditCard({
 
               <div className="ha-sub-row">
                 <div className="ha-sub-meta">
-                  <span>Эффективность стимула</span>
+                  <span>Соотношение стимула и утомления (SFR)</span>
                   <b>{fmt(report.averageSfr)} / 10</b>
                 </div>
                 <div className="ha-bar" aria-hidden="true">
@@ -206,8 +211,8 @@ export default function HypertrophyAuditCard({
 
               <div className="ha-sub-row">
                 <div className="ha-sub-meta">
-                  <span>Безопасность суставов</span>
-                  <b>{fmt(report.jointSafetyScore)}%</b>
+                  <span>Учёт отметок боли</span>
+                  <b>{fmt(report.jointSafetyScore)} / 100</b>
                 </div>
                 <div className="ha-bar is-safety" aria-hidden="true">
                   <span style={{ width: `${Math.min(100, report.jointSafetyScore)}%` }} />
@@ -241,7 +246,7 @@ export default function HypertrophyAuditCard({
           ) : (
             <div className="ha-perfect-banner">
               <CheckCircle2 size={16} aria-hidden="true" />
-              <span>Все 18 гипертрофических регионов закрыты выше порога MEV!</span>
+              <span>Все 18 областей достигли ориентиров модели.</span>
             </div>
           )}
 
@@ -250,7 +255,7 @@ export default function HypertrophyAuditCard({
             <div className="ha-recs">
               <div className="ha-section-label">
                 <ShieldCheck size={14} aria-hidden="true" />
-                <span>Топ-{report.recommendations.length} безопасных улучшений</span>
+                <span>Варианты для программы: {report.recommendations.length}</span>
               </div>
               <div className="ha-rec-list">
                 {report.recommendations.map((rec, idx) => {

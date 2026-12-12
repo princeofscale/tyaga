@@ -106,6 +106,9 @@ export function DeloadModal({
               <p className="tiny text-accent">{assessment.observedPatternNote}</p>
             ) : null}
             <p className="tiny">Индекс записанного объёма, не измерение усталости или восстановления.</p>
+            {assessment.unknownRirSets30d > 0 && (
+              <p className="tiny">Без RIR: {assessment.unknownRirSets30d} подх. Они входят в объём, но не в число подтверждённых отказов.</p>
+            )}
           </div>
         </div>
 

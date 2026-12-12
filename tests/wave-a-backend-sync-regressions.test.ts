@@ -330,6 +330,35 @@ test("PUT /api/bodyweight uses settings.timeZone when account.timeZone differs",
   assert.equal(putBw.status, 200, `Expected 200 for Kiritimati today ${kiritimatiToday}, got ${putBw.status}: ${JSON.stringify(putBw.data)}`);
 });
 
+test("settings API persists and resets muscle volume references only for their account", async () => {
+  const { d1 } = await freshDb();
+  const a = await registerClient(d1, "ref-a", "ref-a@test.local", "Алиса");
+  const b = await registerClient(d1, "ref-b", "ref-b@test.local", "Борис");
+  const chest = { mv: 3, mev: 7.5, mavLow: 11, mavHigh: 16, mrv: 24 };
+  const back = { mv: 3, mev: 5, mavLow: 8, mavHigh: 14, mrv: 18 };
+  const aBase = { ...DEFAULT_SETTINGS, goals: { ...DEFAULT_SETTINGS.goals, chest: 9 }, restSeconds: 120, revision: 0 };
+  const create = { ...aBase, volumeReferences: { chest, back } };
+  const saved = await a.call("/api/settings", "PUT", create);
+  assert.equal(saved.status, 200);
+  assert.deepEqual((await a.call("/api/data")).data.settings.volumeReferences, { chest, back });
+  assert.equal((await a.call("/api/settings", "PUT", create)).data.settings.revision, saved.data.settings.revision);
+  assert.equal((await b.call("/api/data")).data.settings.volumeReferences, undefined);
+  assert.equal((await b.call("/api/settings", "PUT", { ...DEFAULT_SETTINGS, volumeReferences: { back }, revision: 0 })).status, 200);
+  const invalid = await a.call("/api/settings", "PUT", { ...saved.data.settings, volumeReferences: { chest: { ...chest, mrv: 5 } } });
+  assert.equal(invalid.status, 400);
+  assert.deepEqual((await a.call("/api/data")).data.settings, saved.data.settings);
+  const one = await a.call("/api/settings", "PUT", { ...saved.data.settings, volumeReferences: { back } });
+  assert.equal(one.status, 200);
+  assert.equal((await a.call("/api/settings", "PUT", { ...saved.data.settings, volumeReferences: {} })).status, 409);
+  const reset = await a.call("/api/settings", "PUT", { ...one.data.settings, volumeReferences: {} });
+  assert.equal(reset.status, 200);
+  const reloaded = (await a.call("/api/data")).data.settings;
+  assert.equal(Object.hasOwn(reloaded, "volumeReferences"), false);
+  assert.deepEqual(reloaded.goals, aBase.goals);
+  assert.equal(reloaded.restSeconds, 120);
+  assert.deepEqual((await b.call("/api/data")).data.settings.volumeReferences, { back });
+});
+
 test("Device sessions slide expires_at on activity so Android offline users are not locked out", async () => {
   const { sqlDb, d1 } = await freshDb();
   const device = await registerClient(d1, "device", "me@tyaga.app", "Атлет", "UTC");

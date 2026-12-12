@@ -8,15 +8,16 @@ import { LAID_V2_WAVE_RIR } from "./laidDupData";
 import { LaidDupPlan, type LaidDay } from "./LaidDupPlan";
 import { MuscleParticipation } from "./MuscleParticipation";
 import { OneRepMaxFormulas } from "./OneRepMaxFormulas";
+import { resolveMuscleMapping, targetVolumeRoles } from "./TargetVolumeRoles";
 import { TrainingVolume } from "./TrainingVolume";
 
 export type MovementLoadClass = "axial_compound" | "compound" | "isolation";
 
 export interface SetBiomechanics {
   loadClass: MovementLoadClass;
-  stimulus: number;
-  fatigueCost: number;
-  sfr: number;
+  stimulus: number | null;
+  fatigueCost: number | null;
+  sfr: number | null;
   repZone: "strength" | "hypertrophy" | "endurance";
   isHard: boolean;
   isFailure: boolean;
@@ -37,8 +38,11 @@ export interface ZoneBiomechanics {
   muscleName: string;
   directSets: number;
   indirectSets: number;
-  /** Эффективные стимулирующие подходы с учётом RIR и диапазона повторений (прямые + 0,5 × помощь). */
-  effectiveSets: number;
+  /** Сумма модели по строкам с RIR (1 × прямые + 0,5 × помощь). Без таких строк — null, не ноль. */
+  effectiveSets: number | null;
+  /** Количество физических строк, включая помогающие без множителя; сумма равна directSets + indirectSets. */
+  knownRirSets: number;
+  unknownRirSets: number;
   hardSets: number;
   failureSets: number;
   junkSets: number;
@@ -49,7 +53,9 @@ export interface WeeklyBiomechanicsReport {
   startDate: string;
   endDate: string;
   workingSets: number;
-  effectiveSetsTotal: number;
+  /** Сумма модельного стимула по строкам с RIR; без них — null. Подход учитывается один раз, не по числу зон. */
+  effectiveSetsTotal: number | null;
+  knownRirSets: number;
   /** Отдельный слой: подходы по честным диапазонам RIR (0–2 / 3–4 / 5+ / без RIR). */
   rirBands: {
     high: number;
@@ -105,6 +111,8 @@ const AXIAL_FAMILIES = new Set(["squat", "hip-hinge", "spinal-extension"]);
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 const round2 = (n: number) => Math.round(n * 100) / 100;
+// Подход даёт сотые по модели усилия, а помогающая группа получает половину этого вклада.
+const stimulusSubtotal = (sum: number, knownRows: number) => knownRows ? Math.round(sum * 1000) / 1000 : null;
 
 /**
  * Биомеханический движок анализа нагрузки.
@@ -141,8 +149,9 @@ export class BiomechanicsEngine {
   static setProfile(entry: WorkoutExercise, set: SetEntry, exercise = exerciseForEntry(entry)): SetBiomechanics {
     const loadClass = this.loadClass(exercise);
     const effort = OneRepMaxFormulas.setEffortProfile(set.reps, set.rir);
-    const fatigueCost = round2(effort.fatigue * this.systemicFactor(loadClass));
-    const sfr = fatigueCost > 0 ? round2(effort.stimulus / fatigueCost) : 0;
+    const fatigueCost = effort.fatigue === null ? null : round2(effort.fatigue * this.systemicFactor(loadClass));
+    const sfr = effort.stimulus !== null && fatigueCost !== null && fatigueCost > 0
+      ? round2(effort.stimulus / fatigueCost) : null;
     const factor =
       exercise?.recording.loadMode === "machine_stack"
         ? TrainingVolume.machineEffectiveFactor(entry)
@@ -234,13 +243,10 @@ export class BiomechanicsEngine {
     let sfrSum = 0;
 
     for (const fact of facts) {
-      const exercise =
-        options.mapping === "current"
-          ? exerciseById(fact.entry.exerciseId)
-          : fact.exercise;
+      const exercise = resolveMuscleMapping(fact, options.mapping);
       const profile = this.setProfile(fact.entry, fact.set, exercise);
-      effectiveSetsTotal += profile.stimulus;
-      sfrSum += profile.sfr;
+      if (profile.stimulus !== null) effectiveSetsTotal += profile.stimulus;
+      if (profile.sfr !== null) sfrSum += profile.sfr;
       const isDurationSet =
         exercise?.recording.type === "duration" ||
         (typeof fact.set.durationSeconds === "number" && fact.set.durationSeconds > 0);
@@ -266,32 +272,23 @@ export class BiomechanicsEngine {
       }
 
       if (!exercise) continue;
-      const primary =
-        !exercise.primary.length && exercise.custom?.declaredZones?.length
-          ? exercise.custom.declaredZones
-          : exercise.primary;
-      const secondary = exercise.secondary.filter((z) => !primary.includes(z));
-
-      for (const z of primary) {
-        const bucket = zoneMap.get(z);
-        if (!bucket) continue;
-        bucket.directSets += 1;
-        bucket.effectiveSets += profile.stimulus;
-        if (profile.isHard) bucket.hardSets += 1;
-        if (profile.isFailure) bucket.failureSets += 1;
-        if (profile.isJunk) bucket.junkSets += 1;
+      const targets = targetVolumeRoles(exercise);
+      const credit = (zone: Muscle, weight: 1 | 0.5) => {
+        const bucket = zoneMap.get(zone);
+        if (!bucket) return;
+        if (weight === 1) bucket.directSets++;
+        else bucket.indirectSets++;
+        if (profile.stimulus !== null) bucket.effectiveSets += profile.stimulus * weight;
+        if (profile.isHard) bucket.hardSets += weight;
+        if (profile.isFailure) bucket.failureSets += weight;
+        if (profile.isJunk) bucket.junkSets += weight;
         if (fact.set.rir !== null) {
           bucket.rirSum += fact.set.rir;
-          bucket.rirCount += 1;
+          bucket.rirCount++;
         }
-      }
-      for (const z of secondary) {
-        const bucket = zoneMap.get(z);
-        if (!bucket) continue;
-        bucket.indirectSets += 1;
-        bucket.effectiveSets += profile.stimulus * 0.5;
-        if (profile.isHard) bucket.hardSets += 0.5;
-      }
+      };
+      for (const zone of targets.primary) credit(zone, 1);
+      for (const zone of targets.secondary) credit(zone, 0.5);
 
       const rev = options.mapping === "current" ? 1 : (fact.entry.muscleModelRevision ?? 1);
       const roles = MuscleParticipation.roles(exercise, rev);
@@ -329,7 +326,9 @@ export class BiomechanicsEngine {
         muscleName: m.name,
         directSets: b.directSets,
         indirectSets: b.indirectSets,
-        effectiveSets: round1(b.effectiveSets),
+        effectiveSets: stimulusSubtotal(b.effectiveSets, b.rirCount),
+        knownRirSets: b.rirCount,
+        unknownRirSets: b.directSets + b.indirectSets - b.rirCount,
         hardSets: round1(b.hardSets),
         failureSets: b.failureSets,
         junkSets: b.junkSets,
@@ -340,20 +339,22 @@ export class BiomechanicsEngine {
     const signals: BiomechanicsSignal[] = [];
     const workingSets = facts.length;
     if (workingSets > 0) {
-      if (rirCountAll >= 4 && failureSets / rirCountAll >= 0.45) {
+      // Порог недели подтверждён даже если ни один из подходов без RIR его не достигал.
+      // Это нижняя граница доли, а не предположение об усилии в неизвестных подходах.
+      if (rirCountAll >= 4 && failureSets / workingSets >= 0.45) {
         signals.push({
           id: "high-failure-ratio",
           severity: "warn",
-          title: "Много подходов в отказ (RIR 0)",
-          detail: `${failureSets} из ${rirCountAll} подходов с RIR сделаны в отказ. Держи базу в RIR 1–2 — стимул почти тот же, а восстановление заметно быстрее.`,
+          title: "Подходы до отказа (RIR 0)",
+          detail: `${failureSets} из ${rirCountAll} подходов с указанным RIR выполнены до отказа.${unknownRirSets ? ` Без RIR: ${unknownRirSets}.` : ""}`,
         });
       }
-      if (rirCountAll >= 4 && junkSets / rirCountAll >= 0.25) {
+      if (rirCountAll >= 4 && junkSets / workingSets >= 0.25) {
         signals.push({
           id: "junk-volume",
           severity: "info",
-          title: "Много лёгких подходов (RIR 5+)",
-          detail: `${junkSets} подх. с запасом 5+ повторений дают более низкий стимул в среднем, чем RIR 0–3. Если это не разгрузка и не техническая работа — добавь вес или 2–3 повтора.`,
+          title: "Подходы с большим запасом (RIR 5+)",
+          detail: `${junkSets} из ${rirCountAll} подходов с указанным RIR выполнены с запасом не менее 5 повторений.${unknownRirSets ? ` Без RIR: ${unknownRirSets}.` : ""} Разминочные подходы не включены.`,
         });
       }
       if (axialHardSets >= 18) {
@@ -391,21 +392,14 @@ export class BiomechanicsEngine {
           detail: "Для икроножной нужен вариант на прямых коленях — подъём на носки стоя.",
         });
       }
-      if (!signals.length && rirCountAll >= 3) {
-        signals.push({
-          id: "balanced-week",
-          severity: "ok",
-          title: "Хороший баланс стимула и усталости",
-          detail: `Средний RIR ${round1(rirSumAll / rirCountAll)}, эффективный объём ${round1(effectiveSetsTotal)} подх. — нагрузка распределена ровно.`,
-        });
-      }
     }
 
     return {
       startDate,
       endDate,
       workingSets,
-      effectiveSetsTotal: round1(effectiveSetsTotal),
+      effectiveSetsTotal: stimulusSubtotal(effectiveSetsTotal, rirCountAll),
+      knownRirSets: rirCountAll,
       rirBands,
       structuralLoadSets: round1(structuralLoadSets),
       hardSets,
@@ -414,7 +408,7 @@ export class BiomechanicsEngine {
       unknownRirSets,
       avgRir: rirCountAll ? round1(rirSumAll / rirCountAll) : null,
       axialHardSets,
-      avgSfr: workingSets ? round2(sfrSum / workingSets) : null,
+      avgSfr: rirCountAll ? round2(sfrSum / rirCountAll) : null,
       repZones,
       zones,
       chestHeads,

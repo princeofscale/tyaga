@@ -6,7 +6,7 @@ import { BiomechanicsProfileStore } from "../domain/BiomechanicsProfile";
 import { DateText } from "../domain/DateText";
 import { SessionComparison } from "../domain/SessionComparison";
 import { SessionReport } from "../domain/SessionReport";
-import { fmt, type Workout, type Settings } from "../lib/model";
+import { fmt, localDate, type Workout, type Settings } from "../lib/model";
 import type { AccountProfile } from "../lib/account";
 import { useStorageRevision } from "../lib/useNow";
 import Modal from "./Modal";
@@ -33,46 +33,28 @@ export default function SessionInsights({
     [workout, allWorkouts, settings.timeZone],
   );
 
-  const recoveryImpact = useMemo(() => {
+  const loadImpact = useMemo(() => {
     void bioRev;
     const priorPool =
       allWorkouts && allWorkouts.length > 0
         ? allWorkouts.filter((w) => w.id !== workout.id)
         : [];
-    const pool = [...priorPool, workout];
+    const zone = settings.timeZone ?? workout.timeZone;
+    const recorded = MuscleReadiness.recordedTime(workout, zone);
+    const at = recorded === null ? undefined : new Date(recorded);
+    const day = at ? localDate(at, zone) : workout.date;
+    const pool = MuscleReadiness.journalThrough([...priorPool, workout], day, zone, at);
     const deloadV2 = DeloadEngine.evaluateV2(pool, {
-      today: workout.date,
-      timeZone: settings.timeZone,
+      today: day,
+      now: at ?? new Date(`${day}T12:00:00Z`),
+      timeZone: zone,
       isLongLimbed: BiomechanicsProfileStore.read(undefined, account?.id).longLevers,
       currentBodyweightKg: account?.bodyMassKg ?? 75,
     });
-    const beforeReadiness = MuscleReadiness.fromWorkoutsV2(priorPool, workout.date, settings.timeZone);
-    const beforeById = new Map(beforeReadiness.map((m) => [m.id, m]));
-    const readinessV2 = MuscleReadiness.fromWorkoutsV2(pool, workout.date, settings.timeZone);
-    const fatigued = readinessV2
-      .filter((m) => {
-        const prev = beforeById.get(m.id);
-        return (
-          m.hasRecentLoad &&
-          m.readinessPct < 75 &&
-          (!prev || !prev.hasRecentLoad || m.fatigueLoad > prev.fatigueLoad)
-        );
-      })
-      .sort((a, b) => a.readinessPct - b.readinessPct)
-      .slice(0, 3);
-    return {
-      axialPct: Math.min(130, Math.round(deloadV2.axialUtilization * 100)),
-      localPct: Math.min(130, Math.round(deloadV2.localUtilization * 100)),
-      statusLabel:
-        deloadV2.status === "pain_reported"
-          ? "Отметки боли"
-          : deloadV2.status === "deload_recommended"
-            ? "Сигналы нагрузки"
-            : deloadV2.status === "productive_overreach"
-              ? "Высокая нагрузка"
-              : "В норме",
-      fatigued,
-    };
+    const touched = new Set(MuscleReadiness.fromWorkoutsV2([workout], day, zone, at)
+      .filter((g) => g.hasRecentLoad).map((g) => g.id));
+    const recent = MuscleReadiness.fromWorkoutsV2(pool, day, zone, at).filter((g) => touched.has(g.id));
+    return { day, recent, axial: deloadV2.ewmaAxial, local: deloadV2.ewmaLocal, hasEwma: deloadV2.workouts35d > 0, unknownRir: deloadV2.unknownRirSets35d };
   }, [allWorkouts, workout, settings.timeZone, account?.bodyMassKg, account?.id, bioRev]);
 
   const shareSummary = async () => {
@@ -199,21 +181,25 @@ export default function SessionInsights({
         )}
       </div>
 
-      <div className="session-v2-impact" aria-label="Влияние тренировки на восстановление">
+      <section className="session-v2-impact" aria-label="Записанная нагрузка на дату тренировки">
         <div className="session-v2-impact-head">
-          <span>
-            <Activity size={14} aria-hidden="true" />
-            Нагрузка EWMA: осевая <b>{recoveryImpact.axialPct}%</b> · локальная <b>{recoveryImpact.localPct}%</b>
-          </span>
-          <span className="session-v2-impact-pill">{recoveryImpact.statusLabel}</span>
+          <span><Activity size={14} aria-hidden="true" /> Нагрузка по журналу на {DateText.day(loadImpact.day)}</span>
         </div>
-        {recoveryImpact.fatigued.length > 0 ? (
-          <p className="session-v2-impact-muscles">
-            Ушли в восстановление:{" "}
-            {recoveryImpact.fatigued.map((m) => `${m.label.toLowerCase()} (${m.readinessPct}%)`).join(" · ")}
-          </p>
-        ) : null}
-      </div>
+        {loadImpact.hasEwma ? <p className="tiny">Сглаженная нагрузка (EWMA): осевая {fmt(loadImpact.axial)}, локальная {fmt(loadImpact.local)} усл. ед.{loadImpact.unknownRir > 0 ? ` Без RIR: ${loadImpact.unknownRir} подх. (множитель 1).` : ""}</p> : null}
+        {loadImpact.recent.length > 0 ? (
+          <details>
+            <summary>Задействованные группы · индекс за последние 10 суток</summary>
+            {loadImpact.recent.map((g) => (
+              <p key={g.id} className="session-v2-impact-muscles">
+                <b>{g.label}</b> · {MuscleReadiness.describeSets(g)} · {MuscleReadiness.describeExposure(g)}
+                {g.residualLoadIndex !== null ? ` · индекс ${fmt(g.residualLoadIndex)} усл. ед.` : " · динамический индекс не рассчитан"}
+                {g.imputedRirSets10d > 0 ? ` · без RIR: ${g.imputedRirSets10d} подх. (множитель 1)` : ""}
+              </p>
+            ))}
+            <p className="tiny">Индекс включает историю на дату сессии. Стабилизация учитывается отдельно; это не измерение восстановления.</p>
+          </details>
+        ) : <p className="tiny">Нет данных по мышечным группам этой сессии.</p>}
+      </section>
 
       {comparison ? (
         <section className="session-compare" aria-label="Сравнение с прошлой тренировкой">

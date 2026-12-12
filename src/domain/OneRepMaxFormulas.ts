@@ -187,42 +187,40 @@ export class OneRepMaxFormulas {
     return { value, confidence, effectiveReps };
   }
   /**
-   * Вклад одного рабочего подхода в гипертрофический стимул и локальную/системную усталость
-   * в зависимости от повторений и запаса до отказа (RIR).
-   * - RIR 0..2: полный стимул (0,95–1,0), но RIR 0 стоит на 35% больше усталости (хуже SFR).
-   * - RIR 3: 0,85 стимула при умеренной усталости.
-   * - RIR 4: 0,65 (умеренный/разгрузочный режим); RIR 5+: 0,35 (малостимулирующий / «мусорный» объём).
-   * - Повторы 5..30: полный гипертрофический диапазон (1,0); 1..4: 0,75 гипертрофии (акцент на силу); >30: 0,65.
+   * Эвристика для сравнения записанных подходов, не измерение гипертрофии, восстановления или ценности работы на силу.
+   * Без RIR доступен лишь диапазон повторений; стимул и цена усилия не оцениваются.
+   * При известном RIR 0–2 множитель стимула 0,95–1; при 3 / 4 / 5+ — 0,85 / 0,65 / 0,35.
+   * По повторениям множитель равен 0,75 для 1–4, 1 для 5–30 и 0,65 выше 30.
    */
   static setEffortProfile(reps: number, rir: number | null): {
-    stimulus: number;
-    fatigue: number;
+    stimulus: number | null;
+    fatigue: number | null;
     repZone: "strength" | "hypertrophy" | "endurance";
   } {
     const repZone = reps <= 5 ? "strength" : reps <= 15 ? "hypertrophy" : "endurance";
+    if (rir === null || !Number.isFinite(rir) || rir < 0 || rir > 10) {
+      return { repZone, stimulus: null, fatigue: null };
+    }
     const repFactor = reps >= 5 && reps <= 30 ? 1 : reps < 5 ? 0.75 : 0.65;
-    let rirStimulus = 0.9;
-    let rirFatigue = 1.0;
-    if (rir !== null && Number.isFinite(rir)) {
-      if (rir <= 0) {
-        rirStimulus = 1.0;
-        rirFatigue = 1.35;
-      } else if (rir <= 1) {
-        rirStimulus = 1.0;
-        rirFatigue = 1.15;
-      } else if (rir <= 2) {
-        rirStimulus = 0.95;
-        rirFatigue = 1.0;
-      } else if (rir <= 3) {
-        rirStimulus = 0.85;
-        rirFatigue = 0.85;
-      } else if (rir <= 4) {
-        rirStimulus = 0.65;
-        rirFatigue = 0.65;
-      } else {
-        rirStimulus = 0.35;
-        rirFatigue = 0.45;
-      }
+    let rirStimulus: number, rirFatigue: number;
+    if (rir === 0) {
+      rirStimulus = 1.0;
+      rirFatigue = 1.35;
+    } else if (rir <= 1) {
+      rirStimulus = 1.0;
+      rirFatigue = 1.15;
+    } else if (rir <= 2) {
+      rirStimulus = 0.95;
+      rirFatigue = 1.0;
+    } else if (rir <= 3) {
+      rirStimulus = 0.85;
+      rirFatigue = 0.85;
+    } else if (rir <= 4) {
+      rirStimulus = 0.65;
+      rirFatigue = 0.65;
+    } else {
+      rirStimulus = 0.35;
+      rirFatigue = 0.45;
     }
     return {
       stimulus: Math.round(repFactor * rirStimulus * 100) / 100,

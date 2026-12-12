@@ -560,7 +560,7 @@ export function buildExerciseSpec(
         rirLabel: "Топ RIR 1–3 · раб. RIR 1,5–3",
         restLabel: "2,5–3 мин",
         restSeconds: 180,
-        note: "Волновая схема DUP v2: H / M / S разнесены в шахматном порядке без перегрузки ЦНС",
+        note: "Волновая схема DUP v2: дни H / M / S чередуются по плану",
         added: false,
         ...(resolvedLiftId !== originalLiftId ? { replacedFrom: originalLiftId } : {}),
       };

@@ -26,6 +26,7 @@ export default function DailyVolumeChart({
       value: volumeSummary(
         workouts.filter((w) => w.date === date),
         "all",
+        { timeZone },
       ).total,
     };
   });

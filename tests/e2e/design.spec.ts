@@ -57,6 +57,7 @@ async function preview(page: Page, authenticated = true, savedTheme?: string) {
         contentType: "application/json",
         body: JSON.stringify(value),
       });
+    if (path === "/api/friends/status" && method === "PUT") return json({ ok: true });
     if (path === "/api/auth/session" && method === "GET")
       return json({ registered: true, profile: signedIn ? profile : null });
     if (path === "/api/data" && method === "GET")
@@ -258,6 +259,33 @@ test("profile contract, saved colors and all desktop navigation remain functiona
   clean();
 });
 
+test.describe("Сенсорный телефон", () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test("Из плана открывается один подход с пустым фактическим RIR", async ({ page }) => {
+    const clean = await preview(page);
+    await page.goto("/");
+    await ready(page);
+    await page.getByRole("button", { name: "Начать тренировку", exact: true }).tap();
+    const row = page.getByRole("region", { name: "Текущий подход" });
+    const fields = row.locator(".gym-set-fields");
+    const record = row.locator(".gym-set-check");
+    await expect(fields).toHaveCount(1);
+    await expect(fields.getByLabel(/, RIR$/)).toHaveValue("");
+    await expect(fields.getByLabel(/, повторы$/)).toHaveValue(/^[1-9]/);
+    await expect(record).toHaveText("Записать подход");
+    await expect(record).toBeInViewport({ ratio: 1 });
+    await noOverflow(page);
+    await shot(page, "gym-390", false);
+    await record.tap();
+    await expect(page.getByRole("region", { name: "Таймер отдыха" })).toBeVisible();
+    await expect(fields.getByLabel(/, подход 2, RIR$/)).toHaveValue("");
+    await noOverflow(page);
+    await shot(page, "gym-rest-390", false);
+    clean();
+  });
+});
+
 test("mobile tool dialogs and workout inputs retain their exact set targets", async ({
   page,
 }) => {
@@ -303,7 +331,7 @@ test("mobile tool dialogs and workout inputs retain their exact set targets", as
   await weights.first().fill("60");
   await expect(dock).toHaveCount(1);
   expect(await rowBox()).toEqual(beforeFocus);
-  // Раунд 1 (R01-REQ04): нетронутые строки ниже берут набранное, а также шаги веса, RIR и «прошлый результат».
+  // Раунд 1 (R01-REQ04): нетронутые строки берут вес, но не усилие без явного выбора.
   await expect(weights.nth(1)).toHaveValue("60");
   await dock.getByRole("button", { name: "+2.5", exact: true }).click();
   await expect(weights.first()).toHaveValue("62.5");
@@ -314,7 +342,7 @@ test("mobile tool dialogs and workout inputs retain their exact set targets", as
     .getByRole("button", { name: "0", exact: true })
     .click();
   await expect(rirs.first()).toHaveValue("0");
-  await expect(rirs.nth(1)).toHaveValue("0");
+  await expect(rirs.nth(1)).toHaveValue("");
   await first.locator(".set-check").first().focus();
   await page.keyboard.press("Tab");
   await expect(dock.locator(".stepper-btn").first()).toBeFocused();

@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
-import { Activity, ChevronDown, Flame, ShieldCheck, Sparkles, Zap } from "lucide-react";
+import { Activity, ChevronDown, Flame, Sparkles, Zap } from "lucide-react";
 import { WorkoutPreview, type PreviewMuscleImpact } from "../domain/WorkoutPreview";
-import { fmt, localDate, type Muscle, type Workout } from "../lib/model";
+import { MuscleReadiness } from "../domain/MuscleReadiness";
+import { dateWindowLabel, fmt, type Muscle, type Settings, type Workout } from "../lib/model";
 import { useLiveClock, useStorageRevision } from "../lib/useNow";
 
 type BodyMap = ReturnType<typeof WorkoutPreview.analyze>["bodyMap"];
@@ -89,6 +90,7 @@ export default function WorkoutPreviewCard({
   now,
   accountId,
   bodyMassKg,
+  volumeReferences,
   selectedMuscle = null,
   onSelectMuscle,
 }: {
@@ -99,13 +101,14 @@ export default function WorkoutPreviewCard({
   now?: Date;
   accountId?: string;
   bodyMassKg?: number | null;
+  volumeReferences?: Settings["volumeReferences"];
   selectedMuscle?: Muscle | null;
   onSelectMuscle?: (muscle: Muscle | null) => void;
 }) {
   const [showAllMuscles, setShowAllMuscles] = useState(false);
   const liveNow = useLiveClock();
   const bioRev = useStorageRevision(["tyaga:biomechanics-profile-change"]);
-  const effectiveNow = now ?? (localDate(liveNow, timeZone) === today ? liveNow : undefined);
+  const effectiveNow = now ?? liveNow;
 
   const analysis = useMemo(() => {
     void bioRev;
@@ -113,64 +116,52 @@ export default function WorkoutPreviewCard({
       bodyMassKg,
       now: effectiveNow,
       accountId,
+      volumeReferences,
     });
-  }, [planned, history, today, timeZone, bodyMassKg, effectiveNow, accountId, bioRev]);
+  }, [planned, history, today, timeZone, bodyMassKg, effectiveNow, accountId, volumeReferences, bioRev]);
 
-  if (analysis.muscles.length === 0) return null;
+  if (analysis.muscles.length === 0 && analysis.plannedStabilization.length === 0) return null;
 
   const visibleMuscles = showAllMuscles ? analysis.muscles : analysis.muscles.slice(0, 4);
   const hiddenCount = analysis.muscles.length - visibleMuscles.length;
 
   return (
-    <div className="wprev-card" aria-label="Превью тренировки: мышцы и недельный объём">
+    <div className="wprev-card" aria-label="Превью тренировки: последние 7 дней и план">
       <div className="wprev-top">
         <MiniBodySilhouette bodyMap={analysis.bodyMap} />
         <div className="wprev-summary">
           <div className="wprev-eyebrow">
             <Sparkles size={13} aria-hidden="true" />
-            <span>Превью нагрузки</span>
+            <span>Последние 7 дней + план: {dateWindowLabel(analysis.weekWindow)}</span>
           </div>
           <div className="wprev-chips">
             <span className={`wprev-chip tier-${analysis.axialTier}`}>
               <Activity size={13} aria-hidden="true" />
-              Осевая {analysis.axialBeforePct}% → {analysis.axialAfterPct}%
+              Осевая EWMA: {analysis.axialBefore === null ? "нет записей" : fmt(analysis.axialBefore)} → {fmt(analysis.axialAfter)} усл. ед.
             </span>
             {analysis.estimatedTonnageKg >= 400 ? (
               <span className="wprev-chip">
                 <Zap size={13} aria-hidden="true" />
-                ~{fmt(Math.round(analysis.estimatedTonnageKg / 100) / 10)} т
+                Свободные веса: ~{fmt(Math.round(analysis.estimatedTonnageKg / 100) / 10)} т
                 {analysis.tonnageComparison ? ` · ${analysis.tonnageComparison}` : ""}
               </span>
             ) : (
               <span className="wprev-chip">
                 <Flame size={13} aria-hidden="true" />
-                ~{analysis.estKcal} ккал · база {analysis.compoundSharePct}%
+                {bodyMassKg && bodyMassKg > 0 ? `Оценка: ~${analysis.estKcal} ккал` : `План: ${analysis.workingSets} рабочих подх.`}
               </span>
             )}
-            <span
-              className={`wprev-chip${
-                !analysis.hasTargetReadinessData
-                  ? ""
-                  : analysis.lowestTargetReadiness
-                    ? " is-caution"
-                    : " is-ready"
-              }`}
-            >
-              <ShieldCheck size={13} aria-hidden="true" />
-              {!analysis.hasTargetReadinessData
-                ? "Нет данных по готовности"
-                : analysis.lowestTargetReadiness
-                  ? `${analysis.lowestTargetReadiness.name} ${analysis.lowestTargetReadiness.pct}%`
-                  : `Индекс целевых · ${analysis.avgTargetReadinessPct}%`}
-            </span>
           </div>
           <p className="wprev-sub">
-            {analysis.axialTierLabel} · ~{analysis.estKcal} ккал · база {analysis.compoundSharePct}%
+            {analysis.axialTierLabel}. Объём: записи за 7 дней без этой сессии → если добавить весь план к этому окну.
           </p>
+          {analysis.recordedUnknownRir + analysis.plannedUnknownRir > 0 && (
+            <p className="wprev-sub">Осевая EWMA без RIR: в записях {analysis.recordedUnknownRir}, в плане {analysis.plannedUnknownRir} подх. Для них взят множитель 1.</p>
+          )}
         </div>
       </div>
 
-      <div className="wprev-muscles" role="list" aria-label="Вклад в недельный объём по мышцам">
+      <div className="wprev-muscles" role="list" aria-label="Дробный объём: факт и прогноз по группам">
         {visibleMuscles.map((m) => {
           const scaleMax = Math.max(m.mrv, m.afterSets, 12);
           const beforePct = Math.min(100, (m.beforeSets / scaleMax) * 100);
@@ -206,14 +197,11 @@ export default function WorkoutPreviewCard({
                 <span className="wprev-muscle-name">
                   <b>{m.name}</b>
                   {m.role === "secondary" ? <small>помощь</small> : null}
-                  {m.hasReadinessData && m.readinessPct < 75 ? (
-                    <small className="is-tired">{m.readinessPct}%</small>
-                  ) : null}
                 </span>
                 <span className="wprev-muscle-nums">
                   <em className="wprev-added">+{fmt(m.addedSets)}</em>
                   <span>
-                    {fmt(m.beforeSets)} → <b>{fmt(m.afterSets)}</b>/{m.mavHigh}
+                    факт {fmt(m.beforeSets)} → <b>прогноз {fmt(m.afterSets)}</b> экв. подх.
                   </span>
                   <span className={`wprev-phase ${phaseTone(m.phaseAfter)}`}>
                     {m.phaseLabelAfter}
@@ -229,13 +217,29 @@ export default function WorkoutPreviewCard({
                 <span
                   className="wprev-bar-mev"
                   style={{ left: `${mevPct}%` }}
-                  title={`MEV ${m.mev} подх./нед`}
                 />
               </div>
+              <span className="wprev-sub">План: {m.directAdded} прям. + 0,5 × {m.indirectAdded} косв. · ориентиры: MEV {fmt(m.mev)}, MAV {fmt(m.mavLow)}–{fmt(m.mavHigh)}, MRV {fmt(m.mrv)}</span>
             </div>
           );
         })}
       </div>
+
+      {analysis.plannedStabilization.length > 0 ? (
+        <p className="wprev-sub">Стабилизация по плану (не входит в дробный объём): {analysis.plannedStabilization.map((g) => `${g.label} — ${g.sets} подх.`).join("; ")}.</p>
+      ) : null}
+      <details className="wprev-history">
+        <summary>Недавняя нагрузка целевых групп · факт за последние 10 суток</summary>
+        <p className="tiny">Только записи, без этого плана. Индекс учитывает динамическую работу, но не измеряет восстановление.</p>
+        {analysis.targetHistory.map((g) => (
+          <p key={g.id} className="wprev-sub">
+            <b>{g.label}</b> · {g.hasRecentLoad ? MuscleReadiness.describeSets(g) : "Нет данных"}
+            {g.hasRecentLoad && ` · ${MuscleReadiness.describeExposure(g)}`}
+            {g.residualLoadIndex !== null ? ` · индекс ${fmt(g.residualLoadIndex)} усл. ед.` : g.hasRecentLoad ? " · без оценки динамической работы" : ""}
+            {g.imputedRirSets10d > 0 && ` · без RIR: ${g.imputedRirSets10d} подх. (множитель 1)`}
+          </p>
+        ))}
+      </details>
 
       {hiddenCount > 0 || showAllMuscles ? (
         <button

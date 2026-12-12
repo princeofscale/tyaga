@@ -56,6 +56,7 @@ export interface HypertrophyAuditReport {
   readonly blindSpots: readonly RegionBlindSpot[];
   readonly recommendations: readonly AuditRecommendation[];
   readonly totalSets: number;
+  readonly unprofiledSets: number;
 }
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
@@ -92,6 +93,7 @@ export class HypertrophyAuditEngine {
     }
 
     let totalSets = 0;
+    let unprofiledSets = 0;
     let stretchWeightedSets = 0;
     let sfrWeightedSum = 0;
     let jointPenalty = 0;
@@ -100,7 +102,10 @@ export class HypertrophyAuditEngine {
 
     for (const [exerciseId, sets] of setsByExercise) {
       const profile = EXERCISE_PROFILES_V3[exerciseId];
-      if (!profile) continue;
+      if (!profile) {
+        unprofiledSets += sets;
+        continue;
+      }
 
       totalSets += sets;
       const sfr = longLevers ? profile.sfrLongLevers : profile.sfrBase;
@@ -205,7 +210,7 @@ export class HypertrophyAuditEngine {
         mode: "swap",
         removeExerciseId: item.exerciseId,
         addExerciseId: best.targetExerciseId,
-        reason: `Безопасная замена для защиты суставов (SFR ${best.sfr.toFixed(1)}).`,
+        reason: `Вариант с учётом отмеченной боли (SFR ${best.sfr.toFixed(1)}).`,
       });
     }
 
@@ -243,8 +248,8 @@ export class HypertrophyAuditEngine {
           addExerciseId: candidate.id,
           reason:
             donor.mode === "swap_same_cluster"
-              ? `Заменяет дублирующее движение в кластере и закрывает слепую зону «${REGION_META[spot.region].label}».`
-              : `Расщепляет избыточный объём и закрывает «${REGION_META[spot.region].label}».`,
+              ? `Вместо похожего движения — вариант с акцентом на область «${REGION_META[spot.region].label}».`
+              : `Можно перенести часть подходов на область «${REGION_META[spot.region].label}».`,
         });
       } else {
         recommendations.push({
@@ -253,7 +258,7 @@ export class HypertrophyAuditEngine {
           targetRegion: spot.region,
           removeExerciseId: null,
           addExerciseId: candidate.id,
-          reason: `Закрывает слепую зону «${REGION_META[spot.region].label}» (${spot.volume}/${spot.threshold} экв. подх.).`,
+          reason: `Вариант с акцентом на область «${REGION_META[spot.region].label}» (${spot.volume}/${spot.threshold} экв. подх.).`,
         });
       }
     }
@@ -280,7 +285,7 @@ export class HypertrophyAuditEngine {
           mode: "swap",
           removeExerciseId: low.id,
           addExerciseId: upgrade.targetExerciseId,
-          reason: `Повышает SFR длиннорычажного профиля с ${low.sfrLongLevers.toFixed(1)} до ${upgrade.sfr.toFixed(1)} и разгружает ЦНС.`,
+          reason: `По модели для длинных рычагов SFR выше: ${low.sfrLongLevers.toFixed(1)} → ${upgrade.sfr.toFixed(1)}.`,
         });
       }
     }
@@ -296,6 +301,7 @@ export class HypertrophyAuditEngine {
       blindSpots,
       recommendations,
       totalSets,
+      unprofiledSets,
     };
   }
 
@@ -362,10 +368,11 @@ export class HypertrophyAuditEngine {
   ): HypertrophyAuditReport {
     const weeklyMap = new Map<string, number>();
     for (const r of routines) {
-      const daysPerWeek = Math.max(1, r.days.length);
+      const daysPerWeek = new Set(r.days).size;
+      if (!daysPerWeek) continue;
       for (const ex of r.exercises) {
         const working = ex.sets.filter((s) => !s.warmup).length;
-        const sets = Math.max(1, working || ex.sets.length || 3) * daysPerWeek;
+        const sets = working * daysPerWeek;
         weeklyMap.set(ex.exerciseId, (weeklyMap.get(ex.exerciseId) ?? 0) + sets);
       }
     }

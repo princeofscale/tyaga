@@ -14,6 +14,7 @@ const laidCycle = (startMonday = START_MON, weekdays?: Partial<Record<"legs1" | 
 
 function doneWorkout(routine: Routine, date: string, programDate?: string): Workout {
   const w = makeWorkout(["bench"], [], "UTC", true);
+  Object.assign(w.exercises[0].sets[0], { weight: 60, reps: 6, done: true });
   w.routineId = routine.id;
   w.date = date;
   if (programDate) w.programDate = programDate;

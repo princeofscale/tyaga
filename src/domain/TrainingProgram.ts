@@ -1,3 +1,4 @@
+import { targetVolumeRoles } from "./TargetVolumeRoles";
 import { DeloadEngine } from "./DeloadEngine";
 import { GymInventoryStore } from "./GymInventory";
 import { ProgressionEngine, toProgressionInventory, type DetrainingPlan, type ProgressionInventory } from "./ProgressionEngine";
@@ -8,7 +9,6 @@ import {
   makeExerciseEntry,
   makeSets,
   exerciseForEntry,
-  exerciseById,
   localDate,
 } from "../lib/model";
 import { MUSCLES } from "../data/muscles";
@@ -759,7 +759,7 @@ export class TrainingProgram {
     for (const routine of TrainingProgram.programV2())
       for (const entry of routine.exercises) {
         const count = entry.sets.filter((s) => !s.warmup).length;
-        for (const zone of exerciseById(entry.exerciseId)?.primary ?? [])
+        for (const zone of targetVolumeRoles(exerciseForEntry(entry)).primary)
           totals[zone] += count;
       }
     return totals;

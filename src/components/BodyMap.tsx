@@ -2,7 +2,6 @@ import type { AnalysisOptions } from "../domain/TrainingAnalytics";
 import { useId, useMemo, useState } from "react";
 import { m } from "motion/react";
 import { RotateCw, Layers } from "lucide-react";
-import { quantity } from "../lib/quantity";
 import atlas from "../assets/anatomy/muscle-map.json";
 import {
   AnatomyPresenter,
@@ -13,6 +12,8 @@ import { CHEST_HEADS, DELTOID_HEADS } from "../data/muscles";
 import type { Exercise, Muscle, MuscleLoad, Workout } from "../lib/model";
 const EMPTY_WORKOUTS: Workout[] = [];
 const DEFAULT_OPTIONS = {};
+const describeRoles = (a: ReturnType<AnatomyPresenter["activity"]>) =>
+  `Основная роль: ${a.direct} · помощь: ${a.assisting} · стабилизация: ${a.stabilizing}`;
 
 export default function BodyMap({
   loads,
@@ -82,7 +83,7 @@ export default function BodyMap({
         return fallback;
       }
     }
-    return act ? loadColor(act.ratio) : "#2c3233";
+    return loadColor(act);
   };
 
   return (
@@ -225,7 +226,7 @@ export default function BodyMap({
                           ? "#dfb385"
                           : "#303637"
                     : activity
-                      ? loadColor(activity.ratio)
+                      ? loadColor(activity)
                       : data.slug === "head"
                         ? "#434b4c"
                         : "#2c3233";
@@ -251,7 +252,7 @@ export default function BodyMap({
                       tabIndex={clickable ? 0 : undefined}
                       aria-label={
                         clickable
-                          ? `${part!.name}: ${quantity(activity?.direct ?? 0, "прямой подход", "прямых подхода", "прямых подходов")}`
+                          ? `${part!.name}: ${describeRoles(activity!)}`
                           : undefined
                       }
                       aria-pressed={clickable ? !!active : undefined}
@@ -571,7 +572,7 @@ export default function BodyMap({
                                     stabilizer: "стабилизация",
                                   }[role]
                                 : ""
-                              : ` · ${quantity(activity?.direct ?? 0, "прямой подход", "прямых подхода", "прямых подходов")}`
+                              : ` · ${describeRoles(activity!)}`
                           }`}
                         </title>
                       ) : null}
@@ -641,7 +642,7 @@ export default function BodyMap({
               <span>
                 {exercise
                   ? "Роль в выбранном упражнении"
-                  : `${presenter.activity(hovered).direct} прямых · ${presenter.activity(hovered).assisting} помощь · ${presenter.activity(hovered).stabilizing} стабилизация`}
+                  : describeRoles(presenter.activity(hovered))}
               </span>
             </>
           ) : (
@@ -661,10 +662,12 @@ export default function BodyMap({
               ["#dfb385", "Стабилизация"],
             ]
           : [
-              ["#363c3d", "Нет прямой работы"],
-              ["#9dbd68", "Ниже ориентира"],
-              ["#cafa64", "Ориентир"],
-              ["#e3b279", "Выше ориентира"],
+              ["#657b51", "Основная роль: 1–3 подх."],
+              ["#9dbd68", "4–7 подх."],
+              ["#cafa64", "8+ подх."],
+              ["#b6a1e8", "Помощь"],
+              ["#dfb385", "Только стабилизация"],
+              ["#363c3d", "Нет записей"],
             ]
         ).map(([color, label]) => (
           <span key={label}>

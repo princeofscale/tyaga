@@ -1,5 +1,10 @@
 @layer tokens, base, layout, components, screens, utilities;
 @layer screens {
+  .button.mv-compare {
+      white-space: normal;
+      text-align: center;
+      text-wrap: balance;
+    }
   .mv-controls {
       display: flex;
       flex-wrap: wrap;
@@ -71,7 +76,8 @@
       align-items: baseline;
       gap: 5px;
       font-variant-numeric: tabular-nums;
-      white-space: nowrap;
+      min-width: 0;
+      white-space: normal;
     }
   .mv-row-nums b {
       font-family: var(--font-display, inherit);
@@ -173,6 +179,8 @@
     }
   .mv-anatomy-row {
       display: flex;
+      flex-wrap: wrap;
+      overflow-wrap: anywhere;
       align-items: center;
       justify-content: space-between;
       gap: 10px;

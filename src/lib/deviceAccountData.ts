@@ -11,7 +11,7 @@ type Store = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "lengt
 export class DeviceAccountData {
   /** Ключи, у которых после префикса стоит id аккаунта. */
   private static readonly perAccount = [
-    "tyaga-draft-account:", "tyaga-bodyweight-sync:", "tyaga-bodyweight-bound:", "tyaga-bodyweight-goal:",
+    "tyaga-lock-sets:", "tyaga-draft-account:", "tyaga-bodyweight-sync:", "tyaga-bodyweight-bound:", "tyaga-bodyweight-goal:",
     "tyaga-bodyweight:", "tyaga-last-import:", "tyaga-offline:data:", "tyaga-offline-mutations:", "tyaga-pending-workouts:", "tyaga-deload:", "tyaga-live-finished:",
     "tyaga-nutrition-v5:", "tyaga-nutrition-sync-v5:", "tyaga-nutrition-checkins-v5:", "tyaga-avoid-exercises:", "tyaga-joint-pain-logs-v3:", "tyaga-biomechanics-profile-v1:",
     "tyaga-dots-sex-v1:", "tyaga-lift-targets-v1:", "tyaga-supplements:", "tyaga-exercise-notes-v1:",

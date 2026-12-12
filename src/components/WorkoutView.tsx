@@ -6,6 +6,8 @@ import { SetCompleteness, type MissingField } from "../domain/SetCompleteness";
 import { ManualSetEdits } from "../domain/ManualSetEdits";
 import Modal from "./Modal";
 import { WorkoutUndo } from "../domain/WorkoutUndo";
+import { WorkoutInput } from "../domain/WorkoutInput";
+import { GymSetFields } from "./workout/GymSetFields";
 import { WorkoutFlow, type WorkoutSetPosition } from "../domain/WorkoutFlow";
 import { SetPropagation, type SetFollowers } from "../domain/SetPropagation";
 import { WorkoutDiscard } from "../domain/WorkoutDiscard";
@@ -53,7 +55,7 @@ import {
 } from "../domain/JointGuardEngine";
 import { LivePrDetector } from "../domain/LivePrDetector";
 import { ProgressionEngine, equipmentStepKg, toProgressionInventory } from "../domain/ProgressionEngine";
-import { SmartRestPlanner } from "../domain/SmartRestPlanner";
+import { WorkoutSetRest } from "../domain/WorkoutSetRest";
 import { PlateApplication } from "../domain/PlateApplication";
 import { LaidDupPlan } from "../domain/LaidDupPlan";
 import { roundPlate } from "../domain/LaidDupV3";
@@ -85,6 +87,7 @@ import {
 } from "../lib/draft";
 export type { Draft } from "../lib/draft";
 import { WarmupPlanner } from "../domain/WarmupPlanner";
+import { TimeZoneChoices } from "../domain/TimeZoneChoices";
 import { BackdatedWorkout } from "../domain/BackdatedWorkout";
 import { DeloadHint } from "../domain/DeloadHint";
 import { ExerciseSwap } from "../domain/ExerciseSwap";
@@ -103,6 +106,7 @@ import { WorkoutUndoDock } from "./workout/WorkoutUndoDock";
 import {
   GYM_MODE_KEY,
   gymSelectionKey,
+  inputNumber,
   previousLabel,
   readWakeLock,
   savedGymMode,
@@ -116,6 +120,7 @@ type Props = {
   notificationError?:string;
   notificationState?: RestTimerState | null;
   onOpenRestNotifications?: () => void;
+  onLockSelection?: (setId: string | null) => void;
   draft: Draft | null;
   update: (draft: Draft) => void;
   settings: Settings;
@@ -152,7 +157,7 @@ const setCheckFeedback = {
 };
 
 export default function WorkoutView({
-  focusRequest, notificationError, notificationState, onOpenRestNotifications, readOnly = false,
+  focusRequest, notificationError, notificationState, onOpenRestNotifications, onLockSelection, readOnly = false,
   draft,
   update,
   settings,
@@ -219,10 +224,13 @@ export default function WorkoutView({
     } catch { /* The in-memory choice still works if storage is blocked. */ }
   }, [workoutId]);
   const gymMode = preferGym && !draft?.editing;
+  useEffect(() => {
+    if (!readOnly) onLockSelection?.(gymMode ? gymSetId : null);
+  }, [gymMode, gymSetId, readOnly, onLockSelection]);
   const gymToggleRef = useRef<HTMLButtonElement>(null);
   const focusGymToggle = useRef(false);
   const consumedFocus = useRef<string | null>(null);
-  const lastGymMark = useRef<HTMLButtonElement | null>(null);
+  const lastGymMark = useRef<number | null>(null);
   const hintPrefix = useId();
   const entryPanelId = hintPrefix + "-entry";
   useLayoutEffect(() => {
@@ -448,27 +456,15 @@ export default function WorkoutView({
     );
   }, [inDeload, history, exercises, workoutId, draft?.workout.date, settings.timeZone]);
   const hasDraft = !!draft;
-  const draftRef = useRef(draft);
-  draftRef.current = draft;
-  const updateRef = useRef(update);
-  updateRef.current = update;
-  const [toastPaused, setToastPaused] = useState(false);
-  const removalCount = draft?.removals?.length ?? 0;
-  const latestRemoval = draft?.removals?.at(-1);
-  const removalKey = latestRemoval
-    ? `${removalCount}:${latestRemoval.kind}:${latestRemoval.kind === "set" ? latestRemoval.set.id : latestRemoval.exercise.exerciseId}`
-    : "";
-
-  useEffect(() => {
-    if (!removalCount || toastPaused) return;
-    const id = setTimeout(() => {
-      const current = draftRef.current;
-      if (current?.removals?.length) {
-        updateRef.current({ ...current, removals: [] });
-      }
-    }, 3000);
-    return () => clearTimeout(id);
-  }, [removalCount, removalKey, toastPaused]);
+  const undoRemoval = () => {
+    if (!draft || readOnly || saving) return;
+    try {
+      update(WorkoutUndo.restore(draft));
+      setUndoError("");
+    } catch (error) {
+      setUndoError((error as Error).message);
+    }
+  };
 
   useLayoutEffect(() => {
     const screen = screenRef.current;
@@ -485,7 +481,10 @@ export default function WorkoutView({
       );
       bar.style.setProperty("--bar-collapse", `${collapse}px`);
       screen.style.setProperty("--workout-header-space", `${pin.offsetHeight + 12}px`);
-      screen.style.setProperty("--workout-dock-space", `${dock.offsetHeight + 12}px`);
+      // Large text and a simultaneous undo + rest must still leave room to reach the editor.
+      const unpin = dock.offsetHeight + pin.offsetHeight > window.innerHeight * 0.65;
+      dock.toggleAttribute("data-unpinned", unpin);
+      screen.style.setProperty("--workout-dock-space", `${unpin ? 12 : dock.offsetHeight + 12}px`);
     };
     measure();
     window.addEventListener("resize", measure);
@@ -519,7 +518,7 @@ export default function WorkoutView({
       </div>
     );
   const w = draft.workout;
-  // R06-REQ02 + периодическая разгрузка: в разгрузочной тренировке «прошлые» числа подставляются с разгрузочным весом и RIR, а не с полным.
+  // В разгрузку применяем сниженный вес. Цель RIR показываем отдельно от факта.
   const deloadNow: DeloadMode | undefined = DeloadEngine.isDeloadName(w.name)
     ? (deloadMode ?? "volume")
     : isPeriodicDeload
@@ -545,12 +544,7 @@ export default function WorkoutView({
           ? Math.min(source.weight, Math.max(0, Math.round((source.weight * periodicFactor) / 2.5) * 2.5))
           : source.weight
         : DeloadEngine.scaleLoad(source.weight, loadMode, deloadNow);
-    const rir = warmup
-      ? source.rir
-      : periodicDeloadRir !== null
-        ? periodicDeloadRir
-        : DELOAD_PRESETS[deloadNow].targetRir;
-    return { ...source, weight, rir };
+    return { ...source, weight };
   };
   const applyDetrainingAdjustment = () => {
     if (!detrainingPlan || detrainingAppliedFor === w.id) return;
@@ -588,19 +582,11 @@ export default function WorkoutView({
                 inv,
               ).weightKg
             : s.weight;
-        return [
-          {
-            ...s,
-            weight: nextW,
-            ...(!timedEx && detrainingPlan.rirFloor !== null && (s.rir === null || s.rir < detrainingPlan.rirFloor)
-              ? { rir: detrainingPlan.rirFloor }
-              : {}),
-          },
-        ];
+        return [{ ...s, weight: nextW }];
       });
       return { ...entry, sets: nextSets };
     });
-    setWorkout({ ...w, exercises: nextExercises });
+    update({ ...draft, workout: { ...w, exercises: nextExercises }, effortFloor: detrainingPlan.rirFloor ?? undefined });
     setDetrainingAppliedFor(w.id);
     onToast?.(
       `Применён мягкий вход после паузы ${detrainingPlan.gapDays} дн. (${Math.round(detrainingPlan.weightMultiplier * 100)} % веса, ${Math.round(detrainingPlan.volumeMultiplier * 100)} % объёма).`,
@@ -779,7 +765,6 @@ export default function WorkoutView({
         return {
           ...s,
           weight: Math.round(nextWeight * 100) / 100,
-          ...(!timedEx && (s.rir === null || s.rir < targetRir) ? { rir: targetRir } : {}),
         };
       });
       if (level === "hard") {
@@ -808,7 +793,7 @@ export default function WorkoutView({
       }
       return { ...entry, sets };
     });
-    setWorkout({ ...w, exercises: nextExercises });
+    update({ ...draft, workout: { ...w, exercises: nextExercises }, effortFloor: targetRir });
     setReadinessApplied({ workoutId: w.id, level });
     onToast?.(
       level === "worse"
@@ -816,7 +801,8 @@ export default function WorkoutView({
         : `Включён щадящий режим (база −10 %, подсобка −5 %, RIR ${targetRir}${trimmedSets ? `, убрано подходов: ${trimmedSets}` : ""}).`,
     );
   };
-  const setWorkout = (workout: Workout) => update({ ...draft, workout });
+  // Подсказки и замены не должны подставлять усилие. Ручной ввод и отмена идут отдельно.
+  const setWorkout = (workout: Workout) => update({ ...draft, workout: WorkoutInput.proposal(workout, w) });
   const patchExercise = (ei: number, patch: Partial<WorkoutExercise>) =>
     setWorkout({
       ...w,
@@ -831,7 +817,7 @@ export default function WorkoutView({
     return { kind: "normal", warmup: false };
   };
 
-  /** `propagate` — правка вес/повторы/RIR (набор, шаги, быстрый RIR, «прошлый результат»): ещё не тронутые строки ниже берут то же число. Кого считать нетронутым, решает снимок на начало правки (`followersRef`), см. SetPropagation. */
+  /** Weight and reps can follow the edit. Effort follows only on explicit request. */
   const changeSet = (ei: number, si: number, patch: Partial<SetEntry>, propagate = false) => {
     if (patch.done && soundEnabled) {
       audioHaptics.playSetDone();
@@ -841,32 +827,10 @@ export default function WorkoutView({
     const targetSet = targetEx.sets[si];
     const transition = patch.done ? flow.after(targetSet.id) : undefined;
     const next = transition?.position;
-    const isSupersetTransition = transition?.shortTransition === true;
-    const workingIdx = targetEx.sets.slice(0, si).filter((s) => !s.warmup).length;
-    const laidRest =
-      activeLaidPlan && activeLaidPeriodization && !targetSet.warmup
-        ? LaidDupPlan.restSecondsForSet(activeLaidPeriodization.day, targetEx.exerciseId, activeLaidPlan, {
-            isTopSet: workingIdx === 0,
-            reps: targetSet.reps || undefined,
-            substitutions: activeLaidPeriodization.substitutions,
-            deload: inDeload,
-          })
-        : null;
-    const smartRest = new SmartRestPlanner({
-      fallbackSeconds: restSeconds,
-      inDeload,
-    }).recommend(exerciseForEntry(targetEx), targetSet);
-    const effectiveRest = isSupersetTransition ? 15 : (laidRest ?? smartRest.seconds);
-    if (patch.done) {
-      setSmartRestMeta({
-        seconds: effectiveRest,
-        label: isSupersetTransition
-          ? "Суперсет · 0:15"
-          : laidRest !== null
-            ? `План DUP · ${SmartRestPlanner.formatShort(laidRest)}`
-            : smartRest.label,
-      });
-    }
+    const rest = patch.done && !draft.editing ? WorkoutSetRest.forSet(targetEx, si, transition?.shortTransition === true, {
+      fallbackSeconds: restSeconds, inDeload, plan: activeLaidPlan, periodization: activeLaidPeriodization,
+    }) : null;
+    if (rest) setSmartRestMeta(rest);
 
     const shouldAutoResume =
       !draft.editing &&
@@ -889,20 +853,19 @@ export default function WorkoutView({
           i === ei
             ? {
                 ...e,
-                sets: propagate
-                  ? SetPropagation.apply(e.sets, si, patch, followersRef.current)
-                  : e.sets.map((s, j) => (j === si ? { ...s, ...patch } : s)),
+                sets: WorkoutInput.edit(e.sets, si, patch, propagate, draft.repeatRir === true, followersRef.current),
               }
             : e,
         ),
       },
-      ...(patch.done
+      ...(rest
         ? {
+            restSourceSetId: targetSet.id,
             restFocus: next ? { exerciseId: next.entry.exerciseId, setId: next.set.id } : undefined,
-            restUntil: Date.now() + effectiveRest * 1000,
+            restUntil: Date.now() + rest.seconds * 1000,
             pausedRest: null,
           }
-        : {}),
+        : patch.done === false ? WorkoutInput.uncheckRest(draft, targetSet.id) : {}),
     });
     return next;
   };
@@ -914,7 +877,7 @@ export default function WorkoutView({
     const last = entry.sets.filter((set) => set.warmup === warmup).at(-1);
     const timed = spec.type === "duration";
     const next: SetEntry = {
-      ...makeSets(1, last?.weight ?? 0, timed ? 1 : last?.reps ?? 0, last?.rir ?? null)[0],
+      ...makeSets(1, last?.weight ?? 0, timed ? 1 : last?.reps ?? 0, draft.repeatRir && !warmup ? last?.rir ?? null : null)[0],
       warmup,
       ...(warmup ? { kind: "warmup" } : {}),
       ...(timed ? { rir: null, durationSeconds: last?.durationSeconds } : {}),
@@ -925,7 +888,7 @@ export default function WorkoutView({
     const sets = [...entry.sets];
     const firstWorking = warmup ? sets.findIndex((set) => !set.warmup) : -1;
     sets.splice(firstWorking < 0 ? sets.length : firstWorking, 0, next);
-    patchExercise(ei, { sets });
+    update({ ...draft, workout: { ...w, exercises: w.exercises.map((e, i) => i === ei ? { ...e, sets } : e) } });
     if (gymMode) selectGymSet(next.id);
   };
 
@@ -951,11 +914,11 @@ export default function WorkoutView({
     const spec = exerciseForEntry(w.exercises[ei])!.recording;
     if (spec.loadMode === "assisted_bodyweight") {
       const cur = s.assistanceKg ?? 0;
-      const next = Math.max(0, Math.round((cur + delta) * 10) / 10);
+      const next = WorkoutInput.shiftLoad(cur, delta);
       changeSet(ei, si, { assistanceKg: next }, true);
     } else {
       const cur = s.weight;
-      const next = Math.max(0, Math.round((cur + delta) * 10) / 10);
+      const next = WorkoutInput.shiftLoad(cur, delta);
       changeSet(ei, si, { weight: next }, true);
     }
   };
@@ -1026,7 +989,7 @@ export default function WorkoutView({
       <input
         type="date"
         disabled={saving}
-        aria-label={panel ? "Дата записи" : undefined}
+        aria-label={panel ? "Дата записи" : "Дата"}
         max={localDate(new Date(), zone)}
         value={w.date}
         onChange={(e) => {
@@ -1034,6 +997,7 @@ export default function WorkoutView({
           setWorkout({ ...w, date: e.target.value });
         }}
       />
+      {zone && <small className="tiny">{TimeZoneChoices.label(zone)} · {draft.editing || draft.retro ? "дата записи" : "по умолчанию — день начала"}</small>}
     </label>
   );
   const estimatedMinutes = (() => {
@@ -1085,6 +1049,10 @@ export default function WorkoutView({
     const lastText = previousLabel(entry, last);
     const fromLast = deloaded(entry, last, comparableIndex, set.warmup, set);
     const shownPrevText = deloadNow && fromLast ? previousLabel(entry, fromLast) : lastText;
+    const step = gym && !timed && !noLoad ? (() => {
+      const inv = toProgressionInventory(GymInventoryStore.read());
+      return equipmentStepKg((assistance ? set.assistanceKg : set.weight) || inv.barbellWeightKg, spec.loadMode, inv);
+    })() : 1;
     const isActive = !gym && activeSetKey === set.id;
     const isLaidTopSet = !gym && !set.warmup && kindIndex === 0 && LaidDupPlan.hasPlanWeight(entry);
     const laidGuidance =
@@ -1097,7 +1065,7 @@ export default function WorkoutView({
             { deload: inDeload },
           )
         : null;
-    const rirPlaceholder = set.warmup
+    const programRir = set.warmup
       ? "—"
       : inDeload
         ? String(periodicDeloadRir ?? (deloadNow ? DELOAD_PRESETS[deloadNow].targetRir : 4))
@@ -1110,6 +1078,8 @@ export default function WorkoutView({
               : "2–3"
             : laidGuidance.rirPlaceholder
           : "—";
+    const rirPlaceholder = !set.warmup && programRir === "—" && draft.effortFloor != null
+      ? `${draft.effortFloor}+` : programRir;
     const missing = needs?.setId === set.id && SetCompleteness.missing(exercise, set) === needs.field
       ? needs.field
       : null;
@@ -1138,13 +1108,13 @@ export default function WorkoutView({
             title={recordingLabel(entry)}
             min="0"
             max="1000"
-            step="0.5"
+            step="0.01"
             inputMode="decimal"
             value={assistance ? set.assistanceKg : set.weight}
             emptyValue={assistance ? undefined : 0}
             zeroAsEmpty={!assistance}
             placeholder={suggestedLoad !== undefined && suggestedLoad > 0 ? String(suggestedLoad) : undefined}
-            {...invalid("weight")}
+            {...invalid(assistance ? "assistance" : "weight")}
             {...fieldProps(ei, si)}
             onValueChange={(next) => {
               changeSet(
@@ -1167,7 +1137,7 @@ export default function WorkoutView({
             emptyValue={timed ? undefined : 0}
             zeroAsEmpty
             placeholder={timed ? (last?.durationSeconds ? String(last.durationSeconds) : undefined) : (last && last.reps > 0 ? String(last.reps) : plannedRange)}
-            {...invalid("reps")}
+            {...invalid(timed ? "duration" : "reps")}
             {...fieldProps(ei, si)}
             onValueChange={(next) => {
               changeSet(
@@ -1189,7 +1159,8 @@ export default function WorkoutView({
             inputMode="decimal"
             value={timed ? set.distanceKm : set.rir}
             emptyValue={timed ? undefined : null}
-            placeholder={timed ? "—" : rirPlaceholder}
+            placeholder={timed || gym ? "—" : rirPlaceholder}
+            {...invalid(timed ? "distance" : "rir")}
             {...fieldProps(ei, si)}
             onValueChange={(next) =>
               changeSet(
@@ -1206,6 +1177,29 @@ export default function WorkoutView({
       </>
     );
     const toggleLabel = set.done ? "Снять отметку" : "Отметить выполненным";
+    const validate = (row: HTMLElement) => {
+      const field = SetCompleteness.missing(exercise, set);
+      if (!field) return true;
+      setNeeds({ setId: set.id, field });
+      row.querySelector<HTMLInputElement>(`[data-set-field="${field}"]`)?.focus();
+      return false;
+    };
+    const toggleSet = (row: HTMLElement, rapidTouch = true) => {
+      const now = performance.now();
+      if (gym && rapidTouch && lastGymMark.current !== null && now - lastGymMark.current < 350) return false;
+      if (!set.done && !validate(row)) return false;
+      if (gym) lastGymMark.current = now;
+      setNeeds(null);
+      const next = changeSet(ei, si, { done: !set.done });
+      if (!set.done && (gym || gymSetId === set.id)) selectGymSet(next?.set.id ?? set.id);
+      return true;
+    };
+    const shiftField = (field: MissingField, delta: number) => {
+      if (field === "weight" || field === "assistance") bumpWeight(ei, si, delta);
+      else if (field === "rir") changeSet(ei, si, { rir: Math.min(10, Math.max(0, (set.rir ?? 0) + delta)) }, true);
+      else if (field === "distance") changeSet(ei, si, { distanceKm: WorkoutInput.shiftLoad(set.distanceKm ?? 0, delta) });
+      else bumpReps(ei, si, delta);
+    };
     return (
       <div key={gym ? undefined : set.id} className={gym ? "gym-set-editor" : "set-row-wrapper"}>
         <div
@@ -1246,9 +1240,20 @@ export default function WorkoutView({
               if (fromLast) changeSet(ei, si, PreviousSets.patch(fromLast, { timed, assistance }), true);
             }}
           >
-            {gym ? `Прошлый: ${shownPrevText}` : wrapSafe(shownPrevText)}
+            {gym ? `${deloadNow ? "Разгрузка" : "Прошлый"}: ${shownPrevText}` : wrapSafe(shownPrevText)}
           </button>}
-          {gym ? <div className="gym-set-fields">{fields}</div> : fields}
+          {gym && !timed && !set.warmup && (plannedRange !== "—" || rirPlaceholder !== "—" || last?.rir != null) && (
+            <div className="gym-set-context">
+              {last?.rir != null && <span>В прошлый раз: RIR {fmt(last.rir)}</span>}
+              {(plannedRange !== "—" || rirPlaceholder !== "—") && <span>План: {[
+                plannedRange !== "—" ? `${plannedRange} повт.` : "",
+                rirPlaceholder !== "—" ? `RIR ${rirPlaceholder}` : "",
+              ].filter(Boolean).join(" · ")}</span>}
+            </div>
+          )}
+          {gym && missing && <p id={hintId} className="set-hint" role="alert">{SetCompleteness.message(missing, set)}</p>}
+          {gym ? <GymSetFields key={set.id} done={set.done} timed={timed} weightStep={step}
+            onShift={shiftField} onRecord={set.done ? validate : toggleSet}>{fields}</GymSetFields> : fields}
           <button
             type="button"
             className={gym ? `button ${set.done ? "secondary" : "primary"} gym-set-check` : "set-check"}
@@ -1256,20 +1261,8 @@ export default function WorkoutView({
             aria-pressed={set.done}
             onClick={(event) => {
               event.stopPropagation();
-              if (gym && event.detail > 1 && lastGymMark.current === event.currentTarget) return;
-              if (!set.done) {
-                const field = SetCompleteness.missing(exercise, set);
-                if (field) {
-                  setNeeds({ setId: set.id, field });
-                  event.currentTarget.closest(".set-row, .gym-set-row")
-                    ?.querySelector<HTMLInputElement>(`[data-set-field="${field}"]`)?.focus();
-                  return;
-                }
-              }
-              if (gym) lastGymMark.current = event.currentTarget;
-              setNeeds(null);
-              const next = changeSet(ei, si, { done: !set.done });
-              if (!set.done && (gym || gymSetId === set.id)) selectGymSet(next?.set.id ?? set.id);
+              const row = event.currentTarget.closest<HTMLElement>(".set-row, .gym-set-row");
+              if (row) toggleSet(row, event.detail > 1 || (event.nativeEvent as PointerEvent).pointerType === "touch");
             }}
           >
             <svg className="set-check-feedback" aria-hidden="true" width="22" height="22" viewBox="0 0 24 24"
@@ -1282,7 +1275,7 @@ export default function WorkoutView({
                 transition={{ duration: reducedMotion ? 0 : 0.2, ease: "easeOut" }}
               />
             </svg>
-            {gym && toggleLabel}
+            {gym && (set.done ? toggleLabel : "Записать подход")}
           </button>
         </div>
         {(() => {
@@ -1292,16 +1285,14 @@ export default function WorkoutView({
             <div
               className="live-pr-badge"
               role="status"
-              title={`Прежний рекорд e1RM: ${fmt(prHit.previousBest)} кг (+${fmt(prHit.deltaKg)} кг)`}
+              title={`Прежняя оценка 1ПМ: ${fmt(prHit.previousBest)} кг (+${fmt(prHit.deltaKg)} кг)`}
             >
               <Trophy size={12} aria-hidden="true" />
-              <span>PR · e1RM {fmt(prHit.e1rm)} кг (+{fmt(prHit.deltaKg)})</span>
+              <span>Рекорд · расчётный 1ПМ {fmt(prHit.e1rm)} кг (+{fmt(prHit.deltaKg)})</span>
             </div>
           );
         })()}
         {gym ? (() => {
-          const inv = toProgressionInventory(GymInventoryStore.read());
-          const step = equipmentStepKg(set.weight || inv.barbellWeightKg, spec.loadMode, inv);
           const repDeltas = timed ? [-15, -5, 5, 15] : [-2, -1, 1, 2];
           return (
             <div className="gym-thumb-controls" aria-label="Быстрая правка одной рукой">
@@ -1314,7 +1305,7 @@ export default function WorkoutView({
                       className="gym-thumb-btn"
                       onClick={() => bumpWeight(ei, si, delta)}
                     >
-                      {delta < 0 ? `−${fmt(Math.abs(delta))}` : `+${fmt(delta)}`}
+                      {delta < 0 ? `−${inputNumber(Math.abs(delta))}` : `+${inputNumber(delta)}`}
                     </button>
                   ))}
                 </div>
@@ -1339,7 +1330,7 @@ export default function WorkoutView({
               </div>
               {!timed ? (
                 <div className="gym-thumb-rir">
-                  <span className="gym-thumb-label">RIR</span>
+                  <span className="gym-thumb-label">Запас повторов · RIR{draft.repeatRir ? " · с повтором" : ""}</span>
                   {[0, 1, 2, 3, 4].map((r) => (
                     <button
                       key={r}
@@ -1356,10 +1347,34 @@ export default function WorkoutView({
             </div>
           );
         })() : null}
-        {missing && <p id={hintId} className="set-hint" role="alert">{SetCompleteness.message(missing)}</p>}
+        {!gym && missing && <p id={hintId} className="set-hint" role="alert">{SetCompleteness.message(missing, set)}</p>}
         {isActive ? quickControls : null}
       </div>
     );
+  };
+  const revealSet = ({ entry, set, exerciseIndex }: WorkoutSetPosition, field?: MissingField) => {
+    if (gymMode) selectGymSet(set.id);
+    else {
+      const key = cardIdentityKey(entry, exerciseIndex);
+      setCollapsedCards((cards) => ({ ...cards, [key]: false }));
+      setActiveSetKey(set.id);
+    }
+    if (field) setNeeds({ setId: set.id, field });
+    requestAnimationFrame(() => {
+      const selector = field ? `[data-set-field="${field}"]` : ".gym-set-check, .set-check";
+      const row = screenRef.current?.querySelector(`[data-set-id="${CSS.escape(set.id)}"]`);
+      row?.querySelector<HTMLElement>(selector)?.focus();
+    });
+  };
+  const finish = () => {
+    for (const pos of flow.positions) {
+      if (!pos.set.done) continue;
+      const exercise = exerciseForEntry(pos.entry);
+      const field = exercise && SetCompleteness.missing(exercise, pos.set);
+      if (field) return revealSet(pos, field);
+    }
+    if (uncheckedEdits.length) setReviewWorkoutId(w.id);
+    else onSave();
   };
   // Один вопрос, и только когда есть что терять: пустую тренировку закрываем сразу.
   const requestDiscard = () => {
@@ -1408,6 +1423,10 @@ export default function WorkoutView({
         manualClock={manualClock}
         soundEnabled={soundEnabled}
         onToggleSound={() => setSoundEnabled((v) => !v)}
+        onToggleRepeatRir={() => {
+          update({ ...draft, repeatRir: !draft.repeatRir });
+          onToast?.(draft.repeatRir ? "Новые правки RIR — только для выбранного подхода" : "До конца тренировки RIR переносится в следующие одинаковые подходы");
+        }}
         wakeLockSupported={wakeLock.supported}
         keepAwake={keepAwake}
         onToggleWakeLock={() =>
@@ -1445,10 +1464,8 @@ export default function WorkoutView({
         onToggleClock={toggleSessionClock}
         onMinimize={onMinimize}
         onRequestDiscard={requestDiscard}
-        onSave={() => {
-          if (uncheckedEdits.length) setReviewWorkoutId(w.id);
-          else onSave();
-        }}
+        onUndo={undoRemoval}
+        onSave={finish}
         onSaveAsTemplate={onSaveAsTemplate ? () => void handleSaveAsTemplate() : undefined}
         savingTemplate={savingTemplate}
         notificationState={notificationState}
@@ -1577,8 +1594,8 @@ export default function WorkoutView({
             flow={flow}
             selected={gymSetId}
             onSelect={selectGymSet}
-            editor={({ entry, exerciseIndex, setIndex }) => renderSet(entry, exerciseIndex, setIndex, true)}
-            headerExtra={({ entry, exerciseIndex }) => {
+            editor={({ entry, exerciseIndex, setIndex, number }) => renderSet(entry, exerciseIndex, setIndex, true, number - 1)}
+            guidance={({ entry, exerciseIndex }) => {
               const exDef = exerciseForEntry(entry);
               const isLaidTopLift = !!activeLaidPlan && entry.exerciseId === activeLaidPlan.liftExerciseId;
               const gymGuidance =
@@ -1909,7 +1926,7 @@ export default function WorkoutView({
                 </div>
                 {!timed && (
                   <div className="rir-quick-group">
-                    <span className="steppers-label">RIR:</span>
+                    <span className="steppers-label">{draft.repeatRir ? "RIR с повтором:" : "RIR:"}</span>
                     {[0, 1, 2, 3, 4].map((r) => (
                       <button
                         key={r}
@@ -2441,7 +2458,7 @@ export default function WorkoutView({
                           if (!prevW) return s;
                           return {
                             ...s,
-                            weight: Math.round((prevW.weight + 2.5) * 10) / 10,
+                            weight: WorkoutInput.shiftLoad(prevW.weight, 2.5),
                             reps: prevW.reps,
                           };
                         });
@@ -2582,13 +2599,10 @@ export default function WorkoutView({
       <WorkoutUndoDock
         dockRef={dockRef}
         draft={draft}
-        removalKey={removalKey}
         restSeconds={smartRestMeta?.seconds ?? restSeconds}
         restLabel={smartRestMeta?.label}
         soundEnabled={soundEnabled}
         reducedMotion={reducedMotion}
-        toastPaused={toastPaused}
-        setToastPaused={setToastPaused}
         notificationState={notificationState}
         onEnableNotifications={async () => {
           try {
@@ -2606,7 +2620,7 @@ export default function WorkoutView({
           }
         }}
         onUpdate={update}
-        onUndoError={setUndoError}
+        onUndo={undoRemoval}
         onShiftRest={shiftRest}
         onAnnounce={setAnnouncement}
       />
@@ -2626,16 +2640,7 @@ export default function WorkoutView({
             <button type="button" className="button primary" data-autofocus onClick={() => {
               setReviewWorkoutId(null);
               const first = uncheckedEdits[0];
-              if (!first) return;
-              if (gymMode) selectGymSet(first.set.id);
-              else {
-                const key = cardIdentityKey(first.entry, first.exerciseIndex);
-                setCollapsedCards((cards) => ({ ...cards, [key]: false }));
-                setActiveSetKey(first.set.id);
-              }
-              requestAnimationFrame(() => {
-                screenRef.current?.querySelector<HTMLButtonElement>(`[data-set-id="${CSS.escape(first.set.id)}"] button[aria-pressed]`)?.focus();
-              });
+              if (first) revealSet(first);
             }}>Вернуться к подходам</button>
             <button type="button" className="button secondary" disabled={saving} onClick={() => {
               setReviewWorkoutId(null);

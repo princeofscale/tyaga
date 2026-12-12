@@ -55,27 +55,44 @@ public class RestTimerReceiver extends BroadcastReceiver {
             .setData(Uri.fromParts("tyaga-rest", Long.toString(until), null)).putExtra("until", until);
         return PendingIntent.getBroadcast(context, 7300, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
-    static void schedule(Context context, JSONObject timer) throws Exception {
+    private static PendingIntent operation(Context context, JSONObject timer) {
+        String id = timer.optString("lockAlarmId");
+        long until = timer.optLong("until");
+        if (id.isEmpty()) return alarm(context, until);
+        Intent intent = new Intent(context, RestTimerReceiver.class).setAction(FIRE)
+            .setData(Uri.fromParts("tyaga-rest", "set-" + id + "-" + until, null))
+            .putExtra("until", until).putExtra("lockAlarmId", id);
+        return PendingIntent.getBroadcast(context, 7300, intent, PendingIntent.FLAG_IMMUTABLE);
+    }
+    static void cancelAlarm(Context context, JSONObject timer) {
+        if (timer.optLong("until") != 0) context.getSystemService(AlarmManager.class).cancel(operation(context, timer));
+    }
+    static void arm(Context context, JSONObject timer) throws Exception {
         long until = timer.getLong("until");
-        long previous = timer(context).optLong("until");
-        boolean exact = exact(context);
-        timer.put("exact", exact);
-        if (!prefs(context).edit().putString("timer", timer.toString()).remove("action").commit()) throw new Exception("Не удалось сохранить таймер");
-        AlarmManager manager = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
-        if (previous != 0 && previous != until) manager.cancel(alarm(context, previous));
-        PendingIntent operation = alarm(context, until);
-        try {
-            if (exact) manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, until, operation);
-            else manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, until, operation);
-        } catch (Exception error) {
-            manager.cancel(operation);
-            prefs(context).edit().remove("timer").remove("action").commit();
-            throw error;
+        AlarmManager manager = context.getSystemService(AlarmManager.class);
+        PendingIntent op = operation(context, timer);
+        if (exact(context)) {
+            try {
+                manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, until, op);
+                timer.put("exact", true);
+                return;
+            } catch (SecurityException permissionChanged) { /* Exact-alarm access changed since the check. */ }
         }
+        manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, until, op);
+        timer.put("exact", false);
+    }
+    static void schedule(Context context, JSONObject timer) throws Exception {
+        JSONObject previous = timer(context);
+        arm(context, timer);
+        if (!prefs(context).edit().putString("timer", timer.toString()).remove("action").commit()) {
+            cancelAlarm(context, timer);
+            throw new Exception("Не удалось сохранить таймер");
+        }
+        if (previous.optLong("until") != timer.getLong("until") || !previous.optString("lockAlarmId").equals(timer.optString("lockAlarmId")))
+            cancelAlarm(context, previous);
     }
     static void clear(Context context) {
-        long until = timer(context).optLong("until");
-        if (until != 0) ((AlarmManager) context.getSystemService(Context.ALARM_SERVICE)).cancel(alarm(context, until));
+        cancelAlarm(context, timer(context));
         NotificationManagerCompat.from(context).cancel(NOTICE);
         prefs(context).edit().remove("timer").remove("action").apply();
     }
@@ -113,7 +130,7 @@ public class RestTimerReceiver extends BroadcastReceiver {
         PendingIntent content = PendingIntent.getActivity(context, 7301, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Intent extend = new Intent(context, RestTimerReceiver.class).setAction(EXTEND)
             .setData(Uri.fromParts("tyaga-rest", "extend-" + timer.optLong("until"), null))
-            .putExtra("until", timer.optLong("until"));
+            .putExtra("until", timer.optLong("until")).putExtra("lockAlarmId", timer.optString("lockAlarmId"));
         PendingIntent more = PendingIntent.getBroadcast(context, 7302, extend, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         String exName = timer.optString("exerciseName", "").trim();
         String bodyText = exName.isEmpty() ? "Вернуться к следующему подходу" : exName + " · следующий подход";
@@ -131,23 +148,35 @@ public class RestTimerReceiver extends BroadcastReceiver {
         NotificationManagerCompat.from(context).notify(NOTICE, notification.build());
     }
     @Override public void onReceive(Context context, Intent intent) {
-        if (!isEnabled(context) || !permitted(context)) return;
-        JSONObject timer = timer(context);
-        long until = timer.optLong("until", 0);
-        long now = System.currentTimeMillis();
-        if (until == 0 || intent.getLongExtra("until", -1) != until || now > until + NOTICE_LIFETIME_MS) return;
-        try {
-            if (EXTEND.equals(intent.getAction())) {
-                timer.put("previousUntil", until).put("until", Math.max(now, until) + 30000);
-                schedule(context, timer);
-                action(context, timer, "extend");
-                show(context, timer, true);
-            } else if (FIRE.equals(intent.getAction()) && until <= now + 1000 && prefs(context).getLong("firedUntil", 0) != until) {
-                prefs(context).edit().putLong("firedUntil", until).apply();
-                if (!RestTimerPlugin.foreground || !prefs(context).getBoolean("inWorkout", false)) show(context, timer, false);
+        if (intent == null) return;
+        synchronized (LockScreenSets.class) {
+            try {
+                long now = System.currentTimeMillis();
+                if (LockScreenSets.COMPLETE.equals(intent.getAction())) {
+                    LockScreenSets.complete(context, LockScreenSets.token(intent), now);
+                    return;
+                }
+                if (!isEnabled(context) || !permitted(context)) return;
+                JSONObject timer = timer(context);
+                long until = timer.optLong("until", 0);
+                String generation = intent.getStringExtra("lockAlarmId");
+                if (until == 0 || intent.getLongExtra("until", -1) != until || now > until + NOTICE_LIFETIME_MS ||
+                    !timer.optString("lockAlarmId").equals(generation == null ? "" : generation)) return;
+                if (EXTEND.equals(intent.getAction())) {
+                    timer.put("previousUntil", until).put("until", Math.max(now, until) + 30000);
+                    schedule(context, timer);
+                    action(context, timer, "extend");
+                    show(context, timer, true);
+                    LockScreenSets.refresh(context);
+                } else if (FIRE.equals(intent.getAction()) && until <= now + 1000 && prefs(context).getLong("firedUntil", 0) != until) {
+                    prefs(context).edit().putLong("firedUntil", until).apply();
+                    if (!RestTimerPlugin.foreground || !prefs(context).getBoolean("inWorkout", false)) show(context, timer, false);
+                    LockScreenSets.refresh(context);
+                }
+            } catch (Exception failure) {
+                // No network or WebView fallback from a lock-screen tap. Never log private payloads.
+                android.util.Log.w("TyagaRest", "Не удалось обработать уведомление тренировки: " + failure.getClass().getSimpleName());
             }
-        } catch (Exception ignored) {
-            // The in-app timer remains available; a receiver must not crash the process.
         }
     }
 }

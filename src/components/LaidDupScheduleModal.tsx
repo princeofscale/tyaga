@@ -98,7 +98,7 @@ export function LaidDupSchedule({
             {position.beforeStart
               ? `Старт ${dateLabel(first.startMonday)} · неделя 1 из ${totalWeeks} · волна 1`
               : LaidDupPlan.weekLabel(position, { isDeload: isCurrentDeload, totalWeeks, version: first.version })}
-            {LaidDupPlan.usesRollingWeek(first) ? " · плавающая неделя" : ""}
+            {LaidDupPlan.usesRollingWeek(first) ? " · этап DUP по выполненным занятиям" : " · этап DUP по календарю"}
           </p>
           <p className="laid-explain">{EXPLAIN.join(" ")}</p>
         </div>

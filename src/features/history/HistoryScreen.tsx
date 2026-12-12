@@ -176,9 +176,9 @@ export default function HistoryScreen({
             </span>
             <b
               className="volume-total"
-              title={VolumeLabel.reason(volumeSummary(monthWorkouts, "all").omittedSets)}
+              title={VolumeLabel.reason(volumeSummary(monthWorkouts, "all", { timeZone: settings.timeZone }).omittedSets)}
             >
-              {VolumeLabel.short(volumeSummary(monthWorkouts, "all").total)}
+              {VolumeLabel.short(volumeSummary(monthWorkouts, "all", { timeZone: settings.timeZone }).total)}
             </b>
           </summary>
           <DailyVolumeChart workouts={monthWorkouts} timeZone={settings.timeZone} />

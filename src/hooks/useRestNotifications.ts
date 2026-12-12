@@ -9,6 +9,7 @@ import type { Draft } from "../lib/draft";
 import { entryName } from "../lib/model";
 import { restTimerService, type RestTimerState } from "../services/RestTimerService";
 import { RestTimerAction } from "../domain/RestTimerAction";
+import { receiveLockSets, type CommitWorkoutDraft } from "../services/receiveLockSets";
 export function useRestNotifications(
   accountId: string,
   draft: Draft | null,
@@ -16,6 +17,8 @@ export function useRestNotifications(
   open: () => void,
   inWorkout: boolean,
   ownsDraft: boolean,
+  commit: CommitWorkoutDraft,
+  warn: (text: string) => void,
 ) {
   const [ready, setReady] = useState(false),
     [error, setError] = useState(""),
@@ -27,6 +30,8 @@ export function useRestNotifications(
   } | null>(null);
   const openRef = useRef(open);
   openRef.current = open;
+  const warnRef = useRef(warn);
+  warnRef.current = warn;
   const draftRef = useRef(draft);
   draftRef.current = draft;
   useEffect(() => {
@@ -38,21 +43,27 @@ export function useRestNotifications(
       try {
         const state = await restTimerService.read(ownsDraft ? accountId : undefined);
         if (!alive || request !== generation) return;
-        setTimerState(state);
         const action = state.action;
         if (ownsDraft && action?.accountId === accountId) {
-          if (RestTimerAction.matches(draftRef.current, accountId, action)) {
-            setDraft((d) => RestTimerAction.apply(d, accountId, action));
-            if (action.type === "open") {
-              openRef.current();
-              if (action.exerciseId && action.setId) {
-                setFocus({ exerciseId: action.exerciseId, setId: action.setId, id: action.id });
-              }
-            }
+          let matched = RestTimerAction.matches(draftRef.current, accountId, action);
+          if (state.lockSetsSupported && draftRef.current) {
+            // A native set can have created this alarm while the WebView was dead. Replay the set first.
+            const current = () => alive && request === generation;
+            await receiveLockSets(restTimerService, accountId, commit, current, () => warnRef.current("Подход изменился — проверь отметку с экрана блокировки."));
+            if (!current()) return;
+            const saved = commit((d) => {
+              matched = RestTimerAction.matches(d, accountId, action);
+              return RestTimerAction.apply(d, accountId, action) ?? d;
+            });
+            if (!saved) throw new Error("Не удалось записать действие таймера в черновик");
+          } else if (matched) setDraft((d) => RestTimerAction.apply(d, accountId, action));
+          if (matched && action.type === "open") {
+            openRef.current();
+            if (action.exerciseId && action.setId) setFocus({ exerciseId: action.exerciseId, setId: action.setId, id: action.id });
           }
           await restTimerService.acknowledge(action.id);
         }
-        if (alive && request === generation) setError("");
+        if (alive && request === generation) { setTimerState(state); setError(""); }
       } catch (e) {
         if (alive)
           setError(
@@ -82,7 +93,7 @@ export function useRestNotifications(
       window.removeEventListener("tyaga:rest-settings", visible);
       navigator.serviceWorker?.removeEventListener("controllerchange", visible);
     };
-  }, [accountId, ownsDraft, setDraft]);
+  }, [accountId, ownsDraft, setDraft, commit]);
   const workoutId = draft?.workout.id ?? "";
   const until = draft && !draft.editing && draft.pausedRest === null ? draft.restUntil : null;
   const exerciseId = draft?.restFocus?.exerciseId;

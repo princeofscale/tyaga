@@ -328,7 +328,7 @@ test("10. deload_trigger_hidden_fatigue: same DUP v2 volume with e1RM drop and n
 });
 
 // 11. readiness_multi_day_eccentric
-test("11. readiness_multi_day_eccentric: 6 sets RDL (24h ago) -> hamstrings recovering (<75%), 6 sets lateral raise (24h ago) -> side_rear_delts fresh (>85%)", () => {
+test("11. readiness_multi_day_eccentric: residual load after 24h differs between 6 sets of RDL and lateral raises", () => {
   const today = "2026-11-26";
   const yesterday = "2026-11-25";
   const now = new Date(`${today}T12:00:00Z`);
@@ -353,10 +353,12 @@ test("11. readiness_multi_day_eccentric: 6 sets RDL (24h ago) -> hamstrings reco
   const items = MuscleReadiness.fromWorkoutsV2(workouts, today, "UTC", now);
   const byId = Object.fromEntries(items.map((x) => [x.id, x]));
 
-  assert.ok(byId.hamstrings.readinessPct < 75, `Expected hamstrings < 75%, got ${byId.hamstrings.readinessPct}`);
-  assert.equal(byId.hamstrings.status, "recovering");
-  assert.ok(byId.side_rear_delts.readinessPct > 85, `Expected side_rear_delts > 85%, got ${byId.side_rear_delts.readinessPct}`);
-  assert.equal(byId.side_rear_delts.status, "fresh");
+  assert.equal(byId.hamstrings.directSets10d, 6);
+  assert.equal(byId.side_rear_delts.directSets10d, 6);
+  assert.ok(byId.hamstrings.residualLoadIndex !== null && byId.side_rear_delts.residualLoadIndex !== null);
+  assert.ok(byId.hamstrings.residualLoadIndex > byId.side_rear_delts.residualLoadIndex);
+  assert.equal(byId.hamstrings.lastExposure?.hoursAgo, 24);
+  assert.equal("readinessPct" in byId.hamstrings, false);
 });
 
 // 12. smartcoach_silence_on_deload
@@ -465,6 +467,32 @@ test("RIR drift does not compare readings of different machines", () => {
   const assessment = DeloadEngine.evaluateV2([before, after], trendOptions);
   assert.ok(!assessment.triggeredSignals.includes("S2_rir_drift"));
   assert.equal(assessment.rirDrift, null);
+});
+
+test("RIR comparison excludes changed tasks, unidentified machines and missing effort in both reports", () => {
+  const ids = ["bench", "squat"];
+  const before = makeDoneSession("before", "2026-11-07", trendEntries(100, 6, 3, ids));
+  for (const [weight, reps] of [[50, 6], [102.5, 6], [100, 8]]) {
+    const after = makeDoneSession("after", "2026-11-25", trendEntries(weight, reps, 1, ids));
+    const history = [before, after];
+    assert.equal(DeloadEngine.evaluateV2(history, trendOptions).rirDrift, null);
+    assert.equal(DeloadEngine.assessFatigue(history, trendNow, "UTC").rirDrift, null);
+  }
+  const machines = ["lat-pulldown", "row"];
+  const unmarked = [makeDoneSession("a", "2026-11-07", trendEntries(60, 8, 3, machines)),
+    makeDoneSession("b", "2026-11-25", trendEntries(60, 8, 1, machines))];
+  assert.equal(DeloadEngine.evaluateV2(unmarked, trendOptions).rirDrift, null);
+  for (const w of unmarked) for (const e of w.exercises) e.machineInstanceId = "one-gym:" + e.exerciseId;
+  assert.equal(DeloadEngine.evaluateV2(unmarked, trendOptions).rirDrift, -2);
+  const after = makeDoneSession("after", "2026-11-25", trendEntries(100, 6, 1, ids));
+  for (const e of after.exercises) for (const set of e.sets) set.rir = null;
+  const result = DeloadEngine.evaluateV2([before, after], trendOptions);
+  assert.equal(result.rirDrift, null);
+  assert.deepEqual(result.e1rmDropExercises, []);
+  const report = DeloadEngine.assessFatigue([before, after], trendNow, "UTC");
+  assert.equal(report.recentSetsCount, 12);
+  assert.equal(report.unknownRirSets30d, 6);
+  assert.equal(report.recentFailureSetsCount, 0);
 });
 
 test("fewer reps after switching to heavier sets do not trigger a rep-drop signal", () => {

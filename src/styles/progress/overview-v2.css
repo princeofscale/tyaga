@@ -3,6 +3,162 @@
    * Прогресс → Обзор v2: Контроль усталости, Готовность мышц, Подробный разбор
    * + отдельная вкладка «Рекорды» (Container Queries + Native <details>)
    * ===================================================================== */
+  /* Обзор. Размеры зависят от места внутри сводки и кегля, а не от модели телефона. */
+  .progress-overview .progress-summary {
+    container: overview-summary / inline-size;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+  }
+  .progress-overview :is(.progress-summary-head, .weekly-trend-metrics) .tel-pill-btn {
+    min-inline-size: 48px;
+    min-block-size: 48px;
+    max-inline-size: 100%;
+    padding-inline: 10px;
+    white-space: normal;
+  }
+  .progress-overview :is(.overview-recorded, .overview-calculations, .overview-muscles, .overview-strength-history) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .progress-overview .progress-summary h3,
+  .progress-overview .overview-strength-history h2 {
+    margin: 0;
+    font-size: 1rem;
+    line-height: 1.3;
+  }
+  .progress-overview .progress-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .progress-overview .progress-metrics > div {
+    padding: 10px;
+  }
+  .progress-overview .progress-metrics dt {
+    font-size: 0.84rem;
+    font-weight: 600;
+  }
+  .progress-overview .overview-calculations {
+    border-block-start: 1px solid var(--line);
+    padding-block-start: 12px;
+  }
+  .progress-overview .overview-strength-change {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 10px;
+    padding-inline-start: 10px;
+    border-inline-start: 3px solid var(--accent);
+    font-size: 0.9rem;
+  }
+  .overview-strength-change b {
+    font-size: 1.1rem;
+  }
+  .overview-strength-change .progress-caption {
+    flex-basis: 100%;
+  }
+  .progress-overview .progress-period-compare {
+    margin-block-start: 0;
+  }
+  .progress-overview .progress-disclosure > summary {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 3px 10px;
+    min-block-size: 48px;
+    padding: 10px 12px;
+    overflow-wrap: anywhere;
+    line-height: 1.35;
+  }
+  .progress-overview .progress-disclosure > summary > small {
+    grid-column: 2;
+    margin-inline-start: 0;
+    color: var(--ink-soft);
+  }
+  .progress-summary .progress-compare-body {
+    padding: 0 8px 8px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .progress-summary .progress-compare-row > span:not(:first-child) {
+    white-space: normal;
+  }
+  .progress-summary .progress-compare-row.is-head {
+    text-transform: none;
+    letter-spacing: normal;
+    color: var(--ink-soft);
+    font-size: 0.8rem;
+  }
+  .overview-muscles dl {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+    gap: 8px 16px;
+    margin: 0;
+  }
+  .overview-muscles dl > div {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 3px 8px;
+    padding-block-start: 8px;
+    border-block-start: 1px solid var(--line);
+    font-size: 0.9rem;
+  }
+  .overview-muscles dd { margin: 0; }
+  .overview-muscles .progress-caption { flex-basis: 100%; }
+  @container overview-summary (min-width: 34rem) {
+    .progress-overview .progress-metrics {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+  @container overview-summary (max-width: 25rem) {
+    .progress-summary .progress-compare-row {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      font-size: 0.85rem;
+    }
+    .progress-summary .progress-compare-row > span:first-child {
+      grid-column: 1 / -1;
+      font-weight: 650;
+    }
+    .progress-summary .progress-compare-row > span:not(:first-child) { text-align: center; }
+    .progress-summary .progress-compare-row.is-head > span:first-child {
+      position: absolute;
+      clip-path: inset(50%);
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+    }
+  }
+  @container overview-summary (max-width: 14.5rem) {
+    .progress-overview .progress-metrics { grid-template-columns: minmax(0, 1fr); }
+  }
+  .progress-overview .overview-strength-history {
+    container: overview-history / inline-size;
+    overflow-wrap: anywhere;
+  }
+  .overview-strength-history .total-card > p {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: 0.84rem;
+    line-height: 1.45;
+  }
+  .overview-strength-history :is(.total-lift-name, .total-lift-sub) {
+    color: var(--ink-soft);
+    font-size: 0.8rem;
+    line-height: 1.35;
+  }
+  .overview-strength-history .total-lift-tile { white-space: normal; }
+  .overview-strength-history .total-sim-head { flex-wrap: wrap; }
+  .progress-overview .weekly-trend { margin-block-end: 0; }
+  .progress-overview .weekly-trend-detail label { grid-template-columns: minmax(0, 1fr); }
+  .progress-overview .pulse-strip { container: overview-days / inline-size; }
+  @container overview-history (max-width: 17rem) {
+    .overview-strength-history .total-lifts-grid { grid-template-columns: minmax(0, 1fr); }
+  }
+  @container overview-days (max-width: 14rem) {
+    .progress-overview .pulse-days { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  }
+
   /* Усиленный Hero-виджет «Контроль усталости» */
   .coach-v2-hero {
     position: relative;
@@ -210,6 +366,8 @@
 
   .coach-readiness-chip {
     display: grid;
+    align-content: start;
+    overflow-wrap: anywhere;
     align-items: stretch;
     justify-items: stretch;
     justify-content: stretch;

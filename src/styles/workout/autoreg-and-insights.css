@@ -153,6 +153,7 @@
   }
   .workout-screen .workout-undo-copy {
     display: grid;
+    overflow-wrap: anywhere;
     gap: 2px;
     min-width: 0;
   }
@@ -180,7 +181,7 @@
     align-items: center;
     justify-content: center;
     gap: 6px;
-    min-block-size: 40px;
+    min-block-size: 48px;
     padding: 0 14px;
     border-radius: 11px;
     border: 1px solid color-mix(in oklab, var(--accent) 52%, transparent);
@@ -203,8 +204,8 @@
   .workout-screen .workout-undo-close {
     display: inline-grid;
     place-items: center;
-    width: 36px;
-    height: 36px;
+    width: 48px;
+    height: 48px;
     border-radius: 10px;
     border: 1px solid transparent;
     background: transparent;
@@ -223,12 +224,12 @@
     height: 2px;
     background: var(--accent);
     transform-origin: left center;
-    animation: workout-undo-countdown 3s linear forwards;
+    animation: workout-undo-countdown 10s linear forwards;
     opacity: 0.85;
     pointer-events: none;
   }
   .workout-screen .workout-undo.is-paused .workout-undo-timer {
-    animation-play-state: paused;
+    animation: none;
   }
   @media (prefers-reduced-motion: reduce) {
     .workout-screen .workout-undo-timer {
@@ -247,6 +248,7 @@
     }
     .workout-screen .workout-undo-actions {
       grid-column: 1 / -1;
+      flex-wrap: wrap;
       justify-content: flex-end;
     }
   }
@@ -447,8 +449,17 @@
     color: var(--accent);
     flex: none;
   }
+  .workout-more-menu {
+    inline-size: min(19rem, 90vw);
+    max-block-size: min(62dvh, 30rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
   .workout-more-item span {
     flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    white-space: normal;
   }
   .workout-more-item small {
     font-size: 0.74rem;

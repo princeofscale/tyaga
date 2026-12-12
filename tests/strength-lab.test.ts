@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import StrengthForecastCard from "../src/components/StrengthForecastCard";
 import { StrengthForecast } from "../src/domain/StrengthForecast";
 import { WeakLinkAnalyzer } from "../src/domain/WeakLinkAnalyzer";
 import { makeWorkout } from "../src/lib/model";
@@ -33,28 +36,31 @@ function makeSession(
   return w;
 }
 
-test("StrengthForecast computes official DOTS, Wilks, tiers, and long-lever adjustment", () => {
-  // Reference check: 500 kg total @ 83 kg male ≈ 334.7 DOTS
-  const dotsMale = StrengthForecast.computeDots(500, 83, "male");
-  assert.ok(dotsMale !== null && dotsMale > 330 && dotsMale < 340, `Expected ~335 DOTS, got ${dotsMale}`);
+test("DOTS matches reference scores and saturates at the sex-specific bodyweight limits", () => {
+  const dots = StrengthForecast.computeDots;
+  assert.equal(dots(500, 83, "male"), 337.5);
+  assert.equal(dots(350, 63, "female"), 376.4);
+  for (const bw of [35, 40]) {
+    assert.equal(dots(500, bw, "male"), 635.6);
+    assert.equal(dots(350, bw, "female"), 519.7);
+  }
+  assert.equal(dots(350, 149, "female"), 269.9);
+  for (const bw of [150, 151, 180, 210, 220]) assert.equal(dots(350, bw, "female"), 269.8);
+  assert.equal(dots(500, 209, "male"), 248.0);
+  for (const bw of [210, 220]) assert.equal(dots(500, bw, "male"), 247.8);
+  for (const bw of [null, 0, -1, NaN, Infinity]) assert.equal(dots(350, bw, "female"), null);
+  for (const total of [0, -1, NaN, Infinity]) assert.equal(dots(total, 80), null);
+});
 
-  const dotsFemale = StrengthForecast.computeDots(350, 63, "female");
-  assert.ok(dotsFemale !== null && dotsFemale > 365 && dotsFemale < 385, `Expected ~375 DOTS, got ${dotsFemale}`);
-
-  const wilksMale = StrengthForecast.computeWilks(500, 83, "male");
-  assert.ok(wilksMale !== null && wilksMale > 325 && wilksMale < 345, `Expected ~334 Wilks, got ${wilksMale}`);
-
-  const tier = StrengthForecast.classifyTier(335);
-  assert.equal(tier?.id, "intermediate");
-  assert.equal(tier?.nextLabel, "Продвинутый");
-  assert.equal(tier?.dotsToNext, 5);
-
-  const elite = StrengthForecast.classifyTier(490);
-  assert.equal(elite?.id, "elite");
-  assert.equal(elite?.nextDots, null);
-
-  assert.equal(StrengthForecast.computeDots(0, 80), null);
-  assert.equal(StrengthForecast.computeDots(400, null), null);
+test("original Wilks matches OpenPowerlifting; its bounds belong to Wilks, not DOTS", () => {
+  const wilks = StrengthForecast.computeWilks;
+  assert.equal(wilks(1000, 100, "male"), 608.6);
+  assert.equal(wilks(500, 60, "female"), 557.4);
+  for (const bw of [20, 40]) assert.equal(wilks(500, bw, "male"), 667.7);
+  for (const bw of [201.9, 220]) assert.equal(wilks(500, bw, "male"), 265.8);
+  for (const bw of [20, 26.51]) assert.equal(wilks(350, bw, "female"), 587.1);
+  for (const bw of [154.53, 180, 210]) assert.equal(wilks(350, bw, "female"), 268.9);
+  assert.equal(wilks(350, 0, "female"), null);
 });
 
 test("StrengthForecast projects realistic ETA, 9-week e1RM, plateau, and achieved milestones", () => {
@@ -86,15 +92,11 @@ test("StrengthForecast projects realistic ETA, 9-week e1RM, plateau, and achieve
     today,
     now,
     timeZone: "UTC",
-    bodyMassKg: 82,
-    longLevers: true,
+    weighIns: [{ date: "2026-10-10", weightKg: 82 }],
   }).build({ bench: 105, squat: 150 });
 
   assert.ok(report.dots.dots !== null && report.dots.dots > 200);
-  assert.ok(
-    report.dots.adjustedDots !== null && report.dots.adjustedDots > report.dots.dots!,
-    "longLevers should apply +4% adjusted DOTS",
-  );
+  assert.equal(report.dots.mass?.date, "2026-10-10");
 
   // Bench should be on_track with positive weekly rate and projected ETA
   const bench = report.lifts.bench;
@@ -116,6 +118,100 @@ test("StrengthForecast projects realistic ETA, 9-week e1RM, plateau, and achieve
   const achieved = new StrengthForecast(workouts, { today, now, timeZone: "UTC" }).build({ bench: 80 });
   assert.equal(achieved.lifts.bench.status, "achieved");
   assert.equal(achieved.lifts.bench.remainingKg, 0);
+});
+
+const scoreDay = "2026-11-27";
+const scoreOptions = { today: scoreDay, now: new Date(`${scoreDay}T12:00:00Z`), timeZone: "UTC" };
+const sb = () => makeSession("sb", "2026-11-02", [
+  { exerciseId: "squat", weight: 160, reps: 1 }, { exerciseId: "bench", weight: 120, reps: 1 },
+]);
+const dl = () => makeSession("dl", "2026-11-05", [{ exerciseId: "deadlift-bar", weight: 220, reps: 1 }]);
+
+test("dated mass belongs to the contributing record window; a later weighing or tied lift cannot rewrite the index", () => {
+  const weighIns = [{ date: "2026-11-06", weightKg: 83 }, { date: "2026-11-04", weightKg: 95 }, { date: "2026-10-25", weightKg: 97 }];
+  const tied = { ...dl(), id: "tie", date: "2026-11-09" };
+  for (const workouts of [[tied, sb(), dl()], [dl(), sb(), tied]]) {
+    const r = new StrengthForecast(workouts, { ...scoreOptions, weighIns }).build();
+    assert.equal(r.dots.dots, 314.9);
+    assert.equal(r.dots.wilks, 311.0);
+    assert.equal(r.dots.recordCutoff, "2026-11-05");
+    assert.deepEqual(r.dots.mass, { date: "2026-11-04", weightKg: 95, source: "journal" });
+    assert.deepEqual(r.total.missingLifts, []);
+    assert.deepEqual([r.total.lifts.squat.date, r.total.lifts.bench.date, r.total.lifts.deadlift.date], ["2026-11-02", "2026-11-02", "2026-11-05"]);
+    assert.equal("tier" in r.dots || "adjustedDots" in r.dots || "longLeversBonusPct" in r.dots, false);
+  }
+});
+
+test("untimestamped, malformed and future weights do not backfill a historical SBD snapshot", () => {
+  const r = new StrengthForecast([sb(), dl()], {
+    ...scoreOptions, bodyMassKg: 83,
+    weighIns: [{ date: "2026-11-06", weightKg: 83 }, { date: "2026-10-99", weightKg: 95 }, { date: "2026-11-05", weightKg: NaN }],
+  }).build();
+  assert.equal(r.total.totalKg, 500);
+  assert.equal(r.dots.mass, null);
+  assert.equal(r.dots.dots, null);
+  assert.equal(r.dots.wilks, null);
+});
+
+test("complete female SBD uses the distinct DOTS and classic Wilks bodyweight limits", () => {
+  const history = [makeSession("f", scoreDay, [
+    { exerciseId: "squat", weight: 130, reps: 1 }, { exerciseId: "bench", weight: 75, reps: 1 }, { exerciseId: "deadlift-bar", weight: 145, reps: 1 },
+  ])];
+  const r = new StrengthForecast(history, { ...scoreOptions, sex: "female", weighIns: [{ date: scoreDay, weightKg: 210 }] }).build();
+  assert.equal(r.dots.dots, 269.8);
+  assert.equal(r.dots.wilks, 268.9);
+  assert.equal(r.dots.mass?.weightKg, 210);
+  assert.equal(r.dots.dotsBodyMassKg, 150);
+  assert.equal(r.dots.wilksBodyMassKg, 154.53);
+});
+
+test("no SBD index or rank for one lift; keep the individual record and identify the missing lifts", () => {
+  const r = new StrengthForecast([dl()], { ...scoreOptions, weighIns: [{ date: "2026-11-01", weightKg: 83 }] }).build();
+  assert.equal(r.dots.dots, null);
+  assert.equal(r.dots.wilks, null);
+  assert.equal(r.dots.recordCutoff, null);
+  assert.equal(r.dots.mass, null);
+  assert.deepEqual(r.total.missingLifts, ["squat", "bench"]);
+  assert.equal(r.total.lifts.deadlift.e1rmKg, 220);
+  assert.equal(r.lifts.deadlift.currentE1rm, 220);
+});
+
+test("11–12 reps and individual forecasts remain available even though they cannot complete the three-lift index", () => {
+  const w = makeSession("high", scoreDay, [{ exerciseId: "bench", weight: 90, reps: 12 }, { exerciseId: "close-grip-bench", weight: 190, reps: 1 }]);
+  const r = new StrengthForecast([w, dl()], scoreOptions).build();
+  assert.deepEqual(r.total.missingLifts, ["squat", "bench"]);
+  assert.equal(r.dots.dots, null);
+  assert.equal(r.lifts.bench.currentE1rm, 126);
+  assert.equal(r.lifts.bench.history.length, 1);
+  assert.ok(r.lifts.bench.progressKey);
+});
+
+test("an as-of report never includes records from after the selected day", () => {
+  const r = new StrengthForecast([sb(), dl()], { ...scoreOptions, today: "2026-11-03" }).build();
+  assert.deepEqual(r.total.missingLifts, ["deadlift"]);
+  assert.equal(r.lifts.deadlift.currentE1rm, null);
+});
+
+test("strength card shows record dates, weighing source and classic Wilks; a missing lift is not a missing weighing", () => {
+  // Use historical calendar days so the component clock cannot filter these fixtures as future.
+  const history = [{ ...sb(), date: "2020-11-02" }, { ...dl(), date: "2021-11-05" }];
+  const props = { workouts: history, timeZone: "UTC", today: "2021-11-10" };
+  const markup = (workouts: Workout[], weighIns: { date: string; weightKg: number }[]) =>
+    renderToStaticMarkup(createElement(StrengthForecastCard, { ...props, workouts, weighIns }));
+  const scored = markup(history, [{ date: "2021-11-04", weightKg: 95 }]);
+  assert.match(scored, /314,9<small> DOTS/);
+  assert.match(scored, /Wilks \(классический\): 311/);
+  assert.match(scored, /Вес из журнала: 95 кг · 4 нояб\. 2021/);
+  assert.match(scored, /Присед: 160 кг · 2 нояб\. 2020/);
+  assert.match(scored, /Становая тяга: 220 кг · 5 нояб\. 2021/);
+  assert.match(scored, /не результат соревнований/);
+  assert.doesNotMatch(scored, /разряд|КМС|элита|рычаги|\+4\s?%/i);
+  const partial = markup(history.slice(0, 1), [{ date: "2020-11-02", weightKg: 95 }]);
+  assert.match(partial, /Для индекса нужны: становая тяга/);
+  assert.doesNotMatch(partial, /sf-dots-score|Нет взвешивания/);
+  const noMass = markup(history, [{ date: "2021-11-06", weightKg: 83 }]);
+  assert.match(noMass, /Нет взвешивания в журнале на 5 нояб\. 2021 или раньше/);
+  assert.doesNotMatch(noMass, /sf-dots-score/);
 });
 
 test("WeakLinkAnalyzer detects lagging horizontal pull and adapts corridors for long levers", () => {

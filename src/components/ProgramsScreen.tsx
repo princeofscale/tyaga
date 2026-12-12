@@ -2,6 +2,7 @@ import { m, useReducedMotion } from "motion/react";
 import { Suspense, useState, useEffect, useMemo, useRef } from "react";
 import { ArrowLeftRight, ChevronRight, Play, Plus, Save, Trash2 } from "lucide-react";
 import { TrainingProgram, DAY_NAMES } from "../domain/TrainingProgram";
+import { targetVolumeRoles } from "../domain/TargetVolumeRoles";
 import { PlanLine } from "../domain/PlanLine";
 import { TrainingCalendar, type ScheduledTraining } from "../domain/TrainingCalendar";
 import WorkoutPreviewCard from "./WorkoutPreviewCard";
@@ -16,7 +17,7 @@ import {
 } from "../lib/model";
 import ExerciseInfo from "./ExerciseInfo";
 import ExerciseSwapModal from "./ExerciseSwapModal";
-import type { Exercise, Muscle, Routine, Workout } from "../lib/types";
+import type { Exercise, Muscle, Routine, Settings, Workout } from "../lib/types";
 import { ApiError } from "../services/ApiClient";
 import Modal from "./Modal";
 import Select from "./Select";
@@ -41,6 +42,7 @@ type Props = {
   timeZone: string;
   accountId?: string;
   minorMode?: boolean;
+  volumeReferences?: Settings["volumeReferences"];
   personal: Exercise[];
   favorites: string[];
   onFavorite: (id: string) => void;
@@ -794,6 +796,7 @@ export default function ProgramsScreen(props: Props) {
                 planned={planned}
                 history={props.workouts}
                 today={previewDate}
+                volumeReferences={props.volumeReferences}
                 timeZone={props.timeZone}
                 accountId={props.accountId}
                 selectedMuscle={previewMuscle}
@@ -803,10 +806,9 @@ export default function ProgramsScreen(props: Props) {
                 {planned.exercises.map((ex, idx) => {
                   const def = exerciseForEntry(ex);
                   const firstW = ex.sets.find((s) => !s.warmup);
-                  const hits =
-                    previewMuscle !== null &&
-                    def !== undefined &&
-                    (def.primary.includes(previewMuscle) || def.secondary.includes(previewMuscle));
+                  const roles = targetVolumeRoles(def);
+                  const hits = previewMuscle !== null &&
+                    (roles.primary.includes(previewMuscle) || roles.secondary.includes(previewMuscle));
                   const dim = previewMuscle !== null && !hits;
                   return (
                     <li

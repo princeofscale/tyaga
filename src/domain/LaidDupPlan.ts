@@ -1,5 +1,7 @@
-import { addCalendarDays } from "../lib/calendar";
+import { AnalyticsFacts } from "./AnalyticsFacts";
+import { addCalendarDays, isCalendarDate } from "../lib/calendar";
 import { MUSCLES } from "../data/muscles";
+import { targetVolumeRoles } from "./TargetVolumeRoles";
 import { PeriodizationRules } from "./PeriodizationRules";
 import { OneRepMaxFormulas } from "./OneRepMaxFormulas";
 import { DeloadEngine } from "./DeloadEngine";
@@ -587,11 +589,11 @@ export class LaidDupPlan {
     if (calRaw < 0) return calRaw;
     const ids = new Set(cycle.map((r) => r.id));
     let completed = 0;
-    for (const w of workouts) {
-      if (!w.routineId || !ids.has(w.routineId)) continue;
+    for (const w of LaidDupPlan.uniqueWorkouts(workouts)) {
+      if (!w.routineId || !ids.has(w.routineId) || !this.hasCompletedWork(w, today)) continue;
       const eff = w.programDate ?? w.date;
       if (eff < first.startMonday) continue;
-      if (w.exercises.some((e) => e.sets.some((s) => s.done && !s.warmup))) completed++;
+      completed++;
     }
     return Math.floor(completed / Math.max(1, cycle.length));
   }
@@ -617,6 +619,11 @@ export class LaidDupPlan {
     const deloadsBefore = (p.deloadWeeks ?? []).filter((w) => w < raw).length;
     const effectiveIdx = isDeload ? Math.max(0, raw - deloadsBefore - 1) : raw - deloadsBefore;
     return { ...LaidDupPlan.position(effectiveIdx), raw };
+  }
+
+  private static hasCompletedWork(w: Workout, through: string): boolean {
+    return isCalendarDate(w.date) && w.date <= through &&
+      w.exercises.some((e) => e.sets.some((s) => s.done && !s.warmup && AnalyticsFacts.validSet(s, e)));
   }
 
   private static uniqueWorkouts(workouts: readonly Workout[]): Workout[] {
@@ -1891,12 +1898,12 @@ export class LaidDupPlan {
     const p = LaidDupPlan.periodizationOf(routine);
     if (!p) return { state: "ahead" };
     if (LaidDupPlan.usesRollingWeek(p)) {
-      const doneDates = workouts
+      const doneDates = this.uniqueWorkouts(workouts)
         .filter((w) => {
           if (w.routineId !== routine.id) return false;
           const eff = w.programDate ?? w.date;
           if (eff < p.startMonday) return false;
-          return w.exercises.some((e) => e.sets.some((s) => s.done && !s.warmup));
+          return this.hasCompletedWork(w, today);
         })
         .map((w) => w.date)
         .sort();
@@ -1905,9 +1912,9 @@ export class LaidDupPlan {
     }
     const monday = addCalendarDays(p.startMonday, week * 7);
     const sunday = addCalendarDays(monday, 6);
-    const done = workouts
+    const done = this.uniqueWorkouts(workouts)
       .filter((w) => {
-        if (w.routineId !== routine.id) return false;
+        if (w.routineId !== routine.id || !this.hasCompletedWork(w, today)) return false;
         const effective = w.programDate ?? w.date;
         return effective >= monday && effective <= sunday;
       })
@@ -2471,8 +2478,9 @@ export class LaidDupPlan {
       if (isAxialExercise(item.exerciseId)) axialSets += item.sets;
       const def = (item.entry ? exerciseForEntry(item.entry) : undefined) ?? exerciseById(item.exerciseId);
       if (!def) continue;
-      for (const p of def.primary) totals[p] += item.sets;
-      for (const s of def.secondary) totals[s] += item.sets * 0.5;
+      const { primary, secondary } = targetVolumeRoles(def);
+      for (const p of primary) totals[p] += item.sets;
+      for (const s of secondary) totals[s] += item.sets * 0.5;
     }
     const muscles = MUSCLES.map((m) => ({
       id: m.id,

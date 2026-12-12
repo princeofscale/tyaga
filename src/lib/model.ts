@@ -1,4 +1,5 @@
 import { AnalyticsFacts, type FactsOptions } from "../domain/AnalyticsFacts";
+import { targetVolumeRoles } from "../domain/TargetVolumeRoles";
 import { TrainingVolume } from "../domain/TrainingVolume";
 import { WorkoutReference } from "../domain/WorkoutReference";
 import { PreviousSets } from "../domain/PreviousSets";
@@ -129,7 +130,7 @@ export function makeExerciseEntry(
     entry.sets = makeSets(3, 0, 1).map((s) => ({
       ...s,
       rir: null,
-      durationSeconds: 30,
+      ...(!blank ? { durationSeconds: 30 } : {}),
     }));
   const working = lastEntry(history, entry, undefined, referenceDate, { timeZone })
     ?.sets.filter((s) => s.done && !s.warmup) ?? [];
@@ -152,17 +153,19 @@ export function makeWorkout(
   history: Workout[] = [],
   timeZone = browserTimeZone(),
   blank = false,
+  startedAt = new Date(),
 ): Workout {
+  const date = localDate(startedAt, timeZone);
   return {
     id: crypto.randomUUID(),
     name: "Новая тренировка",
-    date: localDate(new Date(), timeZone),
+    date,
     duration: 0,
     notes: "",
-    exercises: ids.map((id) => makeExerciseEntry(id, history, localDate(new Date(), timeZone), timeZone, blank)),
+    exercises: ids.map((id) => makeExerciseEntry(id, history, date, timeZone, blank)),
     revision: 0,
     timeZone,
-    createdAt: new Date().toISOString(),
+    createdAt: startedAt.toISOString(),
     analysisVersion: 2,
   };
 }
@@ -208,6 +211,7 @@ export function buildBalancePlan(
         ),
       ].some((m) => excluded.includes(m)),
   );
+  const scoredPool = pool.map((e) => ({ e, roles: targetVolumeRoles(e) }));
   const picks: {
     exercise: Exercise;
     reason: string;
@@ -219,19 +223,19 @@ export function buildBalancePlan(
     3 * 10 * 3 * (e.recording.repsMode === "per_side" ? 2 : 1) +
     2 * restSeconds;
   while (picks.length < 6) {
-    const candidates = pool
+    const candidates = scoredPool
       .filter(
-        (e) =>
+        ({ e }) =>
           !picks.some((p) => p.exercise.familyId === e.familyId) &&
           seconds + exerciseSeconds(e) <= minutes * 60,
       )
-      .map((e) => ({
-        e,
-        directScore: e.primary.reduce(
+      .map(({ e, roles }) => ({
+        e, roles,
+        directScore: roles.primary.reduce(
           (s, m) => s + Math.min(remaining[m], 3),
           0,
         ),
-        tieScore: e.secondary.reduce(
+        tieScore: roles.secondary.reduce(
           (s, m) => s + Math.min(remaining[m], 3),
           0,
         ),
@@ -239,12 +243,12 @@ export function buildBalancePlan(
       .sort((a, b) => b.directScore - a.directScore || b.tieScore - a.tieScore);
     const best = candidates[0];
     if (!best || best.directScore <= 0) break;
-    const target = [...best.e.primary].sort(
+    const target = [...best.roles.primary].sort(
       (a, b) => remaining[b] - remaining[a],
     )[0];
     const muscle = loads.find((m) => m.id === target)!;
     const gains: Partial<Record<Muscle, number>> = {};
-    best.e.primary.forEach((m) => {
+    best.roles.primary.forEach((m) => {
       gains[m] = 3;
       remaining[m] = Math.max(0, remaining[m] - 3);
     });

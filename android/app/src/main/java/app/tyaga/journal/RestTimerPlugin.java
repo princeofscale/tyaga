@@ -18,6 +18,15 @@ import org.json.JSONObject;
 @CapacitorPlugin(name="RestTimer", permissions={@Permission(alias="notifications", strings={Manifest.permission.POST_NOTIFICATIONS})})
 public class RestTimerPlugin extends Plugin {
     static volatile boolean foreground = false;
+    private static volatile java.lang.ref.WeakReference<RestTimerPlugin> live = new java.lang.ref.WeakReference<>(null);
+    @Override public void load() { live = new java.lang.ref.WeakReference<>(this); }
+    @Override protected void handleOnDestroy() { if (live.get() == this) live.clear(); }
+    static void signalLockSet() {
+        final RestTimerPlugin plugin = live.get();
+        if (plugin != null && plugin.getActivity() != null) plugin.getActivity().runOnUiThread(() -> {
+            if (live.get() == plugin) plugin.notifyListeners("action", new JSObject());
+        });
+    }
     @Override protected void handleOnResume() {foreground=true;notifyListeners("action",new JSObject());}
     @Override protected void handleOnPause() {foreground=false;}
     private void captureOpen(Intent intent) {
@@ -39,6 +48,7 @@ public class RestTimerPlugin extends Plugin {
         RestTimerReceiver.channel(getContext());
         JSObject result = new JSObject();
         result.put("supported", true);
+        result.put("lockSetsSupported", true);
         result.put("enabled", RestTimerReceiver.isEnabled(getContext()));
         result.put("permission", RestTimerReceiver.permitted(getContext()));
         result.put("exact", RestTimerReceiver.exact(getContext()));
@@ -63,9 +73,45 @@ public class RestTimerPlugin extends Plugin {
         call.resolve(state());
     }
     @PluginMethod public void disable(PluginCall call) {
-        RestTimerReceiver.prefs(getContext()).edit().putBoolean("enabled", false).apply();
-        RestTimerReceiver.clear(getContext());
-        call.resolve(state());
+        synchronized (LockScreenSets.class) {
+            try {
+                if (!RestTimerReceiver.prefs(getContext()).edit().putBoolean("enabled", false).commit()) throw new Exception();
+                LockScreenSets.disable(getContext());
+                RestTimerReceiver.clear(getContext());
+                call.resolve(state());
+            } catch (Exception e) { call.reject("Не удалось отключить уведомления тренировки", e); }
+        }
+    }
+    private static String owner(PluginCall call) {
+        String id = call.getString("accountId", "");
+        if (id.isEmpty() || id.length() > 160) throw new IllegalArgumentException("Проверь владельца тренировки");
+        return id;
+    }
+    @PluginMethod public void syncLockSets(PluginCall call) {
+        try {
+            JSObject result = new JSObject();
+            result.put("blocked", LockScreenSets.sync(getContext(), call.getData(), System.currentTimeMillis()));
+            call.resolve(result);
+        } catch (Exception e) { call.reject("Не удалось обновить подход на экране блокировки", e); }
+    }
+    @PluginMethod public void getLockSetEvents(PluginCall call) {
+        try {
+            JSObject result = new JSObject();
+            result.put("events", LockScreenSets.events(getContext(), owner(call)));
+            call.resolve(result);
+        } catch (Exception e) { call.reject("Не удалось прочитать отмеченные подходы", e); }
+    }
+    @PluginMethod public void acknowledgeLockSets(PluginCall call) {
+        try {
+            LockScreenSets.acknowledge(getContext(), owner(call), call.getData().getJSONArray("ids"));
+            call.resolve();
+        } catch (Exception e) { call.reject("Не удалось подтвердить сохранение подходов", e); }
+    }
+    @PluginMethod public void clearLockSets(PluginCall call) {
+        try {
+            LockScreenSets.clear(getContext(), owner(call), call.getString("workoutId"), call.getLong("startedAt"), call.getBoolean("discardEvents", false));
+            call.resolve();
+        } catch (Exception e) { call.reject("Не удалось убрать запись с экрана блокировки", e); }
     }
     @PluginMethod public void openSettings(PluginCall call) {
         String kind = call.getString("kind", "notifications");
@@ -76,6 +122,17 @@ public class RestTimerPlugin extends Plugin {
         call.resolve();
     }
     @PluginMethod public void sync(PluginCall call) {
+        synchronized (LockScreenSets.class) {
+            try {
+                if (LockScreenSets.protectsRest(getContext(), owner(call), call.getString("workoutId", ""))) {
+                    call.resolve();
+                    return;
+                }
+                syncRest(call);
+            } catch (Exception e) { call.reject("Не удалось обновить таймер тренировки", e); }
+        }
+    }
+    private void syncRest(PluginCall call) {
         String accountId = call.getString("accountId", ""), workoutId = call.getString("workoutId", "");
         Long until = call.getLong("until");
         if (accountId.isEmpty() || accountId.length()>100 || workoutId.length()>100) {call.reject("Проверь владельца таймера");return;}

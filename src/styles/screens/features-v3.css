@@ -33,33 +33,41 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
   }
   .gym-thumb-label {
-    font-size: 0.72rem;
-    font-weight: 700;
-    color: var(--muted);
-    margin-right: 2px;
+    font-size: 0.8125rem;
+    font-weight: 650;
+    color: var(--text-soft);
   }
   .gym-thumb-btn,
   .gym-thumb-rir-btn {
-    min-block-size: 44px;
-    min-inline-size: 44px;
-    padding: 6px 10px;
+    min-block-size: 48px;
+    min-inline-size: 48px;
+    max-inline-size: 100%;
+    padding: 6px 4px;
     border-radius: 10px;
-    border: 1px solid var(--line);
-    background: var(--surface-2, var(--bg));
+    border: 1px solid var(--line-strong);
+    background: var(--surface-2);
     color: var(--text);
-    font-size: 0.82rem;
+    font-size: 0.9rem;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     cursor: pointer;
-    flex: 1 1 0;
+    flex: 1 0 auto;
   }
   .gym-thumb-rir-btn.active {
     background: var(--accent);
     border-color: var(--accent);
-    color: var(--on-accent, #ffffff);
+    color: var(--on-accent);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  @container workout (max-width: 34rem) {
+    .gym-thumb-rir .gym-thumb-label { flex-basis: 100%; }
+  }
+  @container workout (max-width: 22rem) {
+    .gym-thumb-reps .gym-thumb-label { flex-basis: 100%; }
   }
 
   /* Интерактив клика по мышце в WorkoutPreviewCard */

@@ -123,8 +123,8 @@ test("RIR-adjusted 1RM and BiomechanicsEngine accurately model RIR, rep zones, a
   const rir0 = OneRepMaxFormulas.setEffortProfile(8, 0);
   const rir2 = OneRepMaxFormulas.setEffortProfile(8, 2);
   const rir6 = OneRepMaxFormulas.setEffortProfile(8, 6);
-  assert.ok(rir0.fatigue > rir2.fatigue, "RIR 0 costs more fatigue than RIR 2");
-  assert.ok(rir6.stimulus < 0.5, "RIR 6 yields low hypertrophy stimulus");
+  assert.ok(rir0.fatigue !== null && rir2.fatigue !== null && rir0.fatigue > rir2.fatigue, "RIR 0 costs more fatigue than RIR 2");
+  assert.ok(rir6.stimulus !== null && rir6.stimulus < 0.5, "RIR 6 yields low hypertrophy stimulus");
 
   // High failure ratio + junk volume + chest upper gap detection
   const w1 = makeDone("bench", "2026-11-10", Array.from({ length: 8 }, () => ({ weight: 80, reps: 8, rir: 0 })));
@@ -135,17 +135,13 @@ test("RIR-adjusted 1RM and BiomechanicsEngine accurately model RIR, rep zones, a
   assert.ok(report.signals.some((s) => s.id === "high-failure-ratio"));
   assert.ok(report.signals.some((s) => s.id === "chest-upper-gap"));
 
-  // MuscleReadiness differentiates brutal failure session from light session
+  // Compare logged residual load, not a percent or permission to train.
   const heavyChest = makeDone("bench", "2026-11-10", Array.from({ length: 10 }, () => ({ weight: 100, reps: 6, rir: 0 })));
-  const readinessHeavy = MuscleReadiness.fromWorkouts([heavyChest], "2026-11-11", "UTC");
-  const chestHeavy = readinessHeavy.find((g) => g.id === "chest")!;
-  assert.equal(chestHeavy.state, "fatigued", "10 sets to failure yesterday leaves chest fatigued");
-
   const lightChest = makeDone("bench", "2026-11-10", [{ weight: 60, reps: 8, rir: 4 }]);
-  const readinessLight = MuscleReadiness.fromWorkouts([lightChest], "2026-11-11", "UTC");
-  const chestLight = readinessLight.find((g) => g.id === "chest")!;
-  assert.equal(chestLight.state, "recovering");
-  assert.ok(chestLight.ratio > chestHeavy.ratio, "lighter session recovers faster than 10 sets to failure");
+  const chestIndex = (w: Workout) => MuscleReadiness.fromWorkoutsV2([w], "2026-11-11", "UTC")
+    .find((group) => group.id === "chest")!.residualLoadIndex;
+  const heavyIndex = chestIndex(heavyChest), lightIndex = chestIndex(lightChest);
+  assert.ok(heavyIndex !== null && lightIndex !== null && heavyIndex > lightIndex);
 });
 
 test("David Laid DUP updates wave-aux reps across weeks, excludes partial ROM from 1RM estimate, and audits axial load", () => {

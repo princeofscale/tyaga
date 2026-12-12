@@ -74,9 +74,12 @@ test("R02-REQ05: упражнение без выполненных подход
   expect(f.errors).toEqual([]);
 });
 
-test("R02-REQ09: новый подход наследует RIR предыдущего", async ({ page }) => {
+test("R02-REQ09: новый подход наследует RIR предыдущего (перенос RIR включён)", async ({ page }) => {
   await round01Fixture(page);
   await startWith(page, BENCH);
+  await page.getByRole("button", { name: "Параметры тренировки" }).click();
+  await page.getByRole("menuitemcheckbox", { name: /Повторять RIR/ }).click();
+  await page.getByRole("button", { name: "Параметры тренировки" }).click();
   await rir(page, 3).fill("1");
   await page.getByRole("button", { name: /^Подход$|Добавить подход/ }).first().click();
   await expect(rir(page, 4)).toHaveValue("1");

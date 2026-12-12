@@ -1,3 +1,4 @@
+import { VolumeReferences } from "../src/domain/VolumeReferences";
 import { ExecutionProfile } from "../src/domain/ExecutionProfile";
 import { MachineRegistry } from "../src/domain/MachineRegistry";
 import type { MachineInstance, RoutineOccurrenceOverride, RoutinePeriodization, SetEntry } from "../src/lib/types";
@@ -400,7 +401,11 @@ export function validSettings(value: unknown): Settings {
     throw new InputError("Проверьте оборудование");
   if (v.minorMode !== undefined && typeof v.minorMode !== "boolean")
     throw new InputError("Проверьте режим безопасности");
+  let volumeReferences: Settings["volumeReferences"];
+  try { volumeReferences = VolumeReferences.parse(v.volumeReferences); }
+  catch (error) { throw new InputError(error instanceof Error ? error.message : "Проверьте ориентиры объёма"); }
   return {
+    ...(volumeReferences ? { volumeReferences } : {}),
     goals: Object.fromEntries(
       MUSCLES.map((m) => [m.id, num(goals[m.id], 1, 40, true)]),
     ) as Settings["goals"],

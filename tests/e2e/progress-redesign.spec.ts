@@ -52,7 +52,7 @@ test("Прогресс без ИИ-слопа: силовой тотал, сим
 
   // Проверяем вкладку «Мышцы»
   await page.getByRole("tab", { name: "Мышцы", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Баланс недели", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Объём по мышцам", exact: true })).toBeVisible();
   if (process.env.SHOTS) {
     await page.screenshot({ path: `${process.env.SHOTS}/muscles-1280.png`, fullPage: true });
   }
@@ -69,16 +69,116 @@ test("Прогресс без ИИ-слопа: силовой тотал, сим
   }
 });
 
+test("DOTS берёт вес перед рекордом из загруженного журнала, а не более поздний вес", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  const app = await round01Fixture(page, { holdWeights: true, workouts: [
+    doneWorkout("Присед", "2026-11-02", [["squat", 180, 1, 1]]),
+    doneWorkout("Жим", "2026-11-04", [["bench", 120, 1, 1]]),
+    doneWorkout("Тяга", "2026-11-06", [["deadlift-bar", 200, 1, 1]]),
+    doneWorkout("Повтор", "2026-11-10", [["bench", 120, 1, 1]]),
+  ] });
+  for (const [date, weightKg] of [["2026-11-05", 83], ["2026-11-09", 95]] as const) {
+    const key = `weight:${date}`;
+    app.weights.documents.set(key, { key, revision: 1, mutationId: key, updatedAt: `${date}T08:00:00Z`,
+      value: { id: key, date, weightKg, createdAt: Date.parse(date), note: "" } });
+  }
+  await nav(page, "Прогресс").click();
+  const title = "Тренировочный DOTS и прогноз целей";
+  await page.getByText(title, { exact: true }).click();
+  const report = page.getByRole("region", { name: title });
+  await expect(report.locator(".sf-dots-score")).toHaveCount(0);
+  app.releaseWeights();
+  await expect(report.locator(".sf-dots-score")).toHaveText("337,5 DOTS");
+  await expect(report).toContainText(/Вес из журнала: 83(,0)? кг · 5 ноя/);
+  await expect(report).not.toContainText(/КМС|разряд|\+4%|314,9 DOTS/);
+  await report.getByText("Какие записи входят в оценку").click();
+  await expect(report).toContainText(/Жим лёжа: 120 кг · 4 ноя/);
+  expect(await overflow(page)).toBeLessThanOrEqual(1);
+  expect(app.errors).toEqual([]);
+});
+
+test("Жим: анатомическая роль не закрывает цель трицепса, фильтр показывает пропуски RIR на 320 px", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  const bench = doneWorkout("Жим", "2026-11-09", [["bench", 60, 10, 3]]);
+  bench.exercises[0].sets[2].rir = null;
+  const app = await round01Fixture(page, { workouts: [bench] });
+  await nav(page, "Прогресс").click();
+  await page.getByRole("tab", { name: "Мышцы", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Объём по мышцам" })).toContainText("09.11–15.11");
+  const triceps = page.locator(".mv-row-card").filter({ hasText: "Трицепс" });
+  await expect(triceps).toContainText(/1,5 экв\. подх\. · прямых 0 .*косвенных 3/);
+  await triceps.getByRole("button").click();
+  await expect(triceps.locator(".mv-anatomy-list")).toContainText("Основная роль: 3");
+  await page.getByLabel("Только RIR ≤ 3").check();
+  await expect(page.getByText(/Без RIR исключено: 1\./)).toBeVisible();
+  await expect(triceps).toContainText(/1 экв\. подх\. · прямых 0 .*косвенных 2/);
+  await expect(triceps.locator(".mv-anatomy-list")).toContainText("Основная роль: 2");
+  const compare = page.getByRole("button", { name: "Сравнить последние 7 дней с предыдущими 21" });
+  expect(await compare.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  expect(await overflow(page)).toBeLessThanOrEqual(1);
+  expect((await clipped(page, ".mv-list")).wide).toEqual([]);
+  expect(app.errors).toEqual([]);
+});
+
+test("Один жим не подменяет сумму трёх движений", async ({ page }) => {
+  await round01Fixture(page, { workouts: [doneWorkout("Жим", "2026-11-09", [["bench", 100, 1, 1]])] });
+  await nav(page, "Прогресс").click();
+  await expect(page.locator(".total-number")).toHaveText("—");
+  await page.getByText("Тренировочный DOTS и прогноз целей", { exact: true }).click();
+  await expect(page.locator(".sf-dots-empty")).toContainText("1 из 3 движений. Для индекса нужны: присед, становая тяга");
+  await expect(page.locator(".sf-dots-score")).toHaveCount(0);
+});
+
 test("Обзор отделяет записи от расчётного разбора", async ({ page }) => {
   await round01Fixture(page, { workouts: [doneWorkout("Жим", "2026-11-09", [["bench", 60, 5, 2]])] });
   await nav(page, "Прогресс").click();
   await expect(page.getByRole("heading", { name: "Сводка за период" })).toBeVisible();
   const analysis = page.getByText("Дополнительный анализ", { exact: true });
-  const report = page.getByRole("region", { name: "Контроль усталости" });
+  const report = page.getByRole("region", { name: "Нагрузка по журналу" });
   await expect(report).toBeHidden();
   await analysis.focus();
   await page.keyboard.press("Enter");
   await expect(report).toBeVisible();
+});
+
+test("Обзор: охват RIR, объём мышц и крупный шрифт при смене периода", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  const bench = doneWorkout("Жим", "2026-11-09", [["bench", 60, 10, 3]]);
+  const sets = bench.exercises[0].sets;
+  sets[0].rir = 0;
+  sets[1].rir = 2;
+  sets[2].rir = null;
+  const earlier = doneWorkout("Прошлый жим", "2026-10-13", [["bench", 50, 10, 1]]);
+  earlier.exercises[0].sets[0].rir = 4;
+  const app = await round01Fixture(page, { workouts: [bench, earlier] });
+  await nav(page, "Прогресс").click();
+  const summary = page.getByRole("region", { name: "Сводка прогресса" });
+  const facts = summary.locator(".progress-metrics");
+  const rir = facts.getByText("RIR указан", { exact: true }).locator("..");
+  await expect(rir).toContainText("2 из 3");
+  await expect(rir).toContainText("Средний RIR: 1");
+  await expect(facts).not.toContainText("1ПМ");
+  await expect(summary.locator(".overview-strength-change")).toContainText("+20%");
+  await summary.getByText("Объём по мышцам за период", { exact: true }).click();
+  const triceps = summary.getByText("Трицепс", { exact: true }).locator("..");
+  await expect(triceps).toContainText("1,5 экв. подх.");
+  await expect(triceps).toContainText("Прямых: 0 · косвенных: 3");
+  await summary.getByRole("button", { name: "8 нед.", exact: true }).click();
+  await expect(rir).toContainText("3 из 4");
+  await expect(rir).toContainText("Средний RIR: 2");
+  await expect(triceps).toContainText("2 экв. подх.");
+  await summary.getByText("Сравнить с прошлым периодом").click();
+  await expect(summary.getByRole("table", { name: "Сравнение периодов" })).toBeVisible();
+  await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 720 });
+    expect(await summary.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    expect((await clipped(page, ".progress-overview")).wide).toEqual([]);
+  }
+  await summary.getByRole("button", { name: "Всё", exact: true }).click();
+  await expect(summary.locator(".overview-strength-change")).toHaveCount(0);
+  await expect(rir).toContainText("3 из 4");
+  expect(app.errors).toEqual([]);
 });
 
 test("Подходы по неделям можно прочитать без попадания в столбец", async ({ page }) => {
@@ -121,7 +221,7 @@ test("Ссылка с экрана Сегодня открывает разбо�
   await round01Fixture(page, { workouts: [doneWorkout("Жим", "2026-11-09", [["bench", 60, 5, 2]])] });
   await page.getByRole("button", { name: /Умный коуч/ }).click();
   await expect(page.getByRole("tab", { name: "Обзор", exact: true })).toHaveAttribute("aria-selected", "true");
-  const report = page.getByRole("region", { name: "Контроль усталости" });
+  const report = page.getByRole("region", { name: "Нагрузка по журналу" });
   await expect(report).toBeVisible();
   await page.getByText("Дополнительный анализ", { exact: true }).click();
   await expect(report).toBeHidden();
@@ -141,6 +241,7 @@ test.describe("Часовой пояс журнала", () => {
     ] });
     // В браузере ещё 9 ноября, в профиле (Europe/Saratov) уже 10-е.
     await page.clock.setFixedTime(new Date("2026-11-10T00:30:00Z"));
+    await expect(page.locator(".journal-zone-note")).toContainText(/Саратов.*Лос-Анджелес/);
     await nav(page, "Прогресс").click();
     await page.getByRole("tab", { name: "Сила", exact: true }).click();
     await expect(page.getByRole("img", { name: /Динамика:.*жим/i })).toBeVisible();

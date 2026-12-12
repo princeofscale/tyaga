@@ -1,3 +1,4 @@
+import { MuscleCoverage } from "./MuscleCoverage";
 import { AnalyticsFacts } from "./AnalyticsFacts";
 import { TrainingVolume } from "./TrainingVolume";
 import { TrainingAnalytics } from "./TrainingAnalytics";
@@ -29,6 +30,6 @@ export class SessionReport {
   }
   get unmappedSets() {
     return new AnalyticsFacts([this.workout], { setKind: "all", timeZone:this.settings.timeZone }).sets()
-      .filter(({exercise})=>!exercise||(!exercise.primary.length&&!exercise.muscles.length)).length;
+      .filter(({ exercise }) => MuscleCoverage.unmarked(exercise)).length;
   }
 }

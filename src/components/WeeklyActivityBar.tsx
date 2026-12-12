@@ -1,5 +1,5 @@
 import { AnalyticsFacts } from "../domain/AnalyticsFacts";
-import { calendarWeek, addCalendarDays, localDate } from "../lib/calendar";
+import { calendarWeek, addCalendarDays, dateWindowLabel } from "../lib/calendar";
 import { TrainingVolume } from "../domain/TrainingVolume";
 import { useMemo } from "react";
 import { Check } from "lucide-react";
@@ -7,20 +7,20 @@ import type { Workout } from "../lib/model";
 import { quantityWord } from "../lib/quantity";
 import { VolumeLabel } from "../domain/VolumeLabel";
 
-const weekRange = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", timeZone: "UTC" });
-
 export default function WeeklyActivityBar({
   workouts,
   timeZone,
+  today,
 }: {
   workouts: Workout[];
   timeZone?: string;
+  today: string;
 }) {
   const weekData = useMemo(() => {
-    const now = new Date();
-    const today = localDate(now,timeZone);
     const monday = calendarWeek(today).from;
-    const eligible = new AnalyticsFacts(workouts,{from:monday,timeZone,now}).workouts();
+    // `today` меняется по часам главного экрана в поясе журнала, даже если история не менялась.
+    const asOf = { from: monday, through: today, timeZone, includeFuture: true };
+    const eligible = new AnalyticsFacts(workouts, asOf).workouts();
     const days: {
       dateStr: string;
       dayName: string;
@@ -31,18 +31,13 @@ export default function WeeklyActivityBar({
 
     const dayNames = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 
-    let totalTonnage = 0;
-    let totalWorkouts = 0;
-    let totalWorkingSets = 0;
+    const volume = TrainingVolume.summarize(eligible, "working", asOf);
+    const totalWorkingSets = eligible.reduce((n, w) => n + w.exercises.reduce((count, e) => count + e.sets.length, 0), 0);
 
     for (let i = 0; i < 7; i++) {
       const dateStr = addCalendarDays(monday,i);
       const isToday = dateStr === today;
-      const dayWorkouts = eligible.filter((w)=>w.date===dateStr);
-      totalWorkouts += dayWorkouts.length;
-      const dayTonnage = TrainingVolume.summarize(dayWorkouts,"working",{timeZone,now}).total;
-      totalWorkingSets += new AnalyticsFacts(dayWorkouts,{timeZone,now}).sets().length;
-      totalTonnage += dayTonnage;
+      const dayWorkouts = eligible.filter((w) => w.date === dateStr);
 
       days.push({
         dateStr,
@@ -53,20 +48,16 @@ export default function WeeklyActivityBar({
       });
     }
 
-    const omitted = TrainingVolume.summarize(eligible, "working", { timeZone, now }).omittedSets;
-    return { days, totalTonnage, totalWorkouts, totalWorkingSets, omitted };
-  }, [workouts, timeZone]);
+    return { days, totalTonnage: volume.total, totalWorkouts: eligible.length, totalWorkingSets, omitted: volume.omittedSets };
+  }, [workouts, timeZone, today]);
 
   const tonnageLabel = VolumeLabel.short(weekData.totalTonnage);
-  const range = weekRange.formatRange(
-    new Date(weekData.days[0].dateStr + "T12:00:00Z"),
-    new Date(weekData.days[6].dateStr + "T12:00:00Z"),
-  );
+  const range = dateWindowLabel(calendarWeek(today));
 
   return (
     <section className="weekly-activity-bar" aria-labelledby="week-activity-title">
       <div className="weekly-summary-header">
-        <h2 id="week-activity-title">Эта неделя</h2>
+        <h2 id="week-activity-title">Текущая неделя (Пн–Вс)</h2>
         <span className="week-range">{range}</span>
       </div>
       <ol className="week-days-strip" role="list" aria-label="Дни недели">

@@ -107,8 +107,7 @@ test("TrainingVolume.e1rm, StrengthTotal and StrengthForecast share unified vali
   assert.equal(forecast.lifts.squat.currentE1rm, null);
 });
 
-test("StrengthForecast classifies DOTS tier strictly by official raw DOTS even with longLevers bonus", () => {
-  // Total = 395 kg at 80 kg male -> raw DOTS ~ 269 (< 275 "intermediate"), adjusted +4% ~ 279.8 (>= 275).
+test("Тренировочный DOTS использует датированный замер, без надбавок и разрядов", () => {
   const workouts = [
     makeDoneWorkout("Тяжёлая база", "2026-11-08", [
       { id: "squat", weight: 150, reps: 1 },
@@ -121,18 +120,14 @@ test("StrengthForecast classifies DOTS tier strictly by official raw DOTS even w
     today: "2026-11-10",
     bodyMassKg: 80,
     sex: "male",
-    longLevers: true,
+    weighIns: [{ date: "2026-11-08", weightKg: 80 }, { date: "2026-11-10", weightKg: 83 }],
     now: new Date("2026-11-10T12:00:00Z"),
   }).build();
 
-  assert.ok(report.dots.dots !== null && report.dots.dots < 275, `expected rawDots < 275, got ${report.dots.dots}`);
-  assert.ok(
-    report.dots.adjustedDots !== null && report.dots.adjustedDots >= 275,
-    `expected adjustedDots >= 275, got ${report.dots.adjustedDots}`,
-  );
-  assert.equal(report.dots.longLeversBonusPct, 4);
-  assert.equal(report.dots.tier?.id, "basic");
-  assert.equal(report.dots.tier?.label, "Базовый");
+  assert.equal(report.total.totalKg, 395);
+  assert.equal(report.dots.dots, StrengthForecast.computeDots(395, 80, "male"));
+  assert.equal(report.dots.mass?.date, "2026-11-08");
+  assert.ok(!("tier" in report.dots || "adjustedDots" in report.dots));
 });
 
 test("ProgressSeries.strength calculates per-session working load volume and 0 for bodyweight exercises", () => {

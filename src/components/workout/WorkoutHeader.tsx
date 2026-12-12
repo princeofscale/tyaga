@@ -7,6 +7,8 @@ import {
   Calendar,
   ChevronDown,
   MoreHorizontal,
+  Repeat2,
+  RotateCcw,
   Sun,
   Volume2,
   VolumeX,
@@ -40,6 +42,7 @@ type Props = {
   manualClock: boolean;
   soundEnabled: boolean;
   onToggleSound: () => void;
+  onToggleRepeatRir: () => void;
   wakeLockSupported: boolean;
   keepAwake: boolean;
   onToggleWakeLock: () => void;
@@ -64,6 +67,7 @@ type Props = {
   onToggleClock: () => void;
   onMinimize: () => void;
   onRequestDiscard: () => void;
+  onUndo: () => void;
   onSave: () => void;
   onSaveAsTemplate?: () => void;
   savingTemplate?: boolean;
@@ -90,6 +94,7 @@ export function WorkoutHeader({
   manualClock,
   soundEnabled,
   onToggleSound,
+  onToggleRepeatRir,
   wakeLockSupported,
   keepAwake,
   onToggleWakeLock,
@@ -114,6 +119,7 @@ export function WorkoutHeader({
   onToggleClock,
   onMinimize,
   onRequestDiscard,
+  onUndo,
   onSave,
   onSaveAsTemplate,
   savingTemplate = false,
@@ -214,13 +220,26 @@ export function WorkoutHeader({
               aria-label="Параметры тренировки"
               aria-expanded={moreOpen}
               aria-haspopup="menu"
-              title="Звук, экран и самочувствие"
+              title="Параметры тренировки"
               onClick={() => setMoreOpen((v) => !v)}
             >
               <MoreHorizontal size={19} aria-hidden="true" />
             </button>
             {moreOpen ? (
               <div className="workout-more-menu" role="menu" aria-label="Параметры тренировки">
+                {!readOnly && draft.removals?.length ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="workout-more-item"
+                    disabled={saving}
+                    onClick={() => { setMoreOpen(false); onUndo(); }}
+                  >
+                    <RotateCcw size={16} aria-hidden="true" />
+                    <span>{draft.removals.at(-1)?.kind === "set" ? "Вернуть подход" : "Вернуть упражнение"}</span>
+                    <small>{draft.removals.length}</small>
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   role="menuitemcheckbox"
@@ -232,6 +251,20 @@ export function WorkoutHeader({
                   <span>Звук таймера</span>
                   <small>{soundEnabled ? "Вкл" : "Выкл"}</small>
                 </button>
+                {!draft.editing && !readOnly ? (
+                  <button
+                    type="button"
+                    role="menuitemcheckbox"
+                    aria-checked={draft.repeatRir === true}
+                    className="workout-more-item"
+                    disabled={saving}
+                    onClick={onToggleRepeatRir}
+                  >
+                    <Repeat2 size={16} aria-hidden="true" />
+                    <span>Повторять RIR в следующих подходах</span>
+                    <small>{draft.repeatRir ? "Вкл" : "Выкл"}</small>
+                  </button>
+                ) : null}
                 {wakeLockSupported ? (
                   <button
                     type="button"

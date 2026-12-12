@@ -58,7 +58,7 @@ export class AnalyticsFacts {
       finite(set.weight, 0, 1000) &&
       finite(set.reps, 1, 200) &&
       Number.isInteger(set.reps) &&
-      (set.rir === null || finite(set.rir, 0, 10)) &&
+      (set.rir === undefined || set.rir === null || finite(set.rir, 0, 10)) &&
       (set.assistanceKg === undefined || finite(set.assistanceKg, 0, 1000)) &&
       (spec?.type !== "duration" ||
         (finite(set.durationSeconds ?? NaN, 1, 86400) &&
@@ -112,7 +112,9 @@ export class AnalyticsFacts {
       const seen = new Set<string>();
       for (const entry of workout.exercises) {
         const exercise = exerciseForEntry(entry);
-        for (const set of entry.sets) {
+        for (const rawSet of entry.sets) {
+          // Старые синхронизированные записи могут не содержать ключ rir. В фактах он всегда число или null.
+          const set = rawSet.rir === undefined ? { ...rawSet, rir: null } : rawSet;
           if (!AnalyticsFacts.validSet(set, entry)) {
             diagnostics.invalidSets++;
             continue;

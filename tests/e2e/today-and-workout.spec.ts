@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { doneWorkout, nav, NOW, round01Fixture, startWith } from "./fixtures/round01";
 import { clipped, smallTargets } from "./fixtures/touch";
+import { TrainingProgram } from "../../src/domain/TrainingProgram";
+import { makeWorkout } from "../../src/lib/model";
 
 const overflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -16,13 +18,14 @@ test("Главная, чистые Инструменты и активная т
   await page.setViewportSize({ width: 1280, height: 900 });
   await round01Fixture(page, { workouts: history });
 
-  // 1. Главная «Сегодня»: компактная раскрывающаяся готовность мышц, силовой тотал, без дублей калькуляторов
-  await expect(page.getByRole("heading", { name: "Готовность мышц", exact: true })).toBeVisible();
+  // 1. Главная «Сегодня»: индекс нагрузки вместо процентов готовности, силовой тотал, без дублей калькуляторов
+  await expect(page.getByRole("heading", { name: "Недавняя нагрузка на мышцы", exact: true })).toBeVisible();
   await page.locator(".today-readiness-summary").click();
   await expect(page.locator(".readiness-tile")).toHaveCount(12);
-  await expect(page.locator(".readiness-tile").filter({ hasText: "Грудь" })).toContainText("%");
-  await expect(page.locator(".readiness-tile").filter({ hasText: "Квадрицепс" })).toContainText("%");
-  await expect(page.locator(".readiness-tile").filter({ hasText: "Поясница" })).toContainText("%");
+  await expect(page.locator(".readiness-tile").filter({ hasText: "Грудь" })).toContainText("усл. ед.");
+  await expect(page.locator(".readiness-tile").filter({ hasText: "Квадрицепс" })).toContainText("усл. ед.");
+  await expect(page.locator(".readiness-tile").filter({ hasText: "Поясница" })).toContainText(/стабилиз|стаб\./i);
+  await expect(page.locator(".today-readiness-body")).not.toContainText("%");
   await expect(page.locator(".today-telemetry-card")).toContainText("Силовой тотал");
   await expect(page.locator(".today-quick-tools")).toHaveCount(0);
 
@@ -122,4 +125,63 @@ test("Главная, чистые Инструменты и активная т
     await page.getByRole("button", { name: "Продолжить тренировку", exact: true }).click();
     await page.screenshot({ path: `${process.env.SHOTS}/workout-390.png`, fullPage: true });
   }
+});
+
+function todayRoutine(day: number) {
+  const { exercises } = makeWorkout(["bench", "squat", "rdl", "ohp", "lateral", "curl"], [], "Europe/Saratov");
+  return { ...TrainingProgram.empty(), id: "today-mobile", name: "Верх тела · силовая тренировка", days: [day], exercises, revision: 1 };
+}
+
+test("Сегодня: на телефоне старт и возврат первыми, план и прогноз доступны при 200%", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await round01Fixture(page, {
+    routines: [todayRoutine(1)],
+    workouts: [doneWorkout("Жим со штангой на горизонтальной скамье", "2026-11-09", [["bench", 82.5, 8, 3]])],
+  });
+  const hero = page.locator(".training-hero");
+  const start = hero.getByRole("button", { name: "Начать тренировку", exact: true });
+  await expect(hero.getByRole("button").first()).toHaveAccessibleName("Начать тренировку");
+  await expect(start).toBeInViewport({ ratio: 1 });
+  await expect(hero.getByRole("button", { name: "Пустая тренировка" })).toBeVisible();
+  const forecast = page.locator(".today-forecast > summary");
+  await expect(page.locator(".wprev-card")).toBeHidden();
+  const rows = page.locator(".plan-exercises li");
+  await expect(rows).toHaveCount(4);
+  await page.getByRole("button", { name: "Показать ещё 2 упражнения" }).click();
+  await expect(rows).toHaveCount(6);
+  await page.locator(".plan-preview").getByRole("button", { name: "Свернуть", exact: true }).click();
+  await expect(rows).toHaveCount(4);
+  await forecast.click();
+  await expect(page.locator(".wprev-muscle-row").first()).toBeVisible();
+  await page.locator(".today-readiness-summary").click();
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 720 });
+    for (const scale of [100, 200]) {
+      await page.evaluate((percent) => { document.documentElement.style.fontSize = `${percent}%`; }, scale);
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      const label = `${width}px · ${scale}%`;
+      expect(await clipped(page, ".today-dashboard"), label).toEqual({ wide: [], overlaps: [] });
+      const overflowing = await page.locator(".today-dashboard, .today-training, .training-hero, .plan-preview, .wprev-card, .today-rail, .recent-panel")
+        .evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.className));
+      expect(overflowing, label).toEqual([]);
+    }
+  }
+  await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+  await start.click();
+  await page.getByRole("button", { name: "Свернуть тренировку", exact: true }).click();
+  await expect(hero.getByRole("button")).toHaveCount(1);
+  await expect(hero.locator(".hero-live-timer")).toBeVisible();
+  await hero.getByRole("button", { name: "Продолжить тренировку", exact: true }).click();
+  await expect(page.locator(".workout-screen")).toBeVisible();
+});
+
+test("Сегодня: в день отдыха запуск свободной тренировки и один вход в следующую программу", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await round01Fixture(page, { routines: [todayRoutine(3)] });
+  const buttons = page.locator(".training-hero").getByRole("button");
+  await expect(buttons).toHaveCount(2);
+  await expect(buttons.first()).toHaveAccessibleName("Начать тренировку");
+  await expect(buttons.last()).toHaveAccessibleName(/^Следующая: Чт · Верх тела/);
+  await buttons.last().click();
+  await expect(page.getByRole("heading", { level: 1, name: "Программы" })).toBeVisible();
 });

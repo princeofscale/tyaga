@@ -4,7 +4,6 @@ import {
   Activity,
   AlertTriangle,
   ArrowRight,
-  BatteryCharging,
   Brain,
   CheckCircle2,
   ChevronRight,
@@ -20,6 +19,10 @@ import {
   type CoachInsightCategory,
   type CoachStateV2,
 } from "../domain/SmartCoach";
+import { MuscleReadiness } from "../domain/MuscleReadiness";
+import { VolumeLandmarksCalculator } from "../domain/VolumeLandmarks";
+import type { VolumeReferenceOverrides } from "../domain/VolumeReferences";
+import { addCalendarDays, dateWindowLabel, trailingWindow } from "../lib/calendar";
 import type { DeloadPlanRecord } from "../domain/DeloadPlan";
 import { fmt, localDate, type Routine, type Workout } from "../lib/model";
 import { useLiveClock, useStorageRevision } from "../lib/useNow";
@@ -27,15 +30,15 @@ import "../styles/progress.css";
 
 const FILTERS: Array<{ id: "all" | CoachInsightCategory; label: string }> = [
   { id: "all", label: "Все" },
-  { id: "overload", label: "Перегрузка" },
-  { id: "underload", label: "Недогруз" },
+  { id: "overload", label: "Изменения нагрузки" },
+  { id: "underload", label: "Объём" },
   { id: "progress", label: "Прогресс" },
   { id: "balance", label: "Баланс" },
 ];
 
 const CATEGORY_LABEL: Record<CoachInsightCategory, string> = {
-  overload: "Перегрузка",
-  underload: "Недогруз",
+  overload: "Изменения нагрузки",
+  underload: "Объём",
   progress: "Прогресс",
   balance: "Баланс",
 };
@@ -48,27 +51,10 @@ const STATE_TONE: Record<CoachStateV2, string> = {
   OVERLOAD_WARNING: "is-overload",
 };
 
-const READINESS_STATUS_LABEL = {
-  fresh: "Свежая",
-  usable: "Готова",
-  recovering: "Восст.",
-  fatigued: "Устала",
-} as const;
-
-function parseMetricPct(metric?: string): number | null {
-  if (!metric) return null;
-  const match = metric.match(/(\d+(?:[.,]\d+)?)\s*%/);
-  if (!match) return null;
-  const num = Number(match[1].replace(",", "."));
-  return Number.isFinite(num) ? Math.max(0, Math.min(100, num)) : null;
-}
-
 function ActionKindIcon({ kind }: { kind: CoachActionV2["kind"] }) {
   switch (kind) {
     case "deload":
       return <ShieldAlert size={16} aria-hidden="true" />;
-    case "readiness":
-      return <BatteryCharging size={16} aria-hidden="true" />;
     case "detraining":
       return <RefreshCw size={16} aria-hidden="true" />;
     case "plateau":
@@ -89,6 +75,7 @@ export default function SmartCoachPanel({
   accountId,
   bodyMassKg,
   deload,
+  volumeReferences,
 }: {
   workouts: Workout[];
   routines: Routine[];
@@ -98,6 +85,7 @@ export default function SmartCoachPanel({
   accountId?: string;
   bodyMassKg?: number | null;
   deload?: DeloadPlanRecord | null;
+  volumeReferences?: VolumeReferenceOverrides;
 }) {
   const reduced = useReducedMotion();
   const [filter, setFilter] = useState<"all" | CoachInsightCategory>("all");
@@ -121,20 +109,16 @@ export default function SmartCoachPanel({
       effectiveNow,
       accountId,
       deload,
-      bodyMassKg && bodyMassKg > 0 ? { currentBodyweightKg: bodyMassKg } : undefined,
+      { volumeReferences, ...(bodyMassKg && bodyMassKg > 0 ? { currentBodyweightKg: bodyMassKg } : {}) },
     );
-  }, [workouts, routines, today, timeZone, effectiveNow, accountId, bodyMassKg, deload, storeRev]);
+  }, [workouts, routines, today, timeZone, effectiveNow, accountId, bodyMassKg, deload, storeRev, volumeReferences]);
 
   const v2 = report.v2;
-  const axialPct = Math.min(130, Math.round(v2.deload.axialUtilization * 100));
-  const localPct = Math.min(130, Math.round(v2.deload.localUtilization * 100));
-
-  const readinessSummary = useMemo(() => {
-    const tracked = v2.readiness.filter((g) => g.hasRecentLoad);
-    const readyCount = tracked.filter((g) => g.readinessPct >= 75).length;
-    const recoveringCount = tracked.length - readyCount;
-    return { trackedCount: tracked.length, readyCount, recoveringCount };
-  }, [v2.readiness]);
+  const { deload: ewma } = v2;
+  const volume = report.volume;
+  const recent = dateWindowLabel(volume.currentWindow);
+  const baseline = dateWindowLabel(volume.baselineWindow);
+  const recordedGroups = v2.readiness.filter(g => g.hasRecentLoad).length;
 
   const insightCounts = useMemo(() => {
     const attention = report.insights.filter(
@@ -155,10 +139,10 @@ export default function SmartCoachPanel({
 
   return (
     <div className="coach-panel coach-v2">
-      {/* 1. Главный командный блок «Контроль усталости» */}
+      {/* Сглаженная оценка не подменяет записанные результаты ниже. */}
       <m.section
         className={`coach-v2-hero ${STATE_TONE[v2.state]}`}
-        aria-label="Контроль усталости"
+        aria-label="Нагрузка по журналу"
         initial={reduced ? false : { opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
@@ -168,70 +152,49 @@ export default function SmartCoachPanel({
             <Brain size={14} aria-hidden="true" />
             {v2.stateLabel}
           </span>
-          {v2.state !== "NO_DATA" ? (
+          {report.nextSession.recommendedRir !== "По плану" ? (
             <span className="coach-rir-badge">{report.nextSession.recommendedRir}</span>
           ) : null}
         </div>
-        <h2 className="coach-v2-verdict">{v2.verdict}</h2>
-        <p className="tiny coach-v2-disclaimer">
-          Контроль усталости: расчёт по записанным тренировкам. Это не измерение восстановления.
-        </p>
-
-        {/* 2-компонентный EWMA-индикатор: Осевая нагрузка (τ=4д) и Локальная нагрузка (τ=10д) */}
+        <h2 className="coach-v2-verdict">Нагрузка по журналу</h2>
+        <p>{v2.verdict}</p>
+        <p className="tiny coach-v2-disclaimer">Индекс записанной нагрузки — это не измерение восстановления, утомления или безопасности тренировки.</p>
         <div className="coach-ewma-bars" aria-label="Индекс записанной нагрузки EWMA">
-          <div className="coach-ewma-row">
-            <div className="coach-ewma-head">
-              <span>
-                Осевая нагрузка <small className="coach-ewma-tau">τ 4 дн.</small>
-              </span>
-              <strong className={axialPct >= 100 ? "is-high" : axialPct >= 85 ? "is-warn" : ""}>
-                {axialPct}%
-              </strong>
-            </div>
-            <div className="coach-ewma-track" aria-hidden="true">
-              <span
-                className={`coach-ewma-fill${axialPct >= 100 ? " is-high" : axialPct >= 85 ? " is-warn" : ""}`}
-                style={{ width: `${Math.min(100, axialPct)}%` }}
-              />
-            </div>
-          </div>
-          <div className="coach-ewma-row">
-            <div className="coach-ewma-head">
-              <span>
-                Локальная нагрузка <small className="coach-ewma-tau">τ 10 дн.</small>
-              </span>
-              <strong className={localPct >= 100 ? "is-high" : localPct >= 85 ? "is-warn" : ""}>
-                {localPct}%
-              </strong>
-            </div>
-            <div className="coach-ewma-track" aria-hidden="true">
-              <span
-                className={`coach-ewma-fill${localPct >= 100 ? " is-high" : localPct >= 85 ? " is-warn" : ""}`}
-                style={{ width: `${Math.min(100, localPct)}%` }}
-              />
-            </div>
-          </div>
+          <p className="tiny">Сглаженная оценка (EWMA) · последние 35 календарных дней, {dateWindowLabel(trailingWindow(today, 35))}. Более свежие подходы весят больше.</p>
+          {[
+            { label: "Осевая нагрузка", tau: 4, estimate: ewma.ewmaAxial, reference: ewma.capAxial },
+            { label: "Локальная нагрузка", tau: 10, estimate: ewma.ewmaLocal, reference: ewma.capLocal },
+          ].map(row => <div key={row.label} className="coach-ewma-row"><div className="coach-ewma-head">
+            <span>{row.label} <small className="coach-ewma-tau">τ {row.tau} дн.</small></span>
+            <strong>{ewma.workouts35d ? `${fmt(row.estimate)} усл. ед.` : "Нет данных"}</strong>
+          </div>{ewma.workouts35d > 0 && <small className="tiny">Ориентир модели: {fmt(row.reference)} усл. ед.</small>}</div>)}
+          {ewma.unknownRirSets35d > 0 && <p className="tiny">В индексе для подходов без RIR использован нейтральный множитель 1. Таких подходов: {ewma.unknownRirSets35d}.</p>}
         </div>
-
         <div className="coach-v2-meta-strip">
-          <span>
-            <Activity size={13} aria-hidden="true" />
-            {report.planAdherence
-              ? `План 14 дн.: ${report.planAdherence.pct}% (${report.planAdherence.done}/${report.planAdherence.planned})`
-              : `За 7 дн.: ${report.acuteSets} подх.`}
-          </span>
-          <span>
-            <Flame size={13} aria-hidden="true" />
-            {v2.deload.rirDrift !== null
-              ? `Дрейф RIR: ${v2.deload.rirDrift > 0 ? `+${fmt(v2.deload.rirDrift)}` : fmt(v2.deload.rirDrift)}`
-              : `RIR 0–2: ${report.biomechanics.rirBands.high}/${report.biomechanics.workingSets}`}
-          </span>
-          <span>
-            <TrendingUp size={13} aria-hidden="true" />
-            Жим:Тяга {report.ratios.pushSets}:{report.ratios.pullSets}
-          </span>
+          {report.planAdherence && <span><Activity size={13} aria-hidden="true" />План · {dateWindowLabel(trailingWindow(today, 14))}: {report.planAdherence.done}/{report.planAdherence.planned}</span>}
+          <span><Flame size={13} aria-hidden="true" />{recent}: {report.biomechanics.knownRirSets
+            ? `RIR 0–2: ${report.biomechanics.rirBands.high} из ${report.biomechanics.knownRirSets} с указанным RIR`
+            : (report.biomechanics.workingSets ? "RIR не указан" : "нет рабочих подходов")}; без RIR: {report.biomechanics.unknownRirSets}</span>
+          <span><TrendingUp size={13} aria-hidden="true" />Жим:тяга · {dateWindowLabel(trailingWindow(today, 28))}: {report.ratios.pushSets}:{report.ratios.pullSets}</span>
         </div>
       </m.section>
+
+      <section className="coach-trends-card" aria-label="Объём и сопоставимые результаты">
+        <h3>Объём и результаты — отдельно</h3>
+        <p>Последние 7 дней · <b>{recent}</b>: {volume.workingSets} рабочих подх. Сравнение — с предыдущими 21 дн. · <b>{baseline}</b>.</p>
+        <p>{VolumeLandmarksCalculator.describeComparison(volume.overall, "подх.")}
+          {volume.overall.maxSessionSets !== null ? ` За тренировку максимум ${volume.overall.maxSessionSets} подх., тренировок: ${volume.overall.sessions}.` : ""}</p>
+        <p className="tiny">Каждый рабочий подход посчитан один раз, с любым RIR или без него. Для сравнения нужны записи во всех трёх предыдущих неделях и суммарно не меньше 6 подходов; для группы — 6 экв. подх. Полнота журнала неизвестна.</p>
+        <details><summary>По мышцам: ориентир, предыдущие недели и максимум за тренировку</summary>
+          {volume.assessments.map(a => <p key={a.muscle}><b>{a.muscleName}</b> · {fmt(a.actualSets)} экв. подх. · {a.phaseShort} · {volumeReferences?.[a.muscle] ? "свой MRV" : "справочный MRV"} {fmt(a.bracket.mrv)}. {VolumeLandmarksCalculator.describeComparison(a.comparison, "экв. подх.")}
+            {a.comparison.maxSessionSets !== null && ` Максимум за тренировку: ${fmt(a.comparison.maxSessionSets)} экв. подх.; тренировок: ${a.comparison.sessions}.`}</p>)}
+          <p className="tiny">Эквиваленты: прямые + 0,5 × косвенные; стабилизация не входит. MRV — верхний ориентир, а не предел восстановления.</p>
+        </details>
+        {report.performanceDrops.length > 0 ? <><h4>Наблюдения в двух последних сопоставимых тренировках</h4>
+          {report.performanceDrops.map((d, i) => <p key={i}><b>{d.name}</b> · {fmt(d.weight)} кг · {d.reason === "less_reserve" ? "тот же вес и повторы, меньше запас" : "тот же вес, при том же или меньшем запасе меньше повторов"}: {d.values.map(fmt).join(" → ")} {d.reason === "less_reserve" ? "RIR" : "повт."}. Даты: {d.dates.join(", ")}.</p>)}
+          <p className="tiny">Это результат записанных подходов, а не оценка причины изменения.</p></> :
+          <p className="tiny">Два повторных снижения при сопоставимом весе и усилии по этим записям не установлены.</p>}
+      </section>
 
       {report.painFlagsSummary.count > 0 && (
         <div className="coach-pain-banner" role="status">
@@ -243,12 +206,11 @@ export default function SmartCoachPanel({
         </div>
       )}
 
-      {/* 2. Главные приоритетные сигналы (вкл. карточки восстановления типа «Спина / шир.: восстановление 20%») */}
+      {/* Отдельные действия программы; оценка готовности не используется. */}
       {v2.actions.length > 0 && (
         <div className="coach-v2-actions-wrap">
           <section className="coach-v2-actions" aria-label="Главные действия">
             {v2.actions.map((act) => {
-              const recoveryPct = act.kind === "readiness" ? parseMetricPct(act.metric) : null;
               return (
                 <article key={act.id} className={`coach-v2-action-card kind-${act.kind}`}>
                   <div className="coach-v2-action-head">
@@ -262,14 +224,6 @@ export default function SmartCoachPanel({
                       <span className={`coach-insight-metric kind-${act.kind}`}>{act.metric}</span>
                     )}
                   </div>
-                  {recoveryPct !== null ? (
-                    <div className="coach-action-meter" aria-hidden="true">
-                      <span
-                        className={`coach-action-meter-fill${recoveryPct < 45 ? " is-low" : recoveryPct < 75 ? " is-mid" : " is-ok"}`}
-                        style={{ width: `${Math.max(4, recoveryPct)}%` }}
-                      />
-                    </div>
-                  ) : null}
                   <p>{act.detail}</p>
                 </article>
               );
@@ -278,66 +232,25 @@ export default function SmartCoachPanel({
         </div>
       )}
 
-      {/* 3. Готовность 12 мышечных групп — модель недавней нагрузки за 10 дн. */}
-      <section className="coach-readiness-card" aria-label="Готовность 12 мышечных групп">
-        <div className="coach-readiness-head">
-          <div className="coach-readiness-title-group">
-            <h3>Готовность мышц</h3>
-            <small>По записям за 10 дн. · не измерение восстановления</small>
-          </div>
-          <div className="coach-readiness-counters">
-            {readinessSummary.trackedCount === 0 ? (
-              <span className="coach-r-pill is-nodata">Нет данных за 10 дн.</span>
-            ) : (
-              <>
-                <span className="coach-r-pill is-ready">
-                  ≥75 %: {readinessSummary.readyCount}/{readinessSummary.trackedCount}
-                </span>
-                {readinessSummary.recoveringCount > 0 ? (
-                  <span className="coach-r-pill is-rest">
-                    Недавняя нагр. {readinessSummary.recoveringCount}
-                  </span>
-                ) : null}
-              </>
-            )}
-          </div>
-        </div>
-        <div className="coach-readiness-grid">
-          {v2.readiness.map((g) => (
-            <div
-              key={g.id}
-              className={`coach-readiness-chip ${g.hasRecentLoad ? `status-${g.status}` : "status-nodata"}`}
-              title={
-                g.hasRecentLoad
-                  ? `${g.label}: ${g.readinessPct}% (${READINESS_STATUS_LABEL[g.status]}, T½ ${g.halfLifeHours} ч)`
-                  : `${g.label}: нет записей за 10 дн.`
-              }
-            >
-              <div className="coach-r-chip-top">
-                <span className="coach-readiness-name">{g.label}</span>
-                <strong className="coach-readiness-pct">
-                  {g.hasRecentLoad ? `${g.readinessPct}%` : "Нет данных"}
-                </strong>
-              </div>
-              <div className="coach-r-bar" aria-hidden="true">
-                <span
-                  className="coach-r-bar-fill"
-                  style={{ width: g.hasRecentLoad ? `${Math.max(4, Math.min(100, g.readinessPct))}%` : "0%" }}
-                />
-              </div>
-              <div className="coach-r-chip-foot">
-                <span>{g.hasRecentLoad ? READINESS_STATUS_LABEL[g.status] : "Без записей"}</span>
-                <span>T½ {g.halfLifeHours}ч</span>
-              </div>
-            </div>
-          ))}
-        </div>
+      <section className="coach-readiness-card" aria-label="Недавняя нагрузка по мышцам">
+        <div className="coach-readiness-head"><div className="coach-readiness-title-group">
+          <h3>Недавняя нагрузка по мышцам</h3><small>За последние 10 суток по {today}. {recordedGroups ? `С записями: ${recordedGroups} из ${v2.readiness.length} групп.` : "Нет данных за 10 суток."}</small>
+        </div></div>
+        <p className="tiny">Подходы — из журнала. Индекс — условная оценка остаточной нагрузки только по прямым и косвенным подходам. Стабилизация указана отдельно.</p>
+        <div className="coach-readiness-grid">{v2.readiness.map(g => <article key={g.id} className="coach-readiness-chip">
+          <div className="coach-r-chip-head"><b>{g.label}</b></div>
+          {g.hasRecentLoad ? <>
+            <p className="tiny">{MuscleReadiness.describeSets(g)} · последняя запись: {MuscleReadiness.describeExposure(g)}</p>
+            <small>{g.residualLoadIndex === null ? "Только стабилизация: индекс не рассчитывается." : `Расчётный индекс ${fmt(g.residualLoadIndex)} усл. ед.`}
+              {g.imputedRirSets10d > 0 && ` Без RIR: ${g.imputedRirSets10d}; в индексе множитель 1.`}</small>
+          </> : <small>Нет данных</small>}
+        </article>)}</div>
       </section>
 
       {/* 4. Динамика e1RM по движениям (рост / плато / спад) */}
       {report.liftTrends.length > 0 && (
         <section className="coach-trends-card" aria-label="Динамика силы по упражнениям">
-          <h3>Динамика силы (последние 3 нед. vs ранее)</h3>
+          <h3>Расчётный 1ПМ: {dateWindowLabel(trailingWindow(today, 21))} против {dateWindowLabel({ from: addCalendarDays(today, -55), through: addCalendarDays(today, -21) })}</h3>
           <div className="coach-trends-list">
             {report.liftTrends.slice(0, 6).map((t) => (
               <div key={t.key} className="coach-trend-row">
@@ -346,10 +259,10 @@ export default function SmartCoachPanel({
                   <small>
                     e1RM: {fmt(t.priorE1rm)} → {fmt(t.recentE1rm)} кг · {t.sessionsCount} тр. ·{" "}
                     {t.confidence === "high"
-                      ? "высокая точность"
+                      ? "больше записей"
                       : t.confidence === "moderate"
-                        ? "средняя точность"
-                        : "ориентир"}
+                        ? "несколько записей"
+                        : "мало записей"}
                   </small>
                 </div>
                 <span className={`coach-trend-badge ${t.status}`}>
@@ -401,7 +314,7 @@ export default function SmartCoachPanel({
 
             <div className="coach-insights-v2-list">
               {visibleInsights.length === 0 ? (
-                <p className="coach-insight-detail">В этой категории замечаний нет — всё ровно.</p>
+                <p className="coach-insight-detail">В этой категории нет наблюдений.</p>
               ) : (
                 visibleInsights.map((insight) => (
                   <article

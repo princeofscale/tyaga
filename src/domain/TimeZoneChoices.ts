@@ -8,6 +8,7 @@ const CITIES: ReadonlyArray<readonly [string, string]> = [
   ["Europe/Kaliningrad", "Калининград"],
   ["Europe/Moscow", "Москва"],
   ["Europe/Samara", "Самара"],
+  ["Europe/Astrakhan", "Астрахань"],
   ["Europe/Saratov", "Саратов"],
   ["Asia/Yekaterinburg", "Екатеринбург"],
   ["Asia/Omsk", "Омск"],

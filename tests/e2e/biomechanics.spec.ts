@@ -114,13 +114,13 @@ test("volume tool uses a full rolling week and assistance despite the atlas week
     .getByRole("button", { name: "Предыдущая неделя", exact: true })
     .click();
   await page.getByLabel("Только RIR ≤ 3").check();
-  await tool(page, "Объём по мышцам");
+  await page.getByRole("button", { name: "Сравнить последние 7 дней с предыдущими 21" }).click();
   const dialog = page.getByRole("dialog", {
     name: "Ориентиры недельного объёма",
     exact: true,
   });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByText(/последние 7 дней/)).toBeVisible();
+  await expect(dialog.getByText(/Скользящее окно: последние 7 дней.*предыдущие 21 день/)).toBeVisible();
   const biceps = dialog
     .locator(".rp-muscle-item")
     .filter({ hasText: "Сгибатели рук" });
@@ -151,20 +151,24 @@ test("library, atlas and regional counters agree on rear deltoid fly", async ({
   await page
     .getByLabel("Поиск упражнений", { exact: true })
     .fill("Обратные разведения");
-  // A label comes from the explicit deltoid role, never the word 'fly'.
-  await expect(
-    page.locator(".library-head-tag").filter({ hasText: "Задняя дельта" }),
-  ).toBeVisible();
-  await expect(
-    page.locator(".library-head-tag").filter({ hasText: "Середина груди" }),
-  ).toHaveCount(0);
+  // Test the actual head filters: the word 'fly' alone cannot assign a chest head.
+  const exercise = page.locator('[data-exercise-id="rear-delt-fly"]');
+  const group = page.getByRole("group", { name: "Мышечная группа" });
+  const heads = page.getByRole("group", { name: "Фильтр по пучкам мышц" });
+  await group.getByRole("button", { name: "Плечи", exact: true }).click();
+  await heads.getByRole("button", { name: "Задняя дельта" }).click();
+  await expect(exercise).toBeVisible();
+  await group.getByRole("button", { name: "Грудь", exact: true }).click();
+  await heads.getByRole("button", { name: "Середина груди" }).click();
+  await expect(exercise).toHaveCount(0);
   await nav.getByRole("button", { name: "Прогресс", exact: true }).click();
   await page.getByRole("tab", { name: "Мышцы", exact: true }).click();
   await page.getByRole("tab", { name: "Карта мышц", exact: true }).click();
   await page.getByRole("button", { name: "Плечи", exact: true }).click();
-  const head = page.locator(".head-card").filter({ hasText: "Задняя дельта" });
-  await expect(head).toContainText("3 прямых");
-  await expect(page.locator(".anatomy-recommendations")).toContainText(
+  const head = page.locator(".anat-head-btn").filter({ hasText: "Задняя дельта" });
+  await expect(head).toContainText("Основная роль: 3");
+  await head.click();
+  await expect(page.locator(".anat-ex-list")).toContainText(
     "Обратные разведения на заднюю дельту",
   );
   clean();

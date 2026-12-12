@@ -73,7 +73,7 @@ test("Supplements page and Smart AI Coach work smoothly on desktop and mobile wi
   await expect(page.getByRole("tab", { name: "Обзор", exact: true })).toHaveAttribute("aria-selected", "true");
   await page.getByText("Дополнительный анализ", { exact: true }).click();
   await expect(page.locator(".coach-v2-hero")).toBeVisible();
-  await expect(page.locator(".coach-v2-hero")).toContainText(/Контроль усталости|Нужна разгрузка|Готов к прогрессу|Режим разгрузки/i);
+  await expect(page.locator(".coach-v2-hero")).toContainText("Нагрузка по журналу");
   await expect(page.locator(".coach-ewma-bars")).toBeVisible();
   await expect(page.locator(".coach-readiness-chip")).toHaveCount(12);
   await page.locator(".coach-details-toggle").click();

@@ -113,10 +113,10 @@ export const WorkoutRestBar = memo(function WorkoutRestBar({
         <button
           type="button"
           className="timer-plus"
-          aria-label="Плюс 30 секунд"
-          onClick={() => onShift(30)}
+          aria-label="Плюс 15 секунд"
+          onClick={() => onShift(15)}
         >
-          +30
+          +15
         </button>
         <button
           type="button"

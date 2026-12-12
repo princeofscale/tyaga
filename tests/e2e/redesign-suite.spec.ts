@@ -30,7 +30,7 @@ test("All redesigned screens work cleanly on desktop and mobile with zero overfl
   const fixture = await round01Fixture(page, { workouts });
 
   // 1. TodayDashboard weekly load clearly explains the goal (not cryptic 0/80)
-  await expect(page.locator(".week-summary")).toContainText("экв. подх.");
+  await expect(page.locator(".week-summary")).toContainText("прямых подх.");
 
   // 2. Progress -> Overview, Muscles (MV/MEV/MAV/MRV), Body Map, Bodyweight
   await page.getByRole("navigation", { name: "Основная навигация" }).getByRole("button", { name: "Прогресс", exact: true }).click();
@@ -40,14 +40,14 @@ test("All redesigned screens work cleanly on desktop and mobile with zero overfl
   await page.getByRole("tab", { name: "Мышцы", exact: true }).click();
   await expect(page.locator(".mv-row-card").first()).toBeVisible();
   await expect(page.locator(".mv-list")).toContainText("Грудь");
-  await expect(page.locator(".mv-list")).toContainText(/Поддержка|Начальный рост|Набор массы|Нет нагрузки/);
+  await expect(page.locator(".mv-list")).toContainText("Справочные ориентиры: MAV");
   await expect(page.getByText("Закрыть пробелы")).toHaveCount(0);
   await page.locator(".mv-row-card").first().locator("button.mv-row-trigger").click();
   await expect(page.locator(".mv-detail-body").first()).toBeVisible();
   await page.screenshot({ path: "artifacts/redesign-check/progress-muscles-1280.png" });
 
   await page.getByRole("tab", { name: "Сила", exact: true }).click();
-  await expect(page.locator(".strength-telemetry")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Показатели силы" })).toBeVisible();
   await page.screenshot({ path: "artifacts/redesign-check/progress-strength-1280.png" });
 
   await page.getByRole("tab", { name: "Мышцы", exact: true }).click();
@@ -98,13 +98,16 @@ test("All redesigned screens work cleanly on desktop and mobile with zero overfl
   await expect(page.locator(".workout-auto-duration")).toContainText("Авто");
   await expect(page.getByLabel("Длительность тренировки, минуты")).toHaveCount(0);
 
-  // Trigger set deletion to verify polished Undo toast + 3s auto-dismiss
+  // Trigger set deletion to verify polished Undo toast + 10s auto-dismiss; a second way to undo remains in the menu
   await page.getByRole("button", { name: "Убрать последний подход" }).click();
   await expect(page.locator(".workout-undo")).toBeVisible();
   await expect(page.locator(".workout-undo-title")).toHaveText("Подход удалён");
   await expect(page.locator(".workout-undo-btn")).toBeVisible();
   await page.screenshot({ path: "artifacts/redesign-check/workout-undo-1280.png" });
-  await expect(page.locator(".workout-undo")).toBeHidden({ timeout: 4500 });
+  await expect(page.locator(".workout-undo")).toBeHidden({ timeout: 12_000 });
+  await page.getByRole("button", { name: "Параметры тренировки" }).click();
+  await page.getByRole("menuitem", { name: /Вернуть подход/ }).click();
+  await expect(page.locator(".set-row")).toHaveCount(3);
 
   // Switch to «В зале» mode and verify exercise can be removed & undone
   await page.getByRole("button", { name: "Режим «В зале»", exact: true }).click();

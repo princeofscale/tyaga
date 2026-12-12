@@ -34,7 +34,7 @@ test("Theme definitions include ember default and preserve the existing palettes
     assert.ok(THEMES.some((t) => t.id === id));
   }
   assert.equal(THEMES.find((t) => t.id === "cyan")?.accent, "#00e5ff");
-  assert.equal(THEMES.find((t) => t.id === "ember")?.accent, "#e2441f");
+  assert.equal(THEMES.find((t) => t.id === "ember")?.accent, "#ff7954");
 });
 
 test("Default theme is ember without browser storage", () => {
@@ -86,6 +86,7 @@ test("Choosing a theme updates all CSS accent tokens and the root attribute", ()
     const theme = THEMES.find((t) => t.id === "violet")!;
     assert.equal(css.get("--accent"), theme.accent);
     assert.equal(css.get("--accent-hover"), theme.accentHover);
+    assert.equal(css.get("--on-accent"), theme.onAccent);
     assert.equal(css.get("--accent-subtle"), theme.accentSubtle);
     assert.equal(css.get("--accent-glow"), theme.accentGlow);
     assert.equal(attrs.get("data-theme-accent"), "violet");

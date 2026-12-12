@@ -49,6 +49,8 @@ export default function AccountGate() {
   }, []);
   // Выход: на устройстве не остаётся ничего личного (черновик, журнал веса, офлайн-копия, облачный токен).
   const logout = useCallback(() => {
+    const previous = lastAccount.current;
+    if (previous) void import("../services/RestTimerService").then(({ restTimerService }) => restTimerService.clearSession(previous, true)).catch(() => {});
     disconnectCloud();
     deviceAccountData.wipe();
     setState({ registered: true, profile: null });

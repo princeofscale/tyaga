@@ -13,6 +13,7 @@ import {
   fmt,
   type Muscle,
   type MuscleLoad,
+  type Settings,
   type Workout,
 } from "../lib/model";
 import { CHEST_HEADS, DELTOID_HEADS } from "../data/muscles";
@@ -33,12 +34,14 @@ export default function AnatomyExplorer({
   loads,
   workouts,
   options,
+  volumeReferences,
   onExercise,
   onLibrary,
 }: {
   loads: MuscleLoad[];
   workouts: Workout[];
   options: AnalysisOptions;
+  volumeReferences?: Settings["volumeReferences"];
   onExercise: (id: string) => void;
   onLibrary: (zone: Muscle) => void;
 }) {
@@ -75,8 +78,8 @@ export default function AnatomyExplorer({
   const zoneLoad = loads.find((l) => l.id === zone);
   const volumeAssessment = useMemo(() => {
     const sets = zoneLoad ? zoneLoad.direct + zoneLoad.indirect * 0.5 : 0;
-    return VolumeLandmarksCalculator.assessMuscleVolume(zone, sets);
-  }, [zone, zoneLoad]);
+    return VolumeLandmarksCalculator.assessMuscleVolume(zone, sets, volumeReferences);
+  }, [zone, zoneLoad, volumeReferences]);
 
   const related = useMemo(
     () => exerciseCatalog.all().filter((e) => presenter.exerciseRole(part, e) === "primary").slice(0, 5),
@@ -87,7 +90,7 @@ export default function AnatomyExplorer({
     if (zone === "chest") {
       return CHEST_HEADS.map((head) => {
         const p = presenter.part(head.slug, "front");
-        const act = p ? presenter.activity(p) : { direct: 0, assisting: 0, stabilizing: 0, ratio: 0 };
+        const act = p ? presenter.activity(p) : { direct: 0, assisting: 0, stabilizing: 0 };
         return {
           id: head.id,
           slug: head.slug,
@@ -102,7 +105,7 @@ export default function AnatomyExplorer({
       return DELTOID_HEADS.map((head) => {
         const side = head.slug === "deltoid-posterior" ? "back" : "front";
         const p = presenter.part(head.slug, side);
-        const act = p ? presenter.activity(p) : { direct: 0, assisting: 0, stabilizing: 0, ratio: 0 };
+        const act = p ? presenter.activity(p) : { direct: 0, assisting: 0, stabilizing: 0 };
         return {
           id: head.id,
           slug: head.slug,
@@ -179,7 +182,7 @@ export default function AnatomyExplorer({
                   className="mv-phase-pill"
                   style={{ "--mv-color": volumeAssessment.phaseColor } as React.CSSProperties}
                 >
-                  {volumeAssessment.phaseLabel} · {fmt(volumeAssessment.actualSets)} подх.
+                  Объём группы: {fmt(volumeAssessment.actualSets)} экв. подх. · {volumeAssessment.phaseLabel}
                 </span>
               </div>
 
@@ -191,11 +194,11 @@ export default function AnatomyExplorer({
               <div className="anat-kpi-row">
                 <div className="anat-kpi">
                   <b>{activity.direct}</b>
-                  <span>Прямых</span>
+                  <span>Основная роль</span>
                 </div>
                 <div className="anat-kpi">
                   <b>{activity.assisting}</b>
-                  <span>Косвенных</span>
+                  <span>Помощь</span>
                 </div>
                 <div className="anat-kpi">
                   <b>{activity.stabilizing}</b>
@@ -203,11 +206,13 @@ export default function AnatomyExplorer({
                 </div>
               </div>
 
+              <p className="tiny">Здесь показана роль мышцы в движении. Например, трицепс разгибает локоть в жиме лёжа, но в объём его группы идёт 0,5 подхода.</p>
+
               {warmup.direct + warmup.assisting + warmup.stabilizing > 0 && (
                 <div className="coach-next-chip">
                   <Flame size={14} aria-hidden="true" />
                   <span>
-                    Разминка: <b>{warmup.direct}</b> прям. · <b>{warmup.assisting}</b> косв.
+                    Разминка: основная роль — <b>{warmup.direct}</b>, помощь — <b>{warmup.assisting}</b>, стабилизация — <b>{warmup.stabilizing}</b>
                   </span>
                 </div>
               )}
@@ -233,7 +238,7 @@ export default function AnatomyExplorer({
                             {head.name}
                           </span>
                           <span className="anat-head-count">
-                            {head.direct} прям.{head.assisting > 0 ? ` · +${head.assisting}` : ""}
+                            Основная роль: {head.direct}{head.assisting > 0 ? ` · помощь: ${head.assisting}` : ""}
                           </span>
                         </div>
                         <div className="anat-head-bar" aria-hidden="true">
@@ -250,7 +255,7 @@ export default function AnatomyExplorer({
                   {partMuscles.map((m) => (
                     <div key={m.id} className="mv-anatomy-row">
                       <span>{m.name}</span>
-                      <small>{m.direct} прям.</small>
+                      <small>Основная роль: {m.direct} · помощь: {m.assisting} · стабилизация: {m.stabilizing}</small>
                     </div>
                   ))}
                 </div>
@@ -296,7 +301,7 @@ export default function AnatomyExplorer({
                 ))}
               </div>
             ) : (
-              <p className="mv-effect-line">Нет прямых упражнений в каталоге для этой области.</p>
+              <p className="mv-effect-line">Нет упражнений с основной ролью этой мышцы в каталоге.</p>
             )}
           </section>
         </div>

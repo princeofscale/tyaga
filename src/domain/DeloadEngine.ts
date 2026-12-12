@@ -1,4 +1,6 @@
 import { AnalyticsFacts } from "./AnalyticsFacts";
+import { targetVolumeRoles } from "./TargetVolumeRoles";
+import type { Muscle } from "../lib/types";
 import { ExecutionIdentity } from "./ExecutionIdentity";
 import { OneRepMaxFormulas } from "./OneRepMaxFormulas";
 import { workingSets as workingSetsText } from "../lib/quantity";
@@ -48,7 +50,19 @@ export interface DeloadEvaluateV2Options {
   corePainRepeated?: boolean;
 }
 
+export interface ObservedPerformanceDrop {
+  exerciseId: string;
+  name: string;
+  muscles: Muscle[];
+  reason: "less_reserve" | "fewer_reps";
+  weight: number;
+  dates: string[];
+  values: number[];
+}
+
 export interface DeloadEvaluationV2 {
+  observedPerformanceDrops: ObservedPerformanceDrop[];
+  unknownRirSets35d: number;
   status: "optimal" | "productive_overreach" | "deload_recommended" | "pain_reported";
   workouts35d: number;
   recommendedMode: DeloadModeV2;
@@ -200,6 +214,7 @@ export interface FatigueAssessment {
   recentWorkoutsCount: number;
   recentSetsCount: number;
   recentFailureSetsCount: number;
+  unknownRirSets30d: number;
   /** Наблюдаемые паттерны из дневника (последние 14 дн. против предыдущих 15–42 дн.): число упражнений со спадом e1RM ≥3%. */
   performanceDips?: number;
   /** Сдвиг среднего RIR за 14 дн. против предыдущего окна (отрицательный = те же тренировки даются тяжелее). */
@@ -230,12 +245,14 @@ export class DeloadEngine {
 
     let totalWorkingSets = 0;
     let failureSets = 0;
+    let unknownRirSets30d = 0;
 
     for (const w of recent) {
       for (const e of w.exercises) {
         for (const s of e.sets) {
           if (s.done && !s.warmup) {
             totalWorkingSets++;
+            if (s.rir === null) unknownRirSets30d++;
             if (s.rir === 0) {
               failureSets++;
             }
@@ -251,68 +268,49 @@ export class DeloadEngine {
     const recent14 = new AnalyticsFacts(workouts, { from: recent14Start, through: today, now, timeZone }).workouts();
     const prior28 = new AnalyticsFacts(workouts, { from: priorStart, through: priorEnd, now, timeZone }).workouts();
 
-    const collectWindow = (list: Workout[]) => {
-      const bestByEx = new Map<string, number>();
-      let rirSum = 0;
-      let rirCount = 0;
+    const peaks = (list: Workout[]) => {
+      const byExecution = new Map<string, { exerciseId: string; peak: number }>();
       for (const w of list) {
         if (DeloadEngine.isDeloadName(w.name)) continue;
         for (const e of w.exercises) {
-          const def = exerciseForEntry(e);
+          if (!exerciseForEntry(e)?.recording.e1rmEligible) continue;
           for (const s of e.sets) {
-            if (!s.done || s.warmup) continue;
-            if (s.rir !== null && Number.isFinite(s.rir)) {
-              rirSum += s.rir;
-              rirCount++;
-            }
-            if (def?.recording.e1rmEligible && s.weight > 0 && s.reps >= 1 && s.reps <= 10) {
-              const est = OneRepMaxFormulas.epley(s.weight, s.reps);
-              const prev = bestByEx.get(e.exerciseId) ?? 0;
-              if (est > prev) bestByEx.set(e.exerciseId, est);
+            if (s.weight <= 0 || s.reps > 10) continue;
+            const key = ExecutionIdentity.key(e, s);
+            const value = OneRepMaxFormulas.epley(s.weight, s.reps);
+            if (value > (byExecution.get(key)?.peak ?? 0)) {
+              byExecution.set(key, { exerciseId: e.exerciseId, peak: value });
             }
           }
         }
       }
-      return { bestByEx, avgRir: rirCount >= 4 ? rirSum / rirCount : null };
+      return byExecution;
     };
-
-    const curWin = collectWindow(recent14);
-    const prevWin = collectWindow(prior28);
-    let performanceDips = 0;
-    for (const [exId, curBest] of curWin.bestByEx) {
-      const prevBest = prevWin.bestByEx.get(exId);
-      if (prevBest && prevBest > 0 && (curBest - prevBest) / prevBest <= -0.03) {
-        performanceDips++;
-      }
+    const priorPeaks = peaks(prior28);
+    const dips = new Set<string>();
+    for (const [key, current] of peaks(recent14)) {
+      const previous = priorPeaks.get(key);
+      if (previous && current.peak <= previous.peak * 0.97) dips.add(current.exerciseId);
     }
-    const rirDrift =
-      curWin.avgRir !== null && prevWin.avgRir !== null
-        ? Math.round((curWin.avgRir - prevWin.avgRir) * 10) / 10
-        : null;
-
+    const performanceDips = dips.size;
+    const { globalRirDrift: rirDrift } = this.compareEffort(recent14, prior28);
     const observedParts: string[] = [];
-    if (performanceDips >= 2) observedParts.push(`спад e1RM ≥3% в ${performanceDips} упр.`);
-    if (rirDrift !== null && rirDrift <= -0.6) observedParts.push(`средний RIR стал тяжелее на ${Math.abs(rirDrift)}`);
+    if (performanceDips >= 2) observedParts.push(`лучший расчётный 1ПМ ниже на 3% или больше в ${performanceDips} упр.`);
+    if (rirDrift !== null && rirDrift <= -0.6) observedParts.push(`при том же весе и повторах средний RIR меньше на ${Math.abs(rirDrift)}`);
     const observedPatternNote = observedParts.length
-      ? `Паттерн совместим с накопленной усталостью (${observedParts.join("; ")}).`
+      ? `Последние 14 дней по сравнению с предыдущими 28: ${observedParts.join("; ")}. Причину по журналу определить нельзя.`
       : undefined;
 
-    // Heuristics:
-    // Workouts count > 14 in 30 days (+20)
-    // Working sets > 120 in 30 days (+30)
-    // Failure sets > 20 in 30 days (+30)
-    // Multi-session performance dip / negative RIR drift (+15)
+    // Баллы объёма не зависят от того, удалось ли сопоставить результаты и RIR.
     let score = totalWorkingSets ? 15 : 0;
     if (recent.length >= 12) score += 20;
     if (recent.length >= 18) score += 15;
     if (totalWorkingSets >= 100) score += 25;
     if (totalWorkingSets >= 160) score += 15;
     if (failureSets >= 15) score += 25;
-    if (performanceDips >= 2) score += 15;
-    if (rirDrift !== null && rirDrift <= -0.6) score += 10;
 
     score = Math.min(100, score);
-    const trendFields = { performanceDips, rirDrift, ...(observedPatternNote ? { observedPatternNote } : {}) };
+    const trendFields = { unknownRirSets30d, performanceDips, rirDrift, ...(observedPatternNote ? { observedPatternNote } : {}) };
 
     if (score >= 75) {
       return {
@@ -463,10 +461,125 @@ export class DeloadEngine {
     return 1.0;
   }
 
-  /**
-   * Модуль 4 (v2): двухкомпонентная EWMA-модель усталости (осевая τ=4д, локальная τ=10д)
-   * и многофакторная матрица реактивной разгрузки (S1..S5) без ложных срабатываний на DUP v2.
-   */
+  /** Общие для коуча и окна разгрузки пары: одно исполнение, сопротивление и число повторов.
+   * Нельзя сравнивать средние по двум разным наборам упражнений или по сменившимся весам. */
+  private static compareEffort(recent: Workout[], prior: Workout[]) {
+    type Sample = { count: number; rir: number; reps: number; exerciseId: string };
+    const collect = (list: Workout[]) => {
+      const byWeight = new Map<string, Sample>();
+      const byTask = new Map<string, Sample>();
+      const add = (target: Map<string, Sample>, key: string, exerciseId: string, rir: number, reps: number) => {
+        const sample = target.get(key) ?? { count: 0, rir: 0, reps: 0, exerciseId };
+        sample.rir += rir;
+        sample.reps += reps;
+        sample.count++;
+        target.set(key, sample);
+      };
+      for (const w of list) {
+        if (this.isDeloadName(w.name)) continue;
+        for (const e of w.exercises) {
+          const spec = exerciseForEntry(e)?.recording;
+          if (!spec || spec.type === "duration" || spec.loadMode === "legacy_unspecified") continue;
+          const mode = spec.loadMode;
+          if ((mode === "machine_stack" || mode === "assisted_bodyweight") && !e.machineInstanceId && !e.equipmentNote?.trim()) continue;
+          for (const s of e.sets) {
+            if (s.rir === null) continue;
+            let weight = s.weight;
+            if (mode === "assisted_bodyweight" || mode === "added_bodyweight" || mode === "bodyweight") {
+              if (!e.bodyMassKg || e.bodyMassKg <= 0) continue;
+              weight = e.bodyMassKg;
+              if (mode === "added_bodyweight") weight += s.weight;
+              if (mode === "assisted_bodyweight") {
+                if (s.assistanceKg === undefined) continue;
+                weight -= s.assistanceKg;
+              }
+            }
+            if (weight <= 0 || !Number.isFinite(weight)) continue;
+            const key = `${ExecutionIdentity.key(e, s)}:${weight}`;
+            add(byWeight, key, e.exerciseId, s.rir, s.reps);
+            add(byTask, `${key}:${s.reps}`, e.exerciseId, s.rir, s.reps);
+          }
+        }
+      }
+      return { byWeight, byTask };
+    };
+    const current = collect(recent);
+    const previous = collect(prior);
+    const rirDriftExercises = new Set<string>();
+    const repDropExercises = new Set<string>();
+    let pairedRirDelta = 0;
+    let pairedRirSets = 0;
+    for (const [key, c] of current.byTask) {
+      const p = previous.byTask.get(key);
+      if (!p || c.count < 2 || p.count < 2) continue;
+      const delta = c.rir / c.count - p.rir / p.count;
+      if (delta <= -1) rirDriftExercises.add(c.exerciseId);
+      const pairs = Math.min(c.count, p.count);
+      pairedRirDelta += delta * pairs;
+      pairedRirSets += pairs;
+    }
+    for (const [key, c] of current.byWeight) {
+      const p = previous.byWeight.get(key);
+      if (!p || c.count < 2 || p.count < 2) continue;
+      if (c.rir / c.count <= p.rir / p.count && c.reps / c.count <= p.reps / p.count - 2) {
+        repDropExercises.add(c.exerciseId);
+      }
+    }
+    const globalRirDrift = pairedRirSets >= 4 ? Math.round(pairedRirDelta * 10 / pairedRirSets) / 10 : null;
+    return { globalRirDrift, rirDriftExercises, repDropExercises };
+  }
+
+  /** Compare the best set at the same recorded weight in the last three sessions of the same execution.
+   * Never infer a missing RIR, compare a deliberate deload, or attribute a result to muscle recovery. */
+  private static repeatedDrops(workouts: Workout[], recentStart: string): ObservedPerformanceDrop[] {
+    type SetResult = { reps: number; rir: number | null };
+    type Session = { date: string; loads: Map<number, SetResult> };
+    const executions = new Map<string, { exercise: Exercise; sessions: Map<string, Session> }>();
+    for (const w of workouts) {
+      if (this.isDeloadName(w.name)) continue;
+      for (const e of w.exercises) {
+        const def = exerciseForEntry(e);
+        if (!def || def.recording.type === "duration") continue;
+        const mode = def.recording.loadMode;
+        // Bodyweight/assistance/legacy and unidentified stations do not give a comparable external load.
+        if (!(mode === "total_external" || mode === "per_implement" ||
+            (mode === "machine_stack" && !!(e.machineInstanceId || e.equipmentNote?.trim())))) continue;
+        for (const s of e.sets) {
+          if (s.weight <= 0) continue;
+          const key = ExecutionIdentity.key(e, s);
+          let group = executions.get(key);
+          if (!group) { group = { exercise: def, sessions: new Map() }; executions.set(key, group); }
+          let session = group.sessions.get(w.id);
+          if (!session) { session = { date: w.date, loads: new Map() }; group.sessions.set(w.id, session); }
+          const best = session.loads.get(s.weight);
+          if (!best || s.reps > best.reps) session.loads.set(s.weight, { reps: s.reps, rir: s.rir });
+          else if (s.reps === best.reps) best.rir = best.rir === null || s.rir === null ? null : Math.max(best.rir, s.rir);
+        }
+      }
+    }
+    const results: ObservedPerformanceDrop[] = [];
+    for (const { exercise, sessions } of executions.values()) {
+      const last = [...sessions.values()].sort((a, b) => a.date.localeCompare(b.date)).slice(-3);
+      if (last.length !== 3 || new Set(last.map(s => s.date)).size !== 3 || last[1].date < recentStart) continue;
+      for (const [weight, base] of [...last[0].loads.entries()].sort((a, b) => b[0] - a[0])) {
+        const a = last[1].loads.get(weight);
+        const b = last[2].loads.get(weight);
+        if (base.rir === null || !a || a.rir === null || !b || b.rir === null) continue;
+        const lowerRir = a.reps === base.reps && b.reps === base.reps && a.rir <= base.rir - 1 && b.rir <= base.rir - 1;
+        const fewerReps = a.reps < base.reps && b.reps < base.reps && a.rir <= base.rir && b.rir <= base.rir;
+        if (!lowerRir && !fewerReps) continue;
+        results.push({
+          exerciseId: exercise.id, name: exercise.name, muscles: targetVolumeRoles(exercise).primary,
+          weight, dates: last.map(s => s.date), reason: lowerRir ? "less_reserve" : "fewer_reps",
+          values: lowerRir ? [base.rir, a.rir, b.rir] : [base.reps, a.reps, b.reps],
+        });
+        break;
+      }
+    }
+    return results;
+  }
+
+  /** Two separate EWMAs of logged workload plus optional deload templates. */
   public static evaluateV2(
     workouts: Workout[],
     options: DeloadEvaluateV2Options = {},
@@ -495,6 +608,7 @@ export class DeloadEngine {
 
     const dailyLoad = new Map<string, { axial: number; local: number }>();
     let totalRecentWorkingSets = 0;
+    let unknownRirSets35d = 0;
     let heavyLowRepSets = 0;
     const last14Start = addCalendarDays(today, -13);
 
@@ -510,12 +624,8 @@ export class DeloadEngine {
         const localScale = mExAxial > 0.2 ? 1.0 : 0.6;
         for (const s of e.sets) {
           if (!s.done || s.warmup) continue;
-          const mRir =
-            s.rir === 0
-              ? 1.35
-              : s.rir !== null && Number.isFinite(s.rir) && s.rir <= 2
-                ? 1.0
-                : 0.7;
+          if (s.rir === null) unknownRirSets35d++;
+          const mRir = s.rir === 0 ? 1.35 : s.rir === null || s.rir <= 2 ? 1.0 : 0.7;
           const mRepsAxial = isDuration ? 0.75 : s.reps <= 5 ? 1.25 : s.reps <= 10 ? 1.0 : 0.75;
           const mRepsLocal = isDuration ? 1.0 : s.reps <= 5 ? 0.85 : s.reps <= 12 ? 1.0 : 1.15;
           dayAxial += mRir * mRepsAxial * mExAxial * mBio;
@@ -595,9 +705,8 @@ export class DeloadEngine {
               isWarmup: s.warmup,
               e1rmEligible: true,
             });
-            if (est.isExcludedFromTrend || est.e1rm <= 0) continue;
-            const minConf = est.isFallbackRIR ? 0.4 : 0.7;
-            if (est.confidence < minConf) continue;
+            // Не сравниваем подставленный запас с известным как сигнал снижения результата.
+            if (est.isFallbackRIR || est.isExcludedFromTrend || est.e1rm <= 0 || est.confidence < 0.7) continue;
             const key = ExecutionIdentity.key(e, s);
             if (est.e1rm > (sessionBest.get(key)?.e1rm ?? 0)) {
               sessionBest.set(key, { exerciseId: e.exerciseId, e1rm: est.e1rm });
@@ -629,72 +738,7 @@ export class DeloadEngine {
     }
     const e1rmDropExercises = Array.from(dropByExercise, ([exerciseId, dropPct]) => ({ exerciseId, dropPct }));
 
-    const collectRirAndReps = (list: Workout[]) => {
-      const byExecution = new Map<
-        string,
-        { exerciseId: string; rirSum: number; weightSum: number; repSum: number; count: number }
-      >();
-      for (const w of list) {
-        if (DeloadEngine.isDeloadName(w.name)) continue;
-        for (const e of w.exercises) {
-          const spec = exerciseForEntry(e)?.recording;
-          if (!spec || spec.type === "duration" || spec.loadMode === "legacy_unspecified") continue;
-          for (const s of e.sets) {
-            if (s.rir === null) continue;
-            // On assisted machines the stack is assistance, not resistance. Only compare
-            // the resulting nominal workload when the recorded mass and assistance are known.
-            let weight = s.weight;
-            if (spec.loadMode === "assisted_bodyweight" || spec.loadMode === "added_bodyweight" || spec.loadMode === "bodyweight") {
-              if (!(e.bodyMassKg !== undefined && e.bodyMassKg > 0)) continue;
-              weight = e.bodyMassKg + s.weight;
-              if (spec.loadMode === "assisted_bodyweight") {
-                if (s.assistanceKg === undefined) continue;
-                weight -= s.assistanceKg;
-              }
-            }
-            if (weight <= 0) continue;
-            const key = ExecutionIdentity.key(e, s);
-            const cur = byExecution.get(key) ?? { exerciseId: e.exerciseId, rirSum: 0, weightSum: 0, repSum: 0, count: 0 };
-            cur.rirSum += s.rir;
-            cur.weightSum += weight;
-            cur.repSum += s.reps;
-            cur.count++;
-            byExecution.set(key, cur);
-          }
-        }
-      }
-      return byExecution;
-    };
-
-    const cur14 = collectRirAndReps(recent14Workouts);
-    const prev28 = collectRirAndReps(prior28Workouts);
-    const rirDriftExercises = new Set<string>();
-    const repDropExercises = new Set<string>();
-    let pairedRirDelta = 0;
-    let pairedRirSets = 0;
-
-    for (const [key, c] of cur14) {
-      const p = prev28.get(key);
-      if (!p || c.count < 2 || p.count < 2) continue;
-      const curAvgW = c.weightSum / c.count;
-      const prevAvgW = p.weightSum / p.count;
-      const repDelta = c.repSum / c.count - p.repSum / p.count;
-      const rirDelta = c.rirSum / c.count - p.rirSum / p.count;
-      // S2: fewer reps in reserve with roughly the same reps at the same or a lower load.
-      if (curAvgW <= prevAvgW * 1.025 && Math.abs(repDelta) < 1) {
-        if (rirDelta <= -1.0) rirDriftExercises.add(c.exerciseId);
-        const pairs = Math.min(c.count, p.count);
-        pairedRirDelta += rirDelta * pairs;
-        pairedRirSets += pairs;
-      }
-      // S4: both load and effort must be comparable. Heavier sets or deliberately
-      // stopping earlier can reduce repetitions without a performance drop.
-      if (curAvgW >= prevAvgW * 0.975 && curAvgW <= prevAvgW * 1.025 && rirDelta < 1 && repDelta <= -2.0) {
-        repDropExercises.add(c.exerciseId);
-      }
-    }
-
-    const globalRirDrift = pairedRirSets >= 4 ? Math.round(pairedRirDelta * 10 / pairedRirSets) / 10 : null;
+    const { globalRirDrift, rirDriftExercises, repDropExercises } = this.compareEffort(recent14Workouts, prior28Workouts);
 
     const s1 = e1rmDropExercises.length > 0;
     const s2 = rirDriftExercises.size >= 2 ||
@@ -785,6 +829,8 @@ export class DeloadEngine {
     return {
       status,
       workouts35d: ewmaWorkouts.length,
+      unknownRirSets35d,
+      observedPerformanceDrops: this.repeatedDrops(ewmaWorkouts, recent7Start),
       recommendedMode,
       axialUtilization,
       localUtilization,

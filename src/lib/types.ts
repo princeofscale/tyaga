@@ -203,6 +203,8 @@ export type ProductData = {
 };
 export type Settings = {
   goals: Record<Muscle, number>;
+  /** Optional per-group lines for fractional volume; not direct-set targets. */
+  volumeReferences?: import("../domain/VolumeReferences").VolumeReferenceOverrides;
   equipment: Equipment;
   restSeconds: number;
   timeZone?: string;

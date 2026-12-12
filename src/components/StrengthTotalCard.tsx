@@ -1,11 +1,9 @@
 import { useMemo, useState } from "react";
 import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import { ChevronRight, Minus, Plus, RotateCcw, SlidersHorizontal, Trophy } from "lucide-react";
-import { StrengthTotal, type BigLiftId, type StrengthTotalSummary } from "../domain/StrengthTotal";
+import { BIG_LIFTS, SBD_LIFTS, StrengthTotal, type SbdLiftId, type StrengthTotalSummary } from "../domain/StrengthTotal";
+import { DateText } from "../domain/DateText";
 import { fmt } from "../lib/model";
-
-const BIG_THREE: BigLiftId[] = ["squat", "bench", "deadlift"];
-const ALL_FOUR: BigLiftId[] = ["squat", "bench", "deadlift", "ohp"];
 
 type Props = {
   summary: StrengthTotalSummary;
@@ -20,7 +18,7 @@ type Props = {
 export default function StrengthTotalCard({ summary, bodyMassKg, onOpenLift }: Props) {
   const reduced = useReducedMotion();
   const [simulating, setSimulating] = useState(false);
-  const [simValues, setSimValues] = useState<Record<"squat" | "bench" | "deadlift", number>>(() => ({
+  const [simValues, setSimValues] = useState<Record<SbdLiftId, number>>(() => ({
     squat: Math.round((summary.lifts.squat.e1rmKg ?? 100) / 2.5) * 2.5,
     bench: Math.round((summary.lifts.bench.e1rmKg ?? 80) / 2.5) * 2.5,
     deadlift: Math.round((summary.lifts.deadlift.e1rmKg ?? 140) / 2.5) * 2.5,
@@ -50,7 +48,7 @@ export default function StrengthTotalCard({ summary, bodyMassKg, onOpenLift }: P
     ? Math.round((active.totalKg - summary.totalKg) * 10) / 10
     : null;
 
-  const stepLift = (id: "squat" | "bench" | "deadlift", by: number) => {
+  const stepLift = (id: SbdLiftId, by: number) => {
     setSimValues((prev) => ({
       ...prev,
       [id]: Math.max(20, Math.min(400, Math.round((prev[id] + by) * 2) / 2)),
@@ -63,7 +61,7 @@ export default function StrengthTotalCard({ summary, bodyMassKg, onOpenLift }: P
         <div className="total-hero">
           <span className="total-eyebrow">
             <Trophy size={14} aria-hidden="true" />
-            {simulating ? "Симулятор тотала · Присед + Жим + Тяга" : "Тотал · Присед + Жим + Тяга"}
+            {simulating ? "Симулятор: присед + жим + тяга" : "Тренировочная сумма 1ПМ: присед + жим + тяга"}
           </span>
           <div className="total-value-row">
             <strong className="total-number">
@@ -71,7 +69,7 @@ export default function StrengthTotalCard({ summary, bodyMassKg, onOpenLift }: P
               {active.totalKg > 0 ? <small> кг</small> : null}
             </strong>
             {active.relativeBw ? (
-              <span className="total-badge">×{fmt(active.relativeBw)} веса тела</span>
+              <span className="total-badge">×{fmt(active.relativeBw)} текущего веса тела</span>
             ) : null}
             {delta !== null && delta !== 0 ? (
               <span className={`total-delta${delta > 0 ? " is-up" : " is-down"}`}>
@@ -91,25 +89,22 @@ export default function StrengthTotalCard({ summary, bodyMassKg, onOpenLift }: P
         </button>
       </div>
 
-      {/* Прогресс до следующей вехи тотала */}
-      <div className="total-milestone">
-        <div className="total-milestone-meta">
-          <span>Веха {active.milestone.nextKg} кг</span>
-          <b>
-            {active.totalKg > 0
-              ? `ещё ${fmt(active.milestone.remainingKg)} кг`
-              : "запиши базовые движения"}
-          </b>
+      {active.missingLifts.length ? (
+        <p>Записано {active.countedLifts} из 3 движений. Для суммы нужны: {active.missingLifts.map((id) => active.lifts[id].label.toLowerCase()).join(", ")}.</p>
+      ) : (
+        <div className="total-milestone">
+          <div className="total-milestone-meta">
+            <span>Веха {active.milestone.nextKg} кг</span>
+            <b>ещё {fmt(active.milestone.remainingKg)} кг</b>
+          </div>
+          <div className="total-milestone-track" aria-hidden="true">
+            <m.span className="total-milestone-fill"
+              initial={reduced ? false : { scaleX: 0 }} animate={{ scaleX: active.milestone.ratio }}
+              transition={{ duration: reduced ? 0 : 0.45, ease: [0.22, 1, 0.36, 1] }} />
+          </div>
         </div>
-        <div className="total-milestone-track" aria-hidden="true">
-          <m.span
-            className="total-milestone-fill"
-            initial={reduced ? false : { scaleX: 0 }}
-            animate={{ scaleX: active.totalKg > 0 ? active.milestone.ratio : 0 }}
-            transition={{ duration: reduced ? 0 : 0.45, ease: [0.22, 1, 0.36, 1] }}
-          />
-        </div>
-      </div>
+      )}
+      {!simulating && <p>Сумма лучших расчётных 1ПМ, не соревновательный тотал. Для тройки учитываются рабочие подходы на 1–10 повторений; даты могут различаться.</p>}
 
       {/* Пропорция тройки */}
       {active.totalKg > 0 ? (
@@ -143,9 +138,9 @@ export default function StrengthTotalCard({ summary, bodyMassKg, onOpenLift }: P
             exit={reduced ? undefined : { opacity: 0, y: -4 }}
             transition={{ duration: 0.18 }}
           >
-            {BIG_THREE.map((id) => {
+            {SBD_LIFTS.map((id) => {
               const lift = summary.lifts[id];
-              const value = simValues[id as "squat" | "bench" | "deadlift"];
+              const value = simValues[id];
               return (
                 <div className="total-sim-row" key={id}>
                   <div className="total-sim-head">
@@ -157,7 +152,7 @@ export default function StrengthTotalCard({ summary, bodyMassKg, onOpenLift }: P
                       type="button"
                       className="total-step-btn"
                       aria-label={`${lift.label} минус 2,5 кг`}
-                      onClick={() => stepLift(id as "squat" | "bench" | "deadlift", -2.5)}
+                      onClick={() => stepLift(id, -2.5)}
                     >
                       <Minus size={15} aria-hidden="true" />
                     </button>
@@ -165,7 +160,7 @@ export default function StrengthTotalCard({ summary, bodyMassKg, onOpenLift }: P
                       id={`sim-${id}`}
                       type="range"
                       min={20}
-                      max={350}
+                      max={400}
                       step={2.5}
                       value={value}
                       onChange={(e) =>
@@ -179,7 +174,7 @@ export default function StrengthTotalCard({ summary, bodyMassKg, onOpenLift }: P
                       type="button"
                       className="total-step-btn"
                       aria-label={`${lift.label} плюс 2,5 кг`}
-                      onClick={() => stepLift(id as "squat" | "bench" | "deadlift", 2.5)}
+                      onClick={() => stepLift(id, 2.5)}
                     >
                       <Plus size={15} aria-hidden="true" />
                     </button>
@@ -197,7 +192,7 @@ export default function StrengthTotalCard({ summary, bodyMassKg, onOpenLift }: P
             exit={reduced ? undefined : { opacity: 0, y: -4 }}
             transition={{ duration: 0.18 }}
           >
-            {ALL_FOUR.map((id) => {
+            {BIG_LIFTS.map((id) => {
               const lift = summary.lifts[id];
               const clickable = !!lift.progressKey && !!onOpenLift;
               const Tag = clickable ? "button" : "div";
@@ -222,9 +217,9 @@ export default function StrengthTotalCard({ summary, bodyMassKg, onOpenLift }: P
                     {lift.e1rmKg !== null ? <small> кг</small> : null}
                   </strong>
                   <span className="total-lift-sub">
-                    {lift.bestWeightKg !== null && lift.bestReps !== null
-                      ? `${fmt(lift.bestWeightKg)} × ${lift.bestReps}`
-                      : "нет записей"}
+                    {lift.bestWeightKg !== null && lift.bestReps !== null && lift.date
+                      ? `${fmt(lift.bestWeightKg)} × ${lift.bestReps} · ${DateText.day(lift.date)}`
+                      : "нет подходящей записи"}
                   </span>
                 </Tag>
               );

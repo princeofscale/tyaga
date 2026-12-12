@@ -19,7 +19,9 @@ import {
 } from "../../lib/model";
 import { MuscleCoverage } from "../../domain/MuscleCoverage";
 import type { DeloadPlanRecord } from "../../domain/DeloadPlan";
-import { calendarWeek, dateLabel } from "../../lib/calendar";
+import { AnalyticsFacts } from "../../domain/AnalyticsFacts";
+import type { BodyweightEntry } from "../../domain/BodyweightTracker";
+import { calendarWeek, dateWindowLabel } from "../../lib/calendar";
 import { quantity } from "../../lib/quantity";
 import { AnatomyExplorer } from "../../components/chunks";
 import { BodyweightModal } from "../../components/BodyweightModal";
@@ -43,6 +45,7 @@ export type ProgressTab =
 export interface ProgressScreenProps {
   accountId: string;
   bodyMassKg: number | null;
+  weighIns?: readonly BodyweightEntry[];
   displayed: Workout[];
   routines: Routine[];
   customExercises: Exercise[];
@@ -56,6 +59,7 @@ export interface ProgressScreenProps {
   mapping: "recorded" | "current";
   onMappingChange: (mapping: "recorded" | "current") => void;
   onOpenMethod: () => void;
+  onOpenRollingVolume: () => void;
   onOpenSettings: () => void;
   onOpenExerciseDetail: (id: string) => void;
   onOpenLibraryWithMuscle: (zone: Muscle | "all", startMarking?: boolean) => void;
@@ -64,6 +68,7 @@ export interface ProgressScreenProps {
 export default function ProgressScreen({
   accountId,
   bodyMassKg,
+  weighIns,
   displayed,
   routines,
   customExercises,
@@ -77,6 +82,7 @@ export default function ProgressScreen({
   mapping,
   onMappingChange,
   onOpenMethod,
+  onOpenRollingVolume,
   onOpenSettings,
   onOpenExerciseDetail,
   onOpenLibraryWithMuscle,
@@ -84,12 +90,19 @@ export default function ProgressScreen({
   const [hardSetsOnly, setHardSetsOnly] = useState(false);
   const [selectedMuscle, setSelectedMuscle] = useState<Muscle | null>(null);
   const [progressPick, setProgressExercise] = useState<string | null>(null);
-  const anchor = addCalendarDays(calendarWeek(today).from, weekOffset * 7);
-  const weekEnd = useMemo(() => addCalendarDays(anchor, 6), [anchor]);
+  const dateWindow = useMemo(() => calendarWeek(addCalendarDays(today, weekOffset * 7)), [today, weekOffset]);
   const weekWorkouts = useMemo(
-    () => displayed.filter((w) => w.date >= anchor && w.date <= weekEnd),
-    [displayed, anchor, weekEnd],
+    () => new AnalyticsFacts(displayed, {
+      from: dateWindow.from,
+      through: dateWindow.through < today ? dateWindow.through : today,
+      timeZone: settings.timeZone,
+      includeFuture: true, // Верхняя дата уже ограничена сегодняшней датой журнала.
+      setKind: "all", // Атлас отдельно показывает выполненную разминку.
+    }).workouts(),
+    [displayed, dateWindow, settings.timeZone, today],
   );
+  const unknownRirSets = useMemo(() => weekWorkouts.reduce((total, w) => total + w.exercises.reduce(
+    (sum, e) => sum + e.sets.filter((s) => !s.warmup && s.rir === null).length, 0), 0), [weekWorkouts]);
   const analysisOptions = useMemo(
     () => ({ mapping, timeZone: settings.timeZone, ...(hardSetsOnly ? { maxRir: 3 } : {}) }),
     [mapping, hardSetsOnly, settings.timeZone],
@@ -109,9 +122,9 @@ export default function ProgressScreen({
     [weekWorkouts, analysisOptions, familyKey],
   );
   const coverage = useMemo(
-    () => MuscleCoverage.report(weekWorkouts, { timeZone: settings.timeZone, ...(hardSetsOnly ? { maxRir: 3 } : {}) }),
+    () => MuscleCoverage.report(weekWorkouts, analysisOptions),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [weekWorkouts, settings.timeZone, hardSetsOnly, familyKey],
+    [weekWorkouts, analysisOptions, familyKey],
   );
   const hasLegacy = weekWorkouts.some((w) =>
     w.exercises.some((e) => (e.catalogRevision ?? 1) === 1),
@@ -265,13 +278,13 @@ export default function ProgressScreen({
             <ChevronLeft size={20} />
           </button>
           <span>
-            {dateLabel(anchor)} — {dateLabel(weekEnd)}
+            {dateWindowLabel(dateWindow)}
             <small>
               {weekOffset === 0 ? (
-                "эта неделя"
+                "Текущая неделя (Пн–Вс)"
               ) : (
                 <>
-                  выбранная неделя ·{" "}
+                  Выбранная неделя (Пн–Вс) ·{" "}
                   <button
                     type="button"
                     className="text-button week-reset-btn"
@@ -305,6 +318,7 @@ export default function ProgressScreen({
           today={today}
           settings={settings}
           bodyMassKg={bodyMassKg}
+          weighIns={weighIns}
           onStrength={(key) => {
             setProgressExercise(key);
             onProgressTabChange("strength");
@@ -320,6 +334,7 @@ export default function ProgressScreen({
               accountId={accountId}
               bodyMassKg={bodyMassKg}
               deload={deload}
+              volumeReferences={settings.volumeReferences}
             />
           )}
         />
@@ -337,6 +352,9 @@ export default function ProgressScreen({
       ) : null}
       {progressTab === "balance" ? (
         <>
+          <button type="button" className="button secondary full-width mv-compare" onClick={onOpenRollingVolume}>
+            Сравнить последние 7 дней с предыдущими 21
+          </button>
           <MuscleVolumePanel
             loads={loads}
             anatomy={anatomy}
@@ -349,6 +367,9 @@ export default function ProgressScreen({
             onMappingChange={onMappingChange}
             unmarkedNote={unmarkedNote}
             weekOffset={weekOffset}
+            dateWindow={dateWindow}
+            unknownRirSets={unknownRirSets}
+            volumeReferences={settings.volumeReferences}
           />
           <MovementBalance
             workouts={weekWorkouts}
@@ -360,6 +381,11 @@ export default function ProgressScreen({
       {progressTab === "anatomy" ? (
         <>
           <h2 className="sr-only">Анатомия движения</h2>
+          {hardSetsOnly ? (
+            <p className="tiny">Только подходы с RIR ≤ 3. Без RIR не учтено: {unknownRirSets}.{" "}
+              <button type="button" className="text-button" onClick={() => setHardSetsOnly(false)}>Показать все рабочие</button>
+            </p>
+          ) : null}
           <Suspense
             fallback={
               <div className="loading-state" role="status">
@@ -371,6 +397,7 @@ export default function ProgressScreen({
               loads={loads}
               workouts={weekWorkouts}
               options={analysisOptions}
+              volumeReferences={settings.volumeReferences}
               onExercise={onOpenExerciseDetail}
               onLibrary={(zone) => onOpenLibraryWithMuscle(zone, false)}
             />

@@ -24,7 +24,7 @@ import { LaidDupPlan } from "../domain/LaidDupPlan";
 import type { DeloadPlanRecord } from "../domain/DeloadPlan";
 import { SupplementsStore, type SupplementsState } from "../domain/Supplements";
 import { elapsedMs, type Draft } from "../lib/draft";
-import { entryName, exerciseForEntry, fmt, localDate, workingSets, type Muscle, type Routine, type Workout } from "../lib/model";
+import { calendarWeek, dateWindowLabel, entryName, exerciseForEntry, fmt, localDate, workingSets, type Muscle, type Routine, type Settings, type Workout } from "../lib/model";
 import { useLiveClock, useStorageRevision } from "../lib/useNow";
 import { quantity, quantityWord } from "../lib/quantity";
 import WeeklyActivityBar from "./WeeklyActivityBar";
@@ -80,6 +80,7 @@ type Props = {
   timeZone?: string;
   accountId?: string;
   bodyMassKg?: number | null;
+  volumeReferences?: Settings["volumeReferences"];
   workouts: Workout[];
   routines?: Routine[];
   supplements?: SupplementsState;
@@ -96,7 +97,7 @@ type Props = {
   nextProgram?: string;
   deloadLine?: string | null;
   deload?: DeloadPlanRecord | null;
-  load: { done: number; goal: number; growthZones?: number; maintenanceZones?: number; totalZones?: number };
+  load: { done: number; goal: number; totalZones?: number };
   onStart: () => void;
   onOpenWorkout: (workout: Workout) => void;
   onEmpty: () => void;
@@ -113,6 +114,7 @@ export default function TodayDashboard({
   timeZone,
   accountId,
   bodyMassKg,
+  volumeReferences,
   workouts,
   routines = [],
   supplements,
@@ -142,6 +144,10 @@ export default function TodayDashboard({
 }: Props) {
   const reduceMotion = useReducedMotion();
   const [showAllPreview, setShowAllPreview] = useState(false);
+  // Выбор при первом открытии. После этого поворот телефона не сбрасывает раскрытый прогноз.
+  const [forecastOpen, setForecastOpen] = useState(
+    () => typeof window === "undefined" || !window.matchMedia?.("(max-width: 690px)").matches,
+  );
   const [selectedPreviewMuscle, setSelectedPreviewMuscle] = useState<Muscle | null>(null);
   const active = draft ?? plan;
   const finished = active ? undefined : completed;
@@ -173,17 +179,13 @@ export default function TodayDashboard({
   const liveToday = localDate(effectiveNow, timeZone);
   const todayKey = todayProp ?? liveToday;
   const readinessNow = todayKey === liveToday ? effectiveNow : undefined;
-  const readiness = useMemo(
-    () => MuscleReadiness.fromWorkoutsV2(workouts, todayKey, timeZone, readinessNow),
-    [workouts, todayKey, timeZone, readinessNow],
-  );
   const totalSummary = useMemo(
-    () => StrengthTotal.fromWorkouts(workouts, timeZone, bodyMassKg),
-    [workouts, timeZone, bodyMassKg],
+    () => StrengthTotal.fromWorkouts(workouts, timeZone, bodyMassKg, effectiveNow),
+    [workouts, timeZone, bodyMassKg, effectiveNow],
   );
   const streak = useMemo(
-    () => new PersonalRecordsCalculator(workouts).calculateStreak(timeZone),
-    [workouts, timeZone],
+    () => new PersonalRecordsCalculator(workouts, effectiveNow).calculateStreak(timeZone),
+    [workouts, timeZone, effectiveNow],
   );
   const coach = useMemo(() => {
     void storeRev;
@@ -195,9 +197,9 @@ export default function TodayDashboard({
       readinessNow,
       accountId,
       deload,
-      bodyMassKg && bodyMassKg > 0 ? { currentBodyweightKg: bodyMassKg } : undefined,
+      { currentBodyweightKg: bodyMassKg && bodyMassKg > 0 ? bodyMassKg : undefined, volumeReferences },
     );
-  }, [workouts, routines, todayKey, timeZone, readinessNow, accountId, deload, bodyMassKg, storeRev]);
+  }, [workouts, routines, todayKey, timeZone, readinessNow, accountId, deload, bodyMassKg, volumeReferences, storeRev]);
   const supSummary = useMemo(
     () => (supplements ? SupplementsStore.summary(supplements, todayKey) : null),
     [supplements, todayKey],
@@ -216,14 +218,9 @@ export default function TodayDashboard({
     return { state, dayPlan, exerciseRows };
   }, [active?.routineId, active?.programDate, finished?.routineId, routines, workouts, todayKey]);
 
-  const trackedMuscles = readiness.filter((r) => r.hasRecentLoad);
-  const readyMusclesCount = trackedMuscles.filter((r) => r.canTrain).length;
-  const recoveringMuscles = trackedMuscles
-    .filter((r) => !r.canTrain)
-    .sort((a, b) => a.readinessPct - b.readinessPct);
-  const coachLoadPct = Math.round(
-    Math.max(coach.v2.deload.axialUtilization, coach.v2.deload.localUtilization) * 100,
-  );
+  const localLoad = coach.v2.readiness;
+  const trackedGroups = localLoad.filter((group) => group.hasRecentLoad).length;
+  const weekWindow = calendarWeek(todayKey);
   const showSupplementsCard = Boolean(onOpenSupplements && supSummary && supSummary.total > 0);
   const smartCardCount = (onOpenCoach ? 1 : 0) + (showSupplementsCard ? 1 : 0);
 
@@ -232,14 +229,16 @@ export default function TodayDashboard({
       <div className="today-training">
         <section className={`training-hero${draft ? " is-live" : ""}`} aria-labelledby="plan-title">
           <div className="plan-main">
-            <div className="plan-status-row">
-              {status && (
-                <p className={`plan-status${finished ? " is-complete" : ""}${draft ? " is-live" : ""}`}>
-                  {status}
-                </p>
-              )}
-              {draftObj ? <LiveDraftChip draft={draftObj} timeZone={timeZone} /> : null}
-            </div>
+            {status || draftObj ? (
+              <div className="plan-status-row">
+                {status && (
+                  <p className={`plan-status${finished ? " is-complete" : ""}${draft ? " is-live" : ""}`}>
+                    {status}
+                  </p>
+                )}
+                {draftObj ? <LiveDraftChip draft={draftObj} timeZone={timeZone} /> : null}
+              </div>
+            ) : null}
             <h2 id="plan-title">{title}</h2>
             <p className="plan-meta">
               {draft
@@ -250,15 +249,6 @@ export default function TodayDashboard({
                     ? `${finished.exercises.length} упр. · ${workingSets([finished])} раб. подх.`
                     : "Выбери упражнения и запиши подходы."}
             </p>
-            {todayLaid ? (
-              <div className={`hero-laid-strip${todayLaid.state.isCurrentDeload ? " is-deload" : ""}`}>
-                <span className="hero-laid-pill">
-                  Неделя {todayLaid.state.weekGuide.weekNumber} из {todayLaid.state.totalWeeks} · {todayLaid.state.weekGuide.badge}
-                </span>
-                <span className="hero-laid-line">{LaidDupPlan.compactLine(todayLaid.dayPlan)}</span>
-                <small className="hero-laid-rir">{todayLaid.state.weekGuide.baseRir}</small>
-              </div>
-            ) : null}
             {draft && draftTotalSets > 0 ? (
               <div className="hero-draft-progress" aria-hidden="true">
                 <m.span
@@ -267,11 +257,6 @@ export default function TodayDashboard({
                   transition={{ duration: reduceMotion ? 0 : 0.28, ease: "easeOut" }}
                 />
               </div>
-            ) : null}
-            {!active && nextProgram ? (
-              <button type="button" className="plan-next" onClick={onPrograms}>
-                <span>Следующая:</span> {nextProgram} <ChevronRight size={16} aria-hidden="true" />
-              </button>
             ) : null}
             <div className="plan-actions">
               <m.button
@@ -292,48 +277,74 @@ export default function TodayDashboard({
                 <button type="button" className="text-button plan-option" onClick={onEmpty}>
                   Пустая тренировка
                 </button>
-              ) : !active ? (
+              ) : !active && !nextProgram ? (
                 <button type="button" className="text-button plan-option" onClick={onPrograms}>
                   К программам <ArrowUpRight size={15} aria-hidden="true" />
                 </button>
               ) : null}
             </div>
+            {!active && nextProgram ? (
+              <button type="button" className="plan-next" onClick={onPrograms}>
+                <span><span>Следующая:</span> {nextProgram}</span>
+                <span className="plan-next-action">К программам <ChevronRight size={16} aria-hidden="true" /></span>
+              </button>
+            ) : null}
+            {todayLaid ? (
+              <div className={`hero-laid-strip${todayLaid.state.isCurrentDeload ? " is-deload" : ""}`}>
+                <span className="hero-laid-pill">
+                  DUP · Неделя {todayLaid.state.weekGuide.weekNumber} из {todayLaid.state.totalWeeks} · {todayLaid.state.weekGuide.badge}
+                </span>
+                <span className="hero-laid-line">{LaidDupPlan.compactLine(todayLaid.dayPlan)}</span>
+                <small className="hero-laid-rir">{todayLaid.state.weekGuide.baseRir}</small>
+              </div>
+            ) : null}
             {!draft && !finished && deloadLine ? <p className="deload-line">{deloadLine}</p> : null}
           </div>
         </section>
 
         {active && active.exercises.length > 0 ? (
           <section className="plan-preview" aria-labelledby="preview-title">
-            <div className="today-section-head">
-              <h2 id="preview-title">{draft ? "Сейчас в работе" : "План тренировки"}</h2>
-              {preview && preview.length > limit ? (
-                <button
-                  type="button"
-                  className="text-button plan-preview-toggle"
-                  aria-expanded={showAllPreview}
-                  onClick={() => setShowAllPreview((v) => !v)}
-                >
-                  {showAllPreview ? "Свернуть" : `Все ${preview.length}`}
-                </button>
-              ) : null}
-            </div>
-            <WorkoutPreviewCard
-              planned={active}
-              history={workouts}
-              today={todayKey}
-              timeZone={timeZone}
-              now={readinessNow}
-              accountId={accountId}
-              bodyMassKg={bodyMassKg}
-              selectedMuscle={selectedPreviewMuscle}
-              onSelectMuscle={(m) => {
-                setSelectedPreviewMuscle(m);
-                if (m && preview && preview.length > limit) setShowAllPreview(true);
+            {preview ? (
+              <div className="today-section-head">
+                <h2 id="preview-title">План тренировки</h2>
+                {preview.length > limit ? (
+                  <span className="plan-list-count">
+                    {showAllPreview ? `Все ${preview.length}` : `${limit} из ${preview.length}`}
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+            <details
+              className="today-forecast"
+              open={forecastOpen}
+              onToggle={(event) => {
+                setForecastOpen(event.currentTarget.open);
+                if (!event.currentTarget.open) setSelectedPreviewMuscle(null);
               }}
-            />
+            >
+              <summary>
+                {draft ? <h2 id="preview-title">Сейчас в работе</h2> : <span>Нагрузка по плану</span>}
+                <ChevronDown size={18} aria-hidden="true" />
+              </summary>
+              <WorkoutPreviewCard
+                planned={active}
+                history={workouts}
+                today={todayKey}
+                timeZone={timeZone}
+                now={readinessNow}
+                accountId={accountId}
+                bodyMassKg={bodyMassKg}
+                volumeReferences={volumeReferences}
+                selectedMuscle={selectedPreviewMuscle}
+                onSelectMuscle={(m) => {
+                  setSelectedPreviewMuscle(m);
+                  if (m && preview && preview.length > limit) setShowAllPreview(true);
+                }}
+              />
+            </details>
             {preview ? (
               <>
-                <ol className="plan-exercises">
+                <ol className="plan-exercises" id="today-plan-exercises">
                   {(showAllPreview ? preview : preview.slice(0, limit)).map((exercise, index) => {
                     const laidRow =
                       todayLaid?.exerciseRows[index]?.exerciseId === exercise.exerciseId
@@ -379,13 +390,15 @@ export default function TodayDashboard({
                     );
                   })}
                 </ol>
-                {preview.length > limit && !showAllPreview ? (
+                {preview.length > limit ? (
                   <button
                     type="button"
-                    className="text-button plan-more-btn"
-                    onClick={() => setShowAllPreview(true)}
+                    className="text-button plan-more-btn plan-preview-toggle"
+                    aria-controls="today-plan-exercises"
+                    aria-expanded={showAllPreview}
+                    onClick={() => setShowAllPreview((v) => !v)}
                   >
-                    Показать ещё {quantity(preview.length - limit, "упражнение", "упражнения", "упражнений")}
+                    {showAllPreview ? "Свернуть" : `Показать ещё ${quantity(preview.length - limit, "упражнение", "упражнения", "упражнений")}`}
                   </button>
                 ) : null}
               </>
@@ -397,59 +410,31 @@ export default function TodayDashboard({
           <details className="today-readiness-disclosure">
             <summary className="today-readiness-summary">
               <div className="today-readiness-summary-copy">
-                <h2 id="readiness-title">Готовность мышц</h2>
+                <h2 id="readiness-title">Недавняя нагрузка на мышцы</h2>
                 <span className="today-readiness-summary-meta">
-                  {trackedMuscles.length === 0
-                    ? "Нет данных за 10 дн. · запиши тренировку"
-                    : recoveringMuscles.length > 0
-                      ? `По записям: ${readyMusclesCount}/${trackedMuscles.length} ≥75 % · недавняя нагрузка: ${recoveringMuscles
-                          .slice(0, 2)
-                          .map((m) => `${m.label.toLowerCase()} (${m.readinessPct}%)`)
-                          .join(", ")}`
-                      : trackedMuscles.length < readiness.length
-                        ? `По записям: ${readyMusclesCount}/${trackedMuscles.length} групп ≥75 % · по остальным нет данных`
-                        : `Все ${readiness.length} групп ≥75 % по записям (не измерение восстановления)`}
+                  {trackedGroups ? `За последние 10 суток есть записи для ${trackedGroups} из ${localLoad.length} групп` : "Нет данных за последние 10 суток"}
                 </span>
               </div>
               <ChevronDown size={18} className="today-readiness-chevron" aria-hidden="true" />
             </summary>
             <div className="today-readiness-body">
+              <p className="tiny">Остаточный индекс в условных единицах учитывает только записанные прямые и косвенные подходы. Стабилизация отмечена отдельно. Журнал не измеряет восстановление.</p>
               <div className="readiness-grid">
-                {readiness.map((item, idx) => {
-                  const tileTone = !item.hasRecentLoad
-                    ? "nodata"
-                    : item.status === "fresh" || item.status === "usable"
-                      ? "ready"
-                      : item.status;
-                  return (
-                    <div key={item.id} className={`readiness-tile is-${tileTone}`}>
-                      <div className="readiness-tile-head">
-                        <span className="readiness-name">{item.label}</span>
-                        <span className="readiness-state">
-                          {item.hasRecentLoad ? `${item.readinessPct}%` : "Нет данных"}
-                        </span>
-                      </div>
-                      <div className="readiness-bar" aria-hidden="true">
-                        <m.span
-                          initial={reduceMotion ? false : { scaleX: 0 }}
-                          animate={{ scaleX: item.hasRecentLoad ? Math.max(0.08, item.readinessPct / 100) : 0 }}
-                          transition={{ duration: reduceMotion ? 0 : 0.36, delay: reduceMotion ? 0 : idx * 0.02, ease: [0.22, 1, 0.36, 1] }}
-                        />
-                      </div>
-                      <span className="readiness-meta">
-                        {!item.hasRecentLoad
-                          ? "нет записей"
-                          : item.status === "fresh"
-                            ? "свежая"
-                            : item.status === "usable"
-                              ? "готова"
-                              : item.status === "recovering"
-                                ? "восстан."
-                                : "устала"}
-                      </span>
+                {localLoad.map((item) => (
+                  <div key={item.id} className="readiness-tile">
+                    <div className="readiness-tile-head">
+                      <span className="readiness-name">{item.label}</span>
+                      <span className="readiness-state">{item.residualLoadIndex !== null ? `${fmt(item.residualLoadIndex)} усл. ед.` : item.hasRecentLoad ? "Без оценки" : "Нет данных"}</span>
                     </div>
-                  );
-                })}
+                    {item.hasRecentLoad ? (
+                      <>
+                        <span className="readiness-meta">{MuscleReadiness.describeSets(item)}</span>
+                        <span className="readiness-meta">{MuscleReadiness.describeExposure(item)}</span>
+                        {item.imputedRirSets10d > 0 && <span className="readiness-meta">Без RIR: {item.imputedRirSets10d} подх. · множитель 1</span>}
+                      </>
+                    ) : null}
+                  </div>
+                ))}
               </div>
               <div className="today-readiness-foot">
                 <button type="button" className="text-button readiness-more-btn" onClick={onProgress}>
@@ -481,7 +466,7 @@ export default function TodayDashboard({
                 <span className="today-smart-badge">
                   {coach.v2.state === "DELOAD_ACTIVE"
                     ? "RIR 3–4"
-                    : `${Math.min(130, coachLoadPct)}%`}
+                    : "К разбору"}
                 </span>
               </m.button>
             ) : null}
@@ -513,18 +498,16 @@ export default function TodayDashboard({
       </div>
 
       <div className="today-rail">
-        <WeeklyActivityBar workouts={workouts} timeZone={timeZone} />
+        <WeeklyActivityBar workouts={workouts} timeZone={timeZone} today={todayKey} />
         <button type="button" className="week-summary" onClick={onProgress}>
           <span className="week-summary-title">
-            Нагрузка за неделю <ArrowUpRight size={17} aria-hidden="true" />
+            Текущая неделя (Пн–Вс): {dateWindowLabel(weekWindow)} <ArrowUpRight size={17} aria-hidden="true" />
           </span>
           <span className="week-summary-head">
             <span>
-              <strong>{fmt(load.done)}</strong> / {load.goal} экв. подх.
-              <small style={{ display: "block", fontSize: "0.74rem", color: "var(--ink-soft)", marginTop: 2 }}>
-                {load.growthZones
-                  ? `В росте: ${load.growthZones} из ${load.totalZones ?? 10} мышц${load.maintenanceZones ? ` · поддержка: ${load.maintenanceZones}` : ""}`
-                  : `Сумма целей ${load.totalZones ?? 10} групп мышц · зачтено зонам`}
+              <strong>{fmt(load.done)}</strong> / {fmt(load.goal)} прямых подх.
+              <small className="today-goal-caption">
+                Сумма прямых подходов в пределах недельной цели каждой из {load.totalZones ?? 10} групп. Косвенные показаны отдельно в аналитике.
               </small>
             </span>
           </span>
@@ -547,7 +530,7 @@ export default function TodayDashboard({
           <div className="telemetry-top">
             <span className="telemetry-label">
               <Trophy size={14} aria-hidden="true" />
-              Силовой тотал
+              Силовой тотал · расчётные 1ПМ
             </span>
             <span className="telemetry-streak">
               <Flame size={13} aria-hidden="true" />
@@ -562,9 +545,10 @@ export default function TodayDashboard({
             <span className="telemetry-milestone">
               {totalSummary.totalKg > 0
                 ? `до ${totalSummary.milestone.nextKg} кг ещё ${fmt(totalSummary.milestone.remainingKg)} кг`
-                : "присед + жим + тяга"}
+                : `записано движений: ${totalSummary.countedLifts} из 3`}
             </span>
           </div>
+          <span className="tiny">Сумма оценок для приседа, жима и тяги, не соревновательный результат.</span>
           <span className="telemetry-meter" aria-hidden="true">
             <m.span
               initial={reduceMotion ? false : { scaleX: 0 }}

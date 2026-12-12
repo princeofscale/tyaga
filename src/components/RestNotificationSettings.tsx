@@ -1,12 +1,28 @@
 import { useEffect, useState } from "react";
 import { Bell, Send } from "lucide-react";
 import {
+  lockSetPreference,
   restTimerService,
   type RestTimerState,
 } from "../services/RestTimerService";
 import { useAndroidApkAvailable } from "../lib/androidApk";
 
-export default function RestNotificationSettings() {
+export default function RestNotificationSettings({ accountId }: { accountId: string }) {
+  const [lockSets, setLockSets] = useState(() => lockSetPreference.enabled(accountId));
+  const toggleLockSets = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      lockSetPreference.set(accountId, !lockSets);
+      setLockSets(!lockSets);
+      if (lockSets) await restTimerService.clearLockSets({ accountId });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Не удалось изменить настройку экрана блокировки");
+    } finally {
+      window.dispatchEvent(new Event("tyaga:rest-settings"));
+      setBusy(false);
+    }
+  };
   const apkAvailable = useAndroidApkAvailable();
   const [state, setState] = useState<RestTimerState | null>(null);
   const [error, setError] = useState("");
@@ -109,6 +125,17 @@ export default function RestNotificationSettings() {
           >
             {state.enabled ? "Выключить уведомления" : "Включить уведомления"}
           </button>
+          {state.lockSetsSupported && (
+            <div className="lock-set-settings">
+              <label>
+                <input type="checkbox" checked={lockSets} disabled={busy || (!lockSets && !(state.enabled && state.permission))}
+                  onChange={() => void toggleLockSets()} /> Подходы на экране блокировки
+              </label>
+              <p className="tiny">В уведомлении будут видны упражнение, вес и повторы. Нажми «Подход выполнен» — отметится показанный подход и сразу начнётся отдых. Если цифры другие, измени их в тренировке.</p>
+              <p className="tiny">Нужны включённые уведомления и показ их содержимого на экране блокировки. Кнопку сможет нажать и другой человек с твоим телефоном.</p>
+            </div>
+          )}
+          {(isWebLocal || isWebPush) && <p className="tiny">На сайте доступны напоминания. Запись подхода без разблокировки — в Android-приложении.</p>}
           {state.enabled && isWebLocal ? (
             <button type="button" className="button secondary" disabled={busy} onClick={() => void toggle(true)}>
               Подключить фоновый push

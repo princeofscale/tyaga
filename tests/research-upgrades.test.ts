@@ -211,8 +211,16 @@ test("Wave 2: DeloadEngine detects multi-session e1RM dips and negative RIR drif
   ];
   const assessment = DeloadEngine.assessFatigue([...prior, ...recent], new Date("2026-11-16T12:00:00Z"), "UTC");
   assert.equal(assessment.performanceDips, 2);
-  assert.ok(assessment.rirDrift !== null && assessment.rirDrift! <= -1.5);
-  assert.match(assessment.observedPatternNote ?? "", /Паттерн совместим с накопленной усталостью/);
+  assert.equal(assessment.rirDrift, null, "изменился вес в обоих упражнениях");
+  assert.match(assessment.observedPatternNote ?? "", /расчётный 1ПМ ниже/);
+  const matched = [...prior, ...recent].map(w => ({ ...w, exercises: w.exercises.map(e => ({
+    ...e, sets: e.sets.map(s => ({ ...s, weight: e.exerciseId === "squat" ? 110 : 92.5 })),
+  })) }));
+  const sameTask = DeloadEngine.assessFatigue(matched, new Date("2026-11-16T12:00:00Z"), "UTC");
+  assert.equal(sameTask.performanceDips, 0);
+  assert.equal(sameTask.rirDrift, -2);
+  assert.match(sameTask.observedPatternNote ?? "", /при том же весе и повторах средний RIR меньше на 2/);
+  assert.equal(assessment.fatigueScore, sameTask.fatigueScore, "сравнение результатов отдельно от объёма");
 });
 
 // ───────────── Wave 3: Idempotent opId Outbox Queue ─────────────
@@ -305,7 +313,11 @@ test("Wave 4: SmartCoach.analyze computes 5-metric Decision Dashboard (adherence
   );
   assert.ok(report.planAdherence !== null);
   assert.ok(report.planAdherence!.planned > 0);
-  assert.ok(report.rirDrift !== null && report.rirDrift <= -1.5);
+  assert.equal(report.rirDrift, null, "падение RIR с ростом веса не говорит об ухудшении при той же задаче");
+  const comparable = workouts.map(w => ({ ...w, exercises: w.exercises.map(e => ({
+    ...e, sets: e.sets.map(s => ({ ...s, weight: 110 })),
+  })) }));
+  assert.equal(SmartCoach.analyze(comparable, cycle, "2026-11-16", "UTC", new Date("2026-11-16T12:00:00Z")).rirDrift, -2);
   assert.equal(report.painFlagsSummary.count, 1); // deadlift painFlag from DUP cycle
   const squatTrend = report.liftTrends.find((t) => t.exerciseId === "squat");
   assert.ok(squatTrend);

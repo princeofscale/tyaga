@@ -96,6 +96,7 @@ export function useDraftTabs(options: Options) {
       lastClaim.current = claim;
     }
     setPersistence(status);
+    return status === "saved" ? stamped : undefined;
   }, [apply, context, draftKey]);
 
   useEffect(() => {
@@ -152,6 +153,20 @@ export function useDraftTabs(options: Options) {
     } else apply(DraftTabs.beforeEdit({ ...ctx, mine: ctx.mine }, raw));
     return roleRef.current === "owner" && draftRef.current !== null;
   }, [apply, context, draftKey]);
+
+  /** The native outbox is acknowledged only after this owner has durably saved the changes. */
+  const commitExternal = useCallback((change: (current: Draft) => Draft): boolean => {
+    if (!canEdit(true)) return false;
+    const mine = draftRef.current;
+    if (!mine) return false;
+    const next = change(mine);
+    if (!DraftTabs.sameDraft(next, mine)) return false;
+    const stamped = writeCurrent(next, readRaw(draftKey));
+    if (!stamped) return false;
+    synced.current = stamped;
+    replaceDraft(stamped);
+    return true;
+  }, [canEdit, draftKey, writeCurrent, replaceDraft]);
 
   /** Следим за тем же сеансом владения через await, даже если окно успело снова забрать черновик. */
   const guardEdit = useCallback((): (() => boolean) | null => {
@@ -267,7 +282,7 @@ export function useDraftTabs(options: Options) {
   const dismissNote = useCallback(() => setOpenNote(false), []);
   const follower = role === "follower" && !!draft && !probing;
   const banner: "follower" | "open" | null = follower ? "follower" : draft && openNote ? "open" : null;
-  return { role, canEdit, guardEdit, closeDraft, follower, banner, persistence, openHere, dismissNote, takeStored, tab: TAB_ID };
+  return { role, canEdit, guardEdit, commitExternal, closeDraft, follower, banner, persistence, openHere, dismissNote, takeStored, tab: TAB_ID };
 }
 
 function readRaw(key: string): string | null | undefined {

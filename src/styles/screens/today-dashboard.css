@@ -893,4 +893,210 @@
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
     }
+
+  /* Навигация к следующему занятию — одно действие, даже в день отдыха. */
+  .today-dashboard .plan-next > span:first-child {
+    min-width: 0;
+    color: var(--text);
+    font-weight: 650;
+  }
+  .today-dashboard .plan-next-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-inline-start: auto;
+    color: var(--text-soft);
+    font-size: .82rem;
+  }
+  .today-dashboard .plan-list-count {
+    color: var(--muted);
+    font-size: .85rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .today-dashboard .today-forecast > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 48px;
+    list-style: none;
+    cursor: pointer;
+    color: var(--text-soft);
+    font-size: .875rem;
+    font-weight: 600;
+  }
+  .today-dashboard .today-forecast > summary::-webkit-details-marker { display: none; }
+  .today-dashboard .today-forecast[open] > summary svg { transform: rotate(180deg); }
+  .today-dashboard .today-forecast h2 { font-size: 1rem; color: var(--text); }
+  /* У упражнения без разметки WorkoutPreviewCard не рисует прогноза. */
+  .today-dashboard .today-forecast:has(> summary:only-child),
+  .today-dashboard .plan-preview:has(> .today-forecast:only-child > summary:only-child) { display: none; }
+  .today-dashboard .today-goal-caption {
+    display: block;
+    font-size: .74rem;
+    color: var(--ink-soft);
+    margin-top: 2px;
+  }
+
+  @media (max-width: 690px) {
+    .today-dashboard {
+      --today-inset: clamp(14px, 4vw, 20px);
+      container: today / inline-size;
+      overflow-wrap: anywhere;
+    }
+    .today-dashboard .today-training { background: var(--surface); border-radius: 18px; }
+    .today-dashboard .training-hero {
+      padding: var(--today-inset);
+      background: var(--surface-2);
+      border-radius: 0;
+    }
+    .today-dashboard .plan-main { align-items: stretch; }
+    .today-dashboard .plan-status-row { justify-content: space-between; gap: 6px; }
+    .today-dashboard .today-training :is(.hero-live-timer, .plan-status) {
+      min-width: 0;
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--text-soft);
+      font-size: .8125rem;
+    }
+    .today-dashboard .hero-live-timer.is-running { color: var(--text); }
+    .today-dashboard .hero-draft-progress { max-width: none; margin: 0; }
+    .today-dashboard .training-hero #plan-title {
+      max-width: 100%;
+      font-size: clamp(1.375rem, 1rem + 2.4vw, 1.875rem);
+      line-height: 1.14;
+      letter-spacing: -.025em;
+    }
+    .today-dashboard .plan-meta { font-variant-numeric: tabular-nums; line-height: 1.4; }
+    .today-dashboard .plan-actions {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 4px;
+      margin-top: 6px;
+    }
+    .today-dashboard .plan-actions .plan-start {
+      width: 100%;
+      min-height: 54px;
+      padding-inline: 10px;
+      font-size: 1rem;
+      text-wrap: balance;
+    }
+    .today-dashboard .text-button,
+    .today-dashboard .training-hero .plan-next {
+      max-width: 100%;
+      min-height: 48px;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      color: var(--text-soft);
+    }
+    .today-dashboard .plan-actions .plan-option { justify-content: center; }
+    .today-dashboard .training-hero .plan-next {
+      border: 0;
+      border-top: 1px solid var(--line);
+      border-radius: 0;
+      background: none;
+      padding: 10px 0 0;
+      font-size: .875rem;
+    }
+    .today-dashboard .hero-laid-strip { margin-top: 0; }
+    .today-dashboard .hero-laid-strip > * { min-width: 0; }
+
+    /* План и тренировка важнее прогноза. Не сжимаем длинные метрики в чипы. */
+    .today-dashboard .plan-preview { padding: 8px var(--today-inset); }
+    .today-dashboard .plan-preview .today-section-head { margin: 6px 0 0; }
+    .today-dashboard :is(.today-section-head, .weekly-summary-header) h2 { font-size: 1.125rem; }
+    .today-dashboard .plan-number { color: var(--muted); }
+    .today-dashboard .wprev-card { padding: 12px; grid-template-columns: minmax(0, 1fr); }
+    .today-dashboard .wprev-top { display: flex; flex-wrap: wrap; gap: 8px; }
+    .today-dashboard .wprev-summary { display: contents; }
+    .today-dashboard .wprev-eyebrow {
+      flex: 1 1 7rem;
+      min-width: 0;
+      color: var(--text);
+      font-size: .8125rem;
+      text-transform: none;
+      letter-spacing: normal;
+    }
+    .today-dashboard :is(.wprev-chip, .readiness-state, .pending-badge) {
+      max-width: 100%;
+      white-space: normal;
+    }
+    .today-dashboard :is(.wprev-muscle-nums, .wprev-muscle-name, .telemetry-top, .jg-sev-pills) {
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+    .today-dashboard .wprev-history summary { min-height: 48px; cursor: pointer; }
+    .today-dashboard .today-readiness { padding: 12px var(--today-inset); background: none; }
+    .today-dashboard .readiness-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
+    .today-dashboard .today-smart-row { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    .today-dashboard .today-smart-card {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 12px;
+      padding: 14px var(--today-inset);
+      border: 0;
+      border-top: 1px solid var(--line);
+      border-radius: 0;
+      background: none;
+    }
+    .today-dashboard .today-smart-card:focus-visible { outline-offset: -4px; }
+    .today-dashboard .today-smart-copy { flex: 1 1 10rem; }
+    .today-dashboard .today-smart-eyebrow {
+      color: var(--text-soft);
+      font-size: .8125rem;
+      text-transform: none;
+      letter-spacing: normal;
+    }
+    .today-dashboard :is(.today-smart-copy b, .jg-head-copy small) { white-space: normal; overflow: visible; }
+    .today-dashboard .today-smart-badge {
+      background: none;
+      border: 0;
+      padding: 0;
+      font: 650 .8125rem/1.35 var(--font-body);
+      white-space: normal;
+      color: var(--text-soft);
+    }
+    .today-dashboard .jg-sev-btn { min-width: 48px; min-height: 48px; }
+    .today-dashboard :is(.weekly-activity-bar, .week-summary, .today-telemetry-card, .recent-panel) {
+      padding: var(--today-inset);
+    }
+    .today-dashboard .week-summary-head > span { display: block; text-align: start; }
+    .today-dashboard .today-goal-caption { line-height: 1.45; }
+    .today-dashboard .weekly-summary-header { gap: 4px 10px; }
+    .today-dashboard .weekly-stats-badges .stat-badge { font-size: .75rem; }
+    .today-dashboard .weekly-stats-badges .stat-badge b { font-size: 1.25rem; }
+  }
+
+  /* Учитываем полезную ширину и масштаб текста, а не только размер устройства. */
+  @container today (max-width: 26rem) {
+    .today-dashboard .plan-exercises li {
+      grid-template-columns: auto minmax(0, 1fr);
+      gap: 4px 8px;
+    }
+    .today-dashboard .plan-exercises b { grid-column: 2; text-align: start; color: var(--text-soft); }
+    .today-dashboard .recent-panel .session-item {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      padding-inline: 0;
+      gap: 4px 8px;
+    }
+    .today-dashboard .session-date { grid-row: 1 / 3; }
+    .today-dashboard .session-chevron { grid-area: 1 / 3 / 3 / 4; }
+    .today-dashboard .session-item-value {
+      grid-column: 2;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 4px 12px;
+      text-align: start;
+    }
+    .today-dashboard .session-item-value > b { font-size: 1.125rem; }
+    .today-dashboard .session-item-value > span { margin-top: 0; }
+  }
+  @container today (max-width: 16rem) {
+    .today-dashboard .week-days-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .today-dashboard .weekly-stats-badges { grid-template-columns: minmax(0, 1fr); }
+    .today-dashboard .weekly-stats-badges .stat-badge { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+  }
 }

@@ -170,16 +170,10 @@ const PARTS: Record<string, Omit<AnatomyPart, "slug">> = {
     wgerIds: [],
   },
 };
-export const loadColor = (ratio: number) =>
-  ratio === 0
-    ? "#363c3d"
-    : ratio < 0.5
-      ? "#657b51"
-      : ratio < 0.8
-        ? "#9dbd68"
-        : ratio <= 1.25
-          ? "#cafa64"
-          : "#e3b279";
+/** Цвет карты описывает участие, а не процент от цели прямого объёма группы. */
+export const loadColor = ({ direct, assisting, stabilizing }: { direct: number; assisting: number; stabilizing: number }) =>
+  direct > 0 ? (direct <= 3 ? "#657b51" : direct <= 7 ? "#9dbd68" : "#cafa64")
+    : assisting > 0 ? "#b6a1e8" : stabilizing > 0 ? "#dfb385" : "#363c3d";
 
 const DECLARED_ZONE_PARTS: Record<Muscle, readonly string[]> = {
   chest: ["chest"],
@@ -204,11 +198,11 @@ function matchesDeclaredZone(exercise: Exercise, partSlug: string): boolean {
 }
 
 export class AnatomyPresenter {
-  constructor(
-    private loads: MuscleLoad[],
-    private workouts: Workout[] = [],
-    private options: AnalysisOptions = {},
-  ) {}
+  private readonly observations;
+
+  constructor(_loads: MuscleLoad[], workouts: Workout[] = [], options: AnalysisOptions = {}) {
+    this.observations = [...new TrainingAnalytics(workouts, options).observations()];
+  }
   part(
     slug: string,
     side: "front" | "back" | "all" = "front",
@@ -228,15 +222,14 @@ export class AnatomyPresenter {
   }
   activity(part: AnatomyPart) {
     const result = { direct: 0, assisting: 0, stabilizing: 0 };
-    for (const { exercise, count, muscleModelRevision } of new TrainingAnalytics(this.workouts, this.options).observations()) {
+    for (const { exercise, count, muscleModelRevision } of this.observations) {
       const role = MuscleParticipation.role(exercise, part.muscles, muscleModelRevision);
       if (role === "primary") result.direct += count;
       else if (role === "assistant") result.assisting += count;
       else if (role === "stabilizer") result.stabilizing += count;
       else if (matchesDeclaredZone(exercise, part.slug)) result.direct += count;
     }
-    const goal = this.loads.find((l) => l.id === part.zone)?.goal ?? 1;
-    return { ...result, goal, ratio: goal > 0 ? result.direct / goal : 0 };
+    return result;
   }
   exerciseRole(part: AnatomyPart, exercise: Exercise) {
     const role = MuscleParticipation.role(exercise, part.muscles);

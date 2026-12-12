@@ -40,6 +40,8 @@ import { importService } from "../../services/ImportService";
 import Modal from "../../components/Modal";
 import Select from "../../components/Select";
 import ExerciseInfo from "../../components/ExerciseInfo";
+import { VolumeReferencesEditor } from "../../components/VolumeReferencesEditor";
+import { VolumeReferences } from "../../domain/VolumeReferences";
 import { TimeZoneField } from "../../components/TimeZoneField";
 import ToolsHub from "../../components/ToolsHub";
 import {
@@ -357,6 +359,7 @@ export function AppModals({
   onImportCompleteState,
   onToast,
 }: AppModalsProps) {
+  const volumeReferenceError = modal === "settings" ? VolumeReferences.validationMessage(settingsDraft.volumeReferences) : null;
   return (
     <>
       {modal === "picker" ? (
@@ -426,9 +429,12 @@ export function AppModals({
             Взять ориентиры из программы v2
           </button>
           <p className="tiny" style={{ marginTop: 8 }}>
-            Числа — недельные рабочие подходы, которые программа v2 планирует сама; жимы в них
-            считаются и подходами на трицепс.
+            Цели берутся из прямых подходов программы v2. Обычный жим штанги лёжа идёт в цель груди,
+            а для трицепса учитывается отдельно как косвенная работа.
           </p>
+          <VolumeReferencesEditor value={settingsDraft.volumeReferences}
+            onChange={(volumeReferences) => setSettingsDraft((s) => ({ ...s, volumeReferences }))} />
+          {volumeReferenceError ? <p className="inline-error" role="alert">{volumeReferenceError}</p> : null}
           <div className="settings-zone">
             <TimeZoneField
               label="Часовой пояс календаря"
@@ -513,7 +519,7 @@ export function AppModals({
             </button>
             <button
               className="button primary"
-              disabled={saving}
+              disabled={saving || volumeReferenceError !== null}
               onClick={() => void onSaveSettings()}
             >
               {saving ? "Сохраняем…" : "Сохранить ориентиры"}
@@ -531,7 +537,7 @@ export function AppModals({
             </p>
             <div className="formula-card">
               <b>1 выполненный рабочий подход</b>
-              <span>как отдельная запись участия движителя</span>
+              <span>1 прямой или 0,5 косвенного подхода в объёме группы</span>
             </div>
             <ul>
               <li>
@@ -540,14 +546,26 @@ export function AppModals({
                 Невыполненные подходы исключаются.
               </li>
               <li>
-                Роли движителя, помощника и стабилизатора разделены. Помощь не прибавляется к прямым
-                целям; стабилизация не заполняет ориентир. В инструменте «Объём по мышцам» отдельно
-                показана дробная оценка: прямые + 0,5 × помощь, с указанным периодом и ограничениями.
+                Анатомическая роль и зачёт объёма — разные вещи. Три подхода обычного жима штанги
+                лёжа — это 3 для груди, по 1,5 для трицепса и плеч. Для личных целей считаются
+                только прямые подходы. Стабилизация отмечается отдельно, без прибавки к объёму.
               </li>
-              <li>RIR хранится отдельно. Можно включить фильтр ≤3, без коэффициентов стимула.</li>
               <li>
-                Покрытие — среднее min(прямые подходы / мой ориентир, 1) по 10 зонам. 100% означает
-                выполнение настроек, не физиологический баланс.
+                Подход без RIR остаётся выполненным. Фильтр RIR ≤ 3 оставляет только подтверждённые
+                подходы. Условная оценка стимула учитывает только подходы с указанным RIR.
+              </li>
+              <li>
+                Неделя — с понедельника по воскресенье. Последние 7 дней — сегодня и шесть предыдущих
+                дат, не обязательно с понедельника. Этап DUP определяется отдельно по правилам программы.
+                По умолчанию берётся дата начала в поясе журнала. Её можно изменить вручную.
+              </li>
+              <li>
+                Недавняя нагрузка — условный индекс по журналу, не процент восстановления. Объём выше
+                выбранного ориентира сам по себе не означает перетренированность.
+              </li>
+              <li>
+                Выполнение цели ограничено планом каждой группы: сверхплановые подходы на грудь
+                не закрывают цель для ног. 100% означает выполнение плана, не физиологический баланс.
               </li>
               <li>
                 Один подход может иметь нескольких движителей. Внутри зоны он считается один раз, без
@@ -567,7 +585,9 @@ export function AppModals({
               <b>Расчётный 1ПМ записанного веса:</b> формула Эпли, версия 1, для разрешённых
               упражнений и 1–12 повторений. У гантелей — на одну гантель. Для массы тела, помощи,
               тренажёров и неизвестных старых правил веса он отключён. Это оценка внутри одного
-              варианта упражнения.
+              варианта упражнения. Для тренировочного DOTS отдельно нужны присед, жим лёжа и
+              становая тяга по 1–10 повторений и запись веса тела не позднее последнего из этих рекордов.
+              Это не результат соревнований.
             </p>
             <p className="tiny">
               Методика 2 применяется к счётчику подходов явно. История хранит версии каталога;
@@ -632,7 +652,7 @@ export function AppModals({
       {modal === "rest_notifications" && (
         <Modal title="Уведомления отдыха" onClose={() => setModal(null)}>
           <Suspense fallback={<ModalFallback />}>
-            <RestNotificationSettings />
+            <RestNotificationSettings accountId={account.id} />
           </Suspense>
         </Modal>
       )}
@@ -956,6 +976,7 @@ export function AppModals({
               workouts={displayed}
               today={today}
               mapping={mapping}
+              volumeReferences={settings.volumeReferences}
               timeZone={settings.timeZone}
             />
           </Suspense>

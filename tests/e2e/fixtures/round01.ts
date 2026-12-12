@@ -10,6 +10,8 @@ export const NOW = new Date("2026-11-10T12:00:00Z");
 const ZONE = "Europe/Saratov";
 
 export type Round01Options = {
+  /** Existing table scenarios use the saved list view. Choose device for first-run/touch defaults. */
+  workoutView?: "list" | "gym" | "device";
   workouts?: Workout[];
   /** Программы пользователя (`/api/product`). */
   routines?: Routine[];
@@ -309,6 +311,12 @@ export async function round01Fixture(page: Page, options: Round01Options = {}) {
     return route.fallback();
   });
   await mockLive(page);
+  if (options.workoutView !== "device") {
+    await page.addInitScript(mode => {
+      const key = "tyaga_workout_view_mode";
+      if (localStorage.getItem(key) === null) localStorage.setItem(key, mode);
+    }, options.workoutView ?? "list");
+  }
   await page.goto("/");
   if (!options.signedOut) await expect(page.getByRole("heading", { name: "Сегодня", exact: true })).toBeVisible();
   return { workouts, customs, customPuts, runs, pending, profile, profileBodies, importBodies, deleted, savedBodies, recoveryRequests, weights, errors, unexpected, releaseWeights: () => releaseWeights() };

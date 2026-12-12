@@ -161,7 +161,7 @@ export function LaidDupCard({
             {position.beforeStart
               ? `Старт ${dateLabel(first.startMonday)} · неделя 1 из ${totalWeeks}${first.version === "v3" ? " · 5+1" : " · волна 1"}`
               : LaidDupPlan.weekLabel(position, { isDeload: isCurrentDeload, totalWeeks, version: first.version })}
-            {LaidDupPlan.usesRollingWeek(first) ? " · плавающая" : ""}
+            {LaidDupPlan.usesRollingWeek(first) ? " · этап DUP по выполненным занятиям" : " · этап DUP по календарю"}
           </p>
         </div>
         <span className={`laid-phase-badge${isCurrentDeload || position.finished ? " is-deload" : ""}`}>

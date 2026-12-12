@@ -1,9 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { mark, round01Fixture, startWith } from "./fixtures/round01";
 
-const SCRATCH_DIR =
-  "/Users/princeofscale/.dsh/agy-accounts/acc_1795369994214_u5pid/.gemini/antigravity-cli/brain/a7b7fa4c-7ff1-442b-a64b-76f97466748d/scratch";
-
 for (const [width, height] of [
   [390, 844],
   [320, 640],
@@ -14,7 +11,7 @@ for (const [width, height] of [
     test("keeps headline, command strip, finish CTA, clock and menu unclipped before and after scroll", async ({
       page,
       browserName,
-    }) => {
+    }, testInfo) => {
       test.skip(browserName !== "chromium", "Mobile viewport layout check runs in Chromium");
 
       await round01Fixture(page);
@@ -59,7 +56,7 @@ for (const [width, height] of [
       expect(initial.clockBox.right).toBeLessThanOrEqual(width + 1);
 
       if (width === 390) {
-        await page.screenshot({ path: `${SCRATCH_DIR}/workout-header-390.png` });
+        await page.screenshot({ path: testInfo.outputPath("workout-header-390.png") });
       }
 
       // Open parameters menu and verify it never overflows left or right edge
@@ -101,7 +98,7 @@ for (const [width, height] of [
       expect(scrolled.clockBox.right).toBeLessThanOrEqual(width + 1);
 
       if (width === 390) {
-        await page.screenshot({ path: `${SCRATCH_DIR}/workout-header-390-scrolled.png` });
+        await page.screenshot({ path: testInfo.outputPath("workout-header-390-scrolled.png") });
       }
     });
   });

@@ -387,6 +387,8 @@ test("R11-REQ04: на неделе 10 день девятой недели бе�
   for (let week = 0; week < 8; week++) assert.equal(LaidDupPlan.dayStatus(legs1, [], week, "2027-01-12").state, "missed", `неделя ${week + 1}`);
   // сделанный день остаётся «Сделана»
   const done = { ...makeWorkout(["squat"], [], "UTC"), routineId: legs1.id, date: "2027-01-05" };
+  assert.deepEqual(LaidDupPlan.dayStatus(legs1, [done], 8, "2027-01-12"), { state: "ended" }, "без выполненных подходов это только план");
+  done.exercises[0].sets[0].done = true;
   assert.deepEqual(LaidDupPlan.dayStatus(legs1, [done], 8, "2027-01-12"), { state: "done", date: "2027-01-05" });
 });
 test("R11-REQ04: число подходов в неделю считает домен: 117 по оригиналу, +24 добавлено (задняя и средняя дельта, икры, пресс); не зависит от максимумов", () => {

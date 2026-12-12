@@ -1,4 +1,4 @@
-import { exerciseForEntry, fmt, type SetEntry, type WorkoutExercise } from "../../lib/model";
+import { exerciseForEntry, type SetEntry, type WorkoutExercise } from "../../lib/model";
 
 export const GYM_MODE_KEY = "tyaga_workout_view_mode";
 export const WAKE_LOCK_KEY = "tyaga_wake_lock";
@@ -6,12 +6,15 @@ const LEGACY_WAKE_LOCK_KEY = "tyaga-wake-lock";
 
 export const gymSelectionKey = (workoutId: string) => `${GYM_MODE_KEY}:set:${workoutId}`;
 
+export function workoutViewMode(saved: string | null, touchPhone: boolean): boolean {
+  return saved === "gym" || (saved !== "list" && touchPhone);
+}
+
 export function savedGymMode(): boolean {
-  try {
-    return localStorage.getItem(GYM_MODE_KEY) === "gym";
-  } catch {
-    return false;
-  }
+  let saved: string | null = null;
+  try { saved = localStorage.getItem(GYM_MODE_KEY); } catch { /* Private storage: use the device default. */ }
+  const phone = typeof matchMedia === "function" && matchMedia("(max-width: 700px) and (pointer: coarse)").matches;
+  return workoutViewMode(saved, phone);
 }
 
 export function readWakeLock(): boolean {
@@ -33,16 +36,19 @@ export function writeWakeLock(next: boolean): void {
   }
 }
 
+/** Never label a 1.25 kg step as 1.3 kg. */
+export const inputNumber = (n: number) => String(n).replace(".", ",");
+
 /** "80 × 8" for the set at the same position (working or warm-up) last time. */
 export function previousLabel(entry: WorkoutExercise, previous?: SetEntry): string {
   if (!previous) return "—";
   const spec = exerciseForEntry(entry)!.recording;
-  if (spec.type === "duration") return `${previous.durationSeconds ?? 0} с`;
+  if (spec.type === "duration") return `${previous.durationSeconds ?? "—"} с`;
   if (spec.loadMode === "bodyweight") return `× ${previous.reps}`;
   if (spec.loadMode === "assisted_bodyweight") {
-    return `${fmt(previous.assistanceKg ?? 0)} × ${previous.reps}`;
+    return `${previous.assistanceKg == null ? "—" : inputNumber(previous.assistanceKg)} × ${previous.reps}`;
   }
-  return `${fmt(previous.weight)} × ${previous.reps}`;
+  return `${inputNumber(previous.weight)} × ${previous.reps}`;
 }
 
 /** Narrow cells wrap "100 × 8" across lines before "×" instead of truncating with ellipsis. */
