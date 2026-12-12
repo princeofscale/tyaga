@@ -78,10 +78,8 @@ export default function MachineManager({
           e.preventDefault();
           void run(() =>
             onSave(
-              MachineRegistry.parse({
+              MachineRegistry.fromDraft({
                 ...draft,
-                // Достаточно названия станции: без модели она называется так же (R06-REQ03).
-                model: { ...draft.model, model: draft.model.model.trim() || draft.nickname.trim() },
                 aliases: aliases
                   .split(",")
                   .map((s) => s.trim())

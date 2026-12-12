@@ -106,18 +106,21 @@ test("живая анимация и окна выглядят цельно", as
   await ready(page);
   await shot(page, "dashboard-1440", true);
 
-  await expect(page.locator(".training-hero img")).toHaveCount(0);
-  const indicator = page.locator(".week-meter-fill");
+  const plate = page.locator(".training-hero img");
+  await expect(plate).toBeVisible();
+  await expect.poll(() => plate.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
+  const indicator = page.locator(".load-dial circle:last-child");
   await expect(indicator).toBeVisible();
-  await expect.poll(() => indicator.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a)).toBeGreaterThan(0);
+  await expect.poll(() => indicator.evaluate((el) => parseFloat(getComputedStyle(el).strokeDashoffset))).toBeLessThan(1);
 
   await page.getByRole("button", { name: "Мой профиль", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Мой профиль", exact: true });
-  await expect(dialog).toBeVisible();
-  await page.waitForTimeout(500);
-  await shot(page, "profile-dialog-1440", false);
-  await page.keyboard.press("Escape");
-  await expect(page.locator("dialog.modal")).toHaveCount(0);
+  await expect(page).toHaveURL(/\/p\/me$/);
+  await expect(page.getByRole("heading", { name: "Лента тренировок" })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.waitForTimeout(300);
+  await shot(page, "profile-1440", false);
+  await page.goBack();
+  await ready(page);
 
   await page.getByRole("button", { name: "Ещё", exact: true }).last().click();
   await expect(page.getByRole("dialog")).toBeVisible();
@@ -178,21 +181,23 @@ test("на телефоне окна не вылезают за экран", asy
   await page.setViewportSize({ width: 360, height: 780 });
   await page.goto("/");
   await ready(page);
+  await page.getByRole("button", { name: "Мой профиль", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Лента тренировок" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await shot(page, "profile-360", true);
   for (const [button, name] of [
-    ["Мой профиль", "profile-dialog-360"],
+    ["Редактировать", "profile-dialog-360"],
     ["Ещё", "tools-dialog-360"],
-  ] as const) {
-    if (typeof button === "string")
-      await page.getByRole("button", { name: button, exact: true }).click();
-    else await page.getByRole("button", { name: button }).last().click();
+  ]) {
+    await page.getByRole("button", { name: button, exact: true }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
+    if (button === "Редактировать") await expect(dialog.getByLabel("Имя", { exact: true })).toBeVisible();
+    else await expect(dialog.getByRole("button", { name: /Вес тела и тренд/ })).toBeVisible();
     await page.waitForTimeout(350);
-    const overflow = await page.evaluate(() => {
-      const node = document.querySelector("dialog.modal") as HTMLElement | null;
-      if (!node) return 0;
+    const overflow = await dialog.evaluate((node) => {
       const rect = node.getBoundingClientRect();
-      return Math.max(0, rect.right - window.innerWidth, -rect.left);
+      return Math.max(0, rect.right - window.innerWidth, -rect.left, node.scrollWidth - node.clientWidth);
     });
     expect(overflow, "окно шире экрана: " + name).toBeLessThanOrEqual(1);
     await shot(page, name, false);
@@ -231,5 +236,34 @@ test("на 320 px дашборд и таббар влезают в экран", 
   await lastTab.click();
   await expect(lastTab).toHaveAttribute("aria-current", "page");
   await expect(lastTab.locator(".journal-tab-marker")).toHaveCSS("transform", "none");
+  clean();
+});
+
+test("ссылка профиля не содержит личных полей, Назад закрывает редактор до ухода со страницы", async ({ page, context }) => {
+  const clean = await preview(page);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto("/");
+  await ready(page);
+  await page.getByRole("button", { name: "Мой профиль", exact: true }).click();
+  await expect(page).toHaveURL(/\/p\/me$/);
+  await page.getByRole("button", { name: "Ссылка", exact: true }).click();
+  await expect(page.getByText("Скопировано", { exact: true })).toBeVisible();
+  const url = await page.evaluate(() => navigator.clipboard.readText());
+  expect(url).toBe(new URL(`/p/${PROFILE.id}`, page.url()).href);
+  await page.getByRole("button", { name: "Редактировать", exact: true }).click();
+  await expect(page.getByLabel("Имя", { exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Лента тренировок" })).toBeVisible();
+  await page.goBack();
+  await ready(page);
+  await page.goForward();
+  await expect(page).toHaveURL(/\/p\/me$/);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Личные рекорды" })).toBeVisible();
+  await page.goto(url);
+  await expect(page.getByRole("button", { name: "Редактировать", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Назад", exact: true }).click();
+  await ready(page);
   clean();
 });

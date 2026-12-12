@@ -1,5 +1,4 @@
-import { AnalyticsFacts } from "../domain/AnalyticsFacts";
-import { calendarWeek, addCalendarDays, localDate } from "../lib/calendar";
+import { calendarWeek, addCalendarDays } from "../lib/calendar";
 import { TrainingVolume } from "../domain/TrainingVolume";
 import { useMemo } from "react";
 import { Check } from "lucide-react";
@@ -11,16 +10,18 @@ const weekRange = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "sho
 
 export default function WeeklyActivityBar({
   workouts,
+  today,
   timeZone,
 }: {
   workouts: Workout[];
+  today: string;
   timeZone?: string;
 }) {
   const weekData = useMemo(() => {
     const now = new Date();
-    const today = localDate(now,timeZone);
-    const monday = calendarWeek(today).from;
-    const eligible = new AnalyticsFacts(workouts,{from:monday,timeZone,now}).workouts();
+    const { from, through } = calendarWeek(today);
+    const volume = TrainingVolume.sessions(workouts, { from, through, timeZone, now });
+    const eligible = Array.from(volume.sessions.values(), ({ workout }) => workout);
     const days: {
       dateStr: string;
       dayName: string;
@@ -31,19 +32,10 @@ export default function WeeklyActivityBar({
 
     const dayNames = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 
-    let totalTonnage = 0;
-    let totalWorkouts = 0;
-    let totalWorkingSets = 0;
-
     for (let i = 0; i < 7; i++) {
-      const dateStr = addCalendarDays(monday,i);
+      const dateStr = addCalendarDays(from, i);
       const isToday = dateStr === today;
-      const dayWorkouts = eligible.filter((w)=>w.date===dateStr);
-      totalWorkouts += dayWorkouts.length;
-      const dayTonnage = TrainingVolume.summarize(dayWorkouts,"working",{timeZone,now}).total;
-      totalWorkingSets += new AnalyticsFacts(dayWorkouts,{timeZone,now}).sets().length;
-      totalTonnage += dayTonnage;
-
+      const dayWorkouts = eligible.filter((w) => w.date === dateStr);
       days.push({
         dateStr,
         dayName: dayNames[i],
@@ -53,9 +45,14 @@ export default function WeeklyActivityBar({
       });
     }
 
-    const omitted = TrainingVolume.summarize(eligible, "working", { timeZone, now }).omittedSets;
-    return { days, totalTonnage, totalWorkouts, totalWorkingSets, omitted };
-  }, [workouts, timeZone]);
+    return {
+      days,
+      totalTonnage: volume.total,
+      totalWorkouts: eligible.length,
+      totalWorkingSets: volume.count,
+      omitted: volume.omittedSets,
+    };
+  }, [workouts, timeZone, today]);
 
   const tonnageLabel = VolumeLabel.short(weekData.totalTonnage);
   const range = weekRange.formatRange(
@@ -80,21 +77,35 @@ export default function WeeklyActivityBar({
               title={hasWorkout ? day.workouts.map((workout) => workout.name).join(", ") : undefined}
             >
               <span className="day-name">{day.dayName}</span>
-              <time className="day-num" dateTime={day.dateStr}>{day.dayNum}</time>
-              {hasWorkout ? <><Check size={13} aria-hidden="true" /><span className="sr-only">Есть тренировка</span></> : <span className="week-day-dash" aria-hidden="true" />}
+              <time className="day-num" dateTime={day.dateStr}>
+                {day.dayNum}
+              </time>
+              {hasWorkout ? (
+                <>
+                  <Check size={13} aria-hidden="true" />
+                  <span className="sr-only">Есть тренировка</span>
+                </>
+              ) : (
+                <span className="week-day-dash" aria-hidden="true" />
+              )}
             </li>
           );
         })}
       </ol>
       <div className="weekly-stats-badges">
         <span className="stat-badge">
-          <b>{weekData.totalWorkouts}</b>{" "}<span>{quantityWord(weekData.totalWorkouts, "тренировка", "тренировки", "тренировок")}</span>
+          <b>{weekData.totalWorkouts}</b>{" "}
+          <span>{quantityWord(weekData.totalWorkouts, "тренировка", "тренировки", "тренировок")}</span>
         </span>
-        <span className="stat-badge" title={weekData.totalTonnage > 0 ? undefined : VolumeLabel.reason(weekData.omitted)}>
+        <span
+          className="stat-badge"
+          title={weekData.totalTonnage > 0 ? undefined : VolumeLabel.reason(weekData.omitted)}
+        >
           <b>{tonnageLabel}</b> <span>тоннаж</span>
         </span>
         <span className="stat-badge">
-          <b>{weekData.totalWorkingSets}</b>{" "}<span>{quantityWord(weekData.totalWorkingSets, "подход", "подхода", "подходов")}</span>
+          <b>{weekData.totalWorkingSets}</b>{" "}
+          <span>{quantityWord(weekData.totalWorkingSets, "подход", "подхода", "подходов")}</span>
         </span>
       </div>
     </section>

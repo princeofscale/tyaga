@@ -304,6 +304,7 @@ test("profile and new bodyweight sets share the weighing journal; complete expor
     .click();
   await nav(page, "Сегодня").click();
   await page.getByRole("button", { name: "Мой профиль", exact: true }).click();
+  await page.getByRole("button", { name: "Редактировать", exact: true }).click();
   const profile = page.getByRole("dialog", {
     name: "Мой профиль",
     exact: true,

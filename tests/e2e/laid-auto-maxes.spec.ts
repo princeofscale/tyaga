@@ -35,7 +35,7 @@ async function laidApp(page: Page, workouts: Workout[], autoEscalate = false) {
     puts.push(saved);
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ routine: saved }) });
   });
-  await page.reload();
+  await page.reload({ waitUntil: "commit" });
   return { store, puts };
 }
 
@@ -53,18 +53,20 @@ test("R12-АВТО: по умолчанию подход на 12,5 % выше м
 
 test("R12-АВТО: с включённым «Автоповышением 1ПМ» подход на 12,5 % выше максимума поднимает его сам — шесть программ, без повторных пересчётов", async ({ page }) => {
   const { store, puts } = await laidApp(page, [doneWorkout("Жим", "2026-11-10", [["bench", 90, 1, 1]])], true);
-  // уведомление живёт на экране «Программы»
+  // Пересчёт идёт сам при загрузке, а уведомление общее для всех экранов.
+  const notice = page.getByRole("status").filter({ hasText: "Максимумы обновлены автоматически: жим лёжа 80 → 90 кг" });
+  await expect(notice).toBeVisible();
+  // Уведомление не должно перекрывать мобильную навигацию: переходим, пока оно видно.
   await nav(page, "Программы").click();
-  // пересчёт идёт сам, без нажатий: ждём уведомление и сохранение всех шести программ
-  await expect(page.getByText(/Максимумы обновлены автоматически: жим лёжа 80 → 90 кг/)).toBeVisible();
+  await expect(nav(page, "Программы")).toHaveAttribute("aria-current", "page");
+  await expect(notice).toBeVisible();
   await expect.poll(() => puts.length).toBe(6);
   expect(store.every((r) => r.periodization!.maxes.bench === 90 && r.periodization!.maxes.squat === 100)).toBe(true);
   expect(store.map((r) => r.periodization!.maxesFromWeek)).toEqual([0, 0, 0, 0, 0, 0]);
   // второй проход того же правила не случается: те же подходы больше не поднимают максимум
   await page.waitForTimeout(700);
   expect(puts.length).toBe(6);
-  // карточка и расписание показывают новые числа
-  await nav(page, "Программы").click();
+  // карточка показывает новые числа
   await expect(page.locator(".laid-card-maxes").filter({ hasText: "жим лёжа" })).toContainText("90 кг");
 });
 

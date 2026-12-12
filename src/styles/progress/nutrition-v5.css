@@ -230,12 +230,14 @@
     font-size: 0.84rem;
   }
 
+  .nut-form-footer > .button,
   .nut-checkin-bar > .button {
     min-inline-size: 0;
     max-inline-size: 100%;
     white-space: normal;
   }
 
+  .nut-form-footer > .button svg,
   .nut-checkin-bar > .button svg {
     flex-shrink: 0;
   }

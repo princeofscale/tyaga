@@ -354,103 +354,8 @@ export function BodyweightModal({
         ))}
       </section>
 
-      {/* 3 карточки телеметрии */}
-      <section className="tel-metric-grid" aria-label="Показатели веса">
-        <article className="tel-metric-card is-accent">
-          <span className="tel-metric-label">
-            <Scale size={13} aria-hidden="true" />
-            Диапазон
-          </span>
-          <b className="tel-metric-val">
-            {stats
-              ? entries.length > 1
-                ? `${fmt(stats.minKg)}–${fmt(stats.maxKg)}`
-                : fmt(stats.currentKg)
-              : "—"}{" "}
-            {stats ? <small>кг</small> : null}
-          </b>
-          <span className="tel-metric-sub">
-            {entries.length ? quantity(entries.length, "замер", "замера", "замеров") : "Нет замеров"}
-          </span>
-        </article>
-
-        <article className="tel-metric-card">
-          <span className="tel-metric-label">
-            {stats && stats.totalChangeKg < 0 ? (
-              <TrendingDown size={13} aria-hidden="true" />
-            ) : (
-              <TrendingUp size={13} aria-hidden="true" />
-            )}
-            За всё время
-          </span>
-          <b className="tel-metric-val">
-            {stats && entries.length > 1
-              ? `${stats.totalChangeKg > 0 ? "+" : ""}${fmt(stats.totalChangeKg)}`
-              : "—"}{" "}
-            {stats && entries.length > 1 ? <small>кг</small> : null}
-          </b>
-          <span className="tel-metric-sub">
-            {entries.length > 1
-              ? `С ${DateText.dayInYear(entries[0].date, today.slice(0, 4))}`
-              : "Нужно от 2 замеров"}
-          </span>
-        </article>
-
-        <article className="tel-metric-card">
-          <span className="tel-metric-label">
-            <Activity size={13} aria-hidden="true" />
-            Темп (28 дн.)
-          </span>
-          <b className="tel-metric-val">
-            {rate.label === "Мало данных"
-              ? "—"
-              : `${rate.rateKgPerWeek > 0 ? "+" : ""}${fmt(rate.rateKgPerWeek)}`}{" "}
-            {rate.label !== "Мало данных" ? <small>кг/нед</small> : null}
-          </b>
-          <span className="tel-metric-sub">
-            {rate.label === "Мало данных" ? "От 3 замеров за 7 дней" : rate.label}
-          </span>
-        </article>
-      </section>
-
-      <AdaptiveNutritionPanel
-        accountId={accountId}
-        today={today}
-        entries={entries}
-        currentWeightKg={stats?.currentKg ?? null}
-      />
-
-      {/* График + Форма записи */}
+      {/* Запись и динамика веса */}
       <div className="bw-main-grid">
-        <section className="tel-card" aria-label="Динамика веса">
-          <div className="tel-card-head">
-            <h3>Динамика</h3>
-            <div className="tel-pill-row" role="group" aria-label="Период веса">
-              {[
-                [30, "30 дн."],
-                [90, "90 дн."],
-                [0, "Всё"],
-              ].map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  className={`tel-pill-btn${period === value ? " active" : ""}`}
-                  aria-pressed={period === value}
-                  onClick={() => setPeriod(Number(value))}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <ProgressChart
-            points={points}
-            unit="кг"
-            label="Замеры и сглаженный вес по календарным датам"
-            goal={goal.targetWeightKg}
-          />
-        </section>
-
         <section className="bw-form-card" aria-labelledby="weight-form-title">
           <div className="tel-card-head">
             <h3 id="weight-form-title">
@@ -522,7 +427,102 @@ export function BodyweightModal({
             </p>
           )}
         </section>
+
+        <section className="tel-card" aria-label="Динамика веса">
+          <div className="tel-card-head">
+            <h3>Динамика</h3>
+            <div className="tel-pill-row" role="group" aria-label="Период веса">
+              {[
+                [30, "30 дн."],
+                [90, "90 дн."],
+                [0, "Всё"],
+              ].map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`tel-pill-btn${period === value ? " active" : ""}`}
+                  aria-pressed={period === value}
+                  onClick={() => setPeriod(Number(value))}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <ProgressChart
+            points={points}
+            unit="кг"
+            label="Замеры и сглаженный вес по календарным датам"
+            goal={goal.targetWeightKg}
+          />
+        </section>
       </div>
+
+      {/* 3 карточки телеметрии */}
+      <section className="tel-metric-grid" aria-label="Показатели веса">
+        <article className="tel-metric-card is-accent">
+          <span className="tel-metric-label">
+            <Scale size={13} aria-hidden="true" />
+            Диапазон
+          </span>
+          <b className="tel-metric-val">
+            {stats
+              ? entries.length > 1
+                ? `${fmt(stats.minKg)}–${fmt(stats.maxKg)}`
+                : fmt(stats.currentKg)
+              : "—"}{" "}
+            {stats ? <small>кг</small> : null}
+          </b>
+          <span className="tel-metric-sub">
+            {entries.length ? quantity(entries.length, "замер", "замера", "замеров") : "Нет замеров"}
+          </span>
+        </article>
+
+        <article className="tel-metric-card">
+          <span className="tel-metric-label">
+            {stats && stats.totalChangeKg < 0 ? (
+              <TrendingDown size={13} aria-hidden="true" />
+            ) : (
+              <TrendingUp size={13} aria-hidden="true" />
+            )}
+            За всё время
+          </span>
+          <b className="tel-metric-val">
+            {stats && entries.length > 1
+              ? `${stats.totalChangeKg > 0 ? "+" : ""}${fmt(stats.totalChangeKg)}`
+              : "—"}{" "}
+            {stats && entries.length > 1 ? <small>кг</small> : null}
+          </b>
+          <span className="tel-metric-sub">
+            {entries.length > 1
+              ? `С ${DateText.dayInYear(entries[0].date, today.slice(0, 4))}`
+              : "Нужно от 2 замеров"}
+          </span>
+        </article>
+
+        <article className="tel-metric-card">
+          <span className="tel-metric-label">
+            <Activity size={13} aria-hidden="true" />
+            Темп (28 дн.)
+          </span>
+          <b className="tel-metric-val">
+            {rate.label === "Мало данных"
+              ? "—"
+              : `${rate.rateKgPerWeek > 0 ? "+" : ""}${fmt(rate.rateKgPerWeek)}`}{" "}
+            {rate.label !== "Мало данных" ? <small>кг/нед</small> : null}
+          </b>
+          <span className="tel-metric-sub">
+            {rate.label === "Мало данных" ? "От 3 замеров за 7 дней" : rate.label}
+          </span>
+        </article>
+      </section>
+
+      <AdaptiveNutritionPanel
+        accountId={accountId}
+        today={today}
+        entries={entries}
+        currentWeightKg={stats?.currentKg ?? null}
+      />
 
       {/* История взвешиваний */}
       <section className="tel-card">

@@ -109,7 +109,7 @@ test("Главная, чистые Инструменты и активная т
   expect(await overflow(page)).toBeLessThanOrEqual(1);
   expect(await smallTargets(page)).toEqual([]);
   expect((await clipped(page, "main")).wide).toEqual([]);
-  const brandBox = await page.locator(".mobile-brand .brand-mark").boundingBox();
+  const brandBox = await page.locator(".mobile-brand .tyaga-symbol").boundingBox();
   expect(brandBox).not.toBeNull();
   expect(Math.abs(brandBox!.width - brandBox!.height)).toBeLessThanOrEqual(1);
   expect(brandBox!.width).toBeGreaterThanOrEqual(30);

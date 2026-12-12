@@ -1,5 +1,5 @@
 import { newDraft } from "../../src/lib/draft";
-import type { MachineInstance } from "../../src/lib/types";
+import { VolumeLandmarksCalculator } from "../../src/domain/VolumeLandmarks";
 import { MachineRegistry } from "../../src/domain/MachineRegistry";
 import { test, expect, type Page } from "@playwright/test";
 import {
@@ -30,19 +30,10 @@ function fixture(id: string, date = today, count = 4) {
 
 async function preview(page: Page, workouts: Workout[]) {
   const errors: string[] = [];
-  let machines: MachineInstance[] = [];
   let history = workouts;
   page.on("pageerror", (error) => errors.push(error.message));
   await page.route("**/api/**", (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path === "/api/machines" && route.request().method() === "PUT") {
-      const machine = { ...route.request().postDataJSON(), revision: 1 };
-      machines = [machine, ...machines.filter((m) => m.id !== machine.id)];
-      return route.fulfill({
-        contentType: "application/json",
-        body: JSON.stringify({ machine }),
-      });
-    }
     if (path === "/api/workouts" && route.request().method() === "PUT") {
       const workout = { ...route.request().postDataJSON(), revision: 1 };
       history = [workout, ...history.filter((w) => w.id !== workout.id)];
@@ -70,7 +61,7 @@ async function preview(page: Page, workouts: Workout[]) {
               settings: { ...DEFAULT_SETTINGS, timeZone: "UTC", revision: 1 },
             }
           : path === "/api/product"
-            ? { routines: [], customExercises: [], favorites: [], machines }
+            ? { routines: [], customExercises: [], favorites: [], machines: [] }
             : { error: `Unexpected fixture request: ${path}` };
     return route.fulfill({
       status: "error" in data ? 503 : 200,
@@ -95,50 +86,62 @@ async function tool(page: Page, name: string) {
   await page.getByRole("button", { name: new RegExp(name) }).click();
 }
 
-test("volume tool uses a full rolling week and assistance despite the atlas week/RIR filter", async ({
+test("muscle volume distinguishes assistance, weeks and unknown RIR", async ({
   page,
 }) => {
   const pull = fixture("lat-pulldown");
   pull.exercises[0].sets.forEach((s, i) => (s.rir = [0, 3, 4, null][i]));
-  const clean = await preview(page, [
+  const workouts = [
     pull,
     fixture("bench", addCalendarDays(today, -7), 30),
     fixture("bench", addCalendarDays(today, 1), 30),
-  ]);
+  ];
+  const clean = await preview(page, workouts);
   await page
     .getByRole("navigation", { name: "Основная навигация" })
     .getByRole("button", { name: "Прогресс", exact: true })
     .click();
   await page.getByRole("tab", { name: "Мышцы", exact: true }).click();
-  await page
-    .getByRole("button", { name: "Предыдущая неделя", exact: true })
-    .click();
-  await page.getByLabel("Только RIR ≤ 3").check();
-  await tool(page, "Объём по мышцам");
-  const dialog = page.getByRole("dialog", {
-    name: "Ориентиры недельного объёма",
-    exact: true,
+
+  // «Нагрузка по зонам» теперь показывает выбранную календарную неделю.
+  const row = (name: string) => page.locator(".mv-row-card").filter({
+    has: page.getByText(name, { exact: true }),
   });
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByText(/последние 7 дней/)).toBeVisible();
-  const biceps = dialog
-    .locator(".rp-muscle-item")
-    .filter({ hasText: "Сгибатели рук" });
-  await expect(biceps.locator(".rp-sets-counter b")).toHaveText("2");
-  await expect(biceps).toContainText("из них при RIR ≤ 3: 1 экв. подх.");
-  await expect(dialog).toContainText("Без RIR: 1 из 4 рабочих подходов");
-  const chest = dialog.locator(".rp-muscle-item").filter({ hasText: "Грудь" });
-  await expect(chest.locator(".rp-sets-counter b")).toHaveText("0");
+  const biceps = row("Сгибатели рук");
+  const bicepsCount = biceps.locator(".mv-row-nums b");
+  const chestCount = row("Грудь").locator(".mv-row-nums b");
+  await expect(bicepsCount).toHaveText("2");
+  await expect(chestCount).toHaveText("0");
+  await biceps.getByRole("button", { name: /Сгибатели рук/ }).click();
+  const details = biceps.locator(".mv-detail-chips");
+  await expect(details).toContainText("Прямых: 0");
+  await expect(details).toContainText("Косвенных (×0,5): 4");
+  await page.getByLabel("Только RIR ≤ 3").check();
+  await expect(bicepsCount).toHaveText("1");
+  await expect(details).toContainText("Косвенных (×0,5): 2");
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    expect(
-      await dialog.evaluate((el) => el.scrollWidth - el.clientWidth),
-    ).toBeLessThanOrEqual(1);
+    expect(await biceps.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
   }
-  await page.screenshot({
-    path: "artifacts/biomechanics-volume.png",
-    fullPage: true,
+  await page.screenshot({ path: "artifacts/biomechanics-volume.png", fullPage: true });
+  await page.getByRole("button", { name: "Предыдущая неделя", exact: true }).click();
+  await expect(bicepsCount).toHaveText("0");
+  await expect(chestCount).toHaveText("30");
+  await page.getByRole("button", { name: "Эта неделя", exact: true }).click();
+  await expect(bicepsCount).toHaveText("1");
+  await page.getByLabel("Только RIR ≤ 3").uncheck();
+  await expect(bicepsCount).toHaveText("2");
+
+  // Расчёт за скользящие семь дней не зависит от выбора недели и фильтра в интерфейсе.
+  const report = VolumeLandmarksCalculator.assessWeek(workouts, today, { timeZone: "UTC" });
+  expect(report.startDate).toBe(addCalendarDays(today, -6));
+  expect(report.workingSets).toBe(4);
+  expect(report.unknownRirSets).toBe(1);
+  expect(report.assessments.find((m) => m.muscle === "biceps")).toMatchObject({
+    actualSets: 2, knownHardSets: 1,
   });
+  expect(report.assessments.find((m) => m.muscle === "chest")?.actualSets).toBe(0);
   clean();
 });
 
@@ -151,22 +154,25 @@ test("library, atlas and regional counters agree on rear deltoid fly", async ({
   await page
     .getByLabel("Поиск упражнений", { exact: true })
     .fill("Обратные разведения");
-  // A label comes from the explicit deltoid role, never the word 'fly'.
-  await expect(
-    page.locator(".library-head-tag").filter({ hasText: "Задняя дельта" }),
-  ).toBeVisible();
-  await expect(
-    page.locator(".library-head-tag").filter({ hasText: "Середина груди" }),
-  ).toHaveCount(0);
+  // Зона видна в каталоге, роль конкретного пучка — в «Техника и мышцы».
+  const exercise = "Обратные разведения на заднюю дельту";
+  const card = page.getByRole("article").filter({ has: page.getByRole("button", { name: exercise, exact: true }) });
+  await expect(card.locator(".exlib-tag.is-accent")).toContainText(["Плечи"]);
+  await card.getByRole("button", { name: `Техника и мышцы: ${exercise}`, exact: true }).click();
+  const tags = page.getByRole("dialog").locator(".exercise-head-tag");
+  await expect(tags.filter({ hasText: "Задняя дельта" })).toContainText("Движитель");
+  await expect(tags.filter({ hasText: "Середина груди" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await nav.getByRole("button", { name: "Прогресс", exact: true }).click();
   await page.getByRole("tab", { name: "Мышцы", exact: true }).click();
   await page.getByRole("tab", { name: "Карта мышц", exact: true }).click();
-  await page.getByRole("button", { name: "Плечи", exact: true }).click();
-  const head = page.locator(".head-card").filter({ hasText: "Задняя дельта" });
-  await expect(head).toContainText("3 прямых");
-  await expect(page.locator(".anatomy-recommendations")).toContainText(
-    "Обратные разведения на заднюю дельту",
-  );
+  const atlas = page.getByRole("region", { name: "Карта мышц" });
+  await atlas.getByRole("group", { name: "Область тела" }).getByRole("button", { name: "Плечи", exact: true }).click();
+  const head = atlas.getByRole("button", { name: /Задняя дельта .*прям/ });
+  await expect(head.locator(".anat-head-count")).toHaveText("3 прям.");
+  await head.click();
+  await expect(atlas.getByRole("heading", { name: "Задняя дельта" })).toBeVisible();
+  await expect(atlas.getByRole("button", { name: new RegExp(exercise) })).toBeVisible();
   clean();
 });
 
@@ -201,10 +207,15 @@ test("saved machine identity and per-set execution survive draft reload without 
   const workout = makeWorkout(["row", "db-row"], [], "UTC");
   const priorMachine = MachineRegistry.create();
   priorMachine.nickname = "Блок у окна";
+  priorMachine.model.model = "Row 100";
+  priorMachine.aliases = ["Старый блок", "Блок A"];
   workout.exercises[0].machineInstanceId = priorMachine.id;
   workout.exercises[0].machineSnapshot = priorMachine;
   workout.exercises[0].sets.forEach((s) => (s.weight = 50));
   workout.exercises[1].sets.forEach((s) => (s.weight = 20));
+  // В старом черновике есть контекст подхода, хотя отдельного редактора больше нет.
+  workout.exercises[1].sets[0].performedSides = "left";
+  workout.exercises[1].sets[0].execution = { rom: "lengthened_partial" };
   const draft = newDraft(workout);
   await page.addInitScript((value) => {
     if (!localStorage.getItem("biomechanics-seeded")) {
@@ -216,56 +227,18 @@ test("saved machine identity and per-set execution survive draft reload without 
     }
   }, draft);
   const clean = await preview(page, []);
-  await tool(page, "Мои тренажёры");
-  await page
-    .getByLabel("Название станции", { exact: true })
-    .fill("Блок у окна");
-  // R06-REQ03: модель и «Другие названия» — в необязательных подробностях станции.
-  await page.getByText("Подробности (необязательно)", { exact: true }).click();
-  await page.getByLabel("Модель тренажёра", { exact: true }).fill("Row 100");
-  await page
-    .getByLabel("Другие названия тренажёра", { exact: true })
-    .fill("Старый блок, Блок A");
-  await page
-    .getByRole("button", { name: "Сохранить тренажёр", exact: true })
-    .click();
-  await expect(page.locator(".machine-list")).toContainText("Блок у окна");
-  await page.keyboard.press("Escape");
   await page
     .getByRole("button", { name: "Продолжить тренировку", exact: true })
     .click();
   await expect(page.getByLabel("Сохранённый тренажёр", { exact: true })).toHaveCount(0);
   await expect(page.getByLabel("Тренажёр / блок", { exact: true })).toHaveCount(0);
-  const single = page
-    .locator(".exercise-card")
-    .filter({
-      has: page.getByRole("heading", {
-        name: "Тяга гантели одной рукой с опорой",
-        exact: true,
-      }),
-    });
-  const row = single.locator(".set-row-wrapper").first();
-  // Раунд 1: подпись «Контекст подхода» больше не висит под каждой строкой. Она появляется в панели выбранной строки.
-  await row
-    .getByLabel("Тяга гантели одной рукой с опорой, подход 1, вес", { exact: true })
-    .click();
-  await row.getByText("Контекст подхода 1", { exact: true }).click();
-  await row
-    .getByLabel("Тяга гантели одной рукой с опорой, подход 1, стороны", {
-      exact: true,
-    })
-    .click();
-  await page.getByRole("option", { name: "Только левая", exact: true }).click();
-  await row
-    .getByText("Подход 1: амплитуда, хват и углы", { exact: true })
-    .click();
-  await row.getByLabel("Подход 1: амплитуда", { exact: true }).click();
-  await page
-    .getByRole("option", {
-      name: "Частичная в растянутой позиции",
-      exact: true,
-    })
-    .click();
+  // Изменяем реальное поле, чтобы проверить перезапись, а не только чтение фикстуры.
+  const weight = page.getByLabel("Тяга гантели одной рукой с опорой, подход 1, вес", { exact: true });
+  await weight.fill("22");
+  await weight.blur();
+  await expect.poll(() => page.evaluate(() =>
+    JSON.parse(localStorage.getItem("tyaga-draft-account:biomechanics")!).workout.exercises[1].sets[0].weight,
+  )).toBe(22);
   await page.reload();
   await page
     .getByRole("button", { name: "Продолжить тренировку", exact: true })
@@ -275,7 +248,9 @@ test("saved machine identity and per-set execution survive draft reload without 
       JSON.parse(localStorage.getItem("tyaga-draft-account:biomechanics")!)
         .workout,
   );
+  await expect(weight).toHaveValue("22");
   expect(persisted.exercises[0].machineInstanceId).toBe(priorMachine.id);
+  expect(persisted.exercises[0].machineSnapshot).toEqual(priorMachine);
   expect(persisted.exercises[1].sets[0].performedSides).toBe("left");
   expect(persisted.exercises[1].sets[0].execution.rom).toBe(
     "lengthened_partial",
@@ -308,9 +283,15 @@ test("saved machine identity and per-set execution survive draft reload without 
   await expect(
     page.getByRole("heading", { name: "История тренировок", exact: true }),
   ).toBeVisible();
+  await page.locator(".insights-more > summary").click();
+  await expect(page.locator(".session-machine-volume")).toBeVisible();
   await expect(page.locator(".session-machine-volume")).toContainText(
     "Блок у окна: 500",
   );
+  await page.getByTestId("session-item").first().click();
+  const details = page.getByRole("dialog");
+  await expect(details.locator(".detail-exercise").first()).toContainText("Блок у окна");
+  await expect(details.locator(".detail-set").last()).toContainText("левая · ROM: lengthened_partial");
   clean();
 });
 

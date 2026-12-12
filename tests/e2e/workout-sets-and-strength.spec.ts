@@ -320,68 +320,78 @@ test("R02-REQ02: повторный импорт заменяет прежний
   expect(f.importBodies.filter((b) => !b.dryRun && b.replace)).toHaveLength(2);
 });
 
-/** Перезагрузка с ожиданием: файл каталога должен быть докачан сам, до всякого «Добавить упражнение». */
-async function reloadAndWaitForCatalog(page: Page) {
-  const catalog = page.waitForResponse((r) => /ExerciseLibrary-.*\.js/.test(r.url()) && r.ok());
-  const workout = page.waitForResponse((r) => /WorkoutView-.*\.js/.test(r.url()) && r.ok());
-  const modals = page.waitForResponse((r) => /AppModals-.*\.js/.test(r.url()) && r.ok());
-  await page.reload();
-  await Promise.all([catalog, workout, modals]);
-  // У файла каталога есть свои зависимости: ждём, пока докачается всё.
-  await page.waitForLoadState("networkidle");
+// На «Сегодня» экраны больше не импортируются заранее: за офлайн-запуск отвечает кэш PWA.
+async function waitForOfflineShell(page: Page) {
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  const chunks = await page.evaluate(async () => {
+    const name = (await caches.keys()).find((key) => key.startsWith("tyaga-shell-"));
+    if (!name) throw new Error("Нет кэша приложения");
+    const shell = await caches.open(name);
+    return (await shell.keys()).map((request) => new URL(request.url).pathname);
+  });
+  for (const component of ["WorkoutView", "AppModals", "ExerciseLibrary"]) {
+    expect(chunks.some((path) => path.startsWith(`/assets/${component}-`) && path.endsWith(".js")), component).toBe(true);
+  }
 }
 
-test("R02-REQ04: без сети каталог открывается — файл докачан заранее, консоль чистая", async ({ page, context }) => {
-  const f = await round01Fixture(page);
-  const logged: string[] = [];
-  page.on("console", (m) => m.type() === "error" && logged.push(m.text()));
-  await reloadAndWaitForCatalog(page);
-  await context.setOffline(true);
-  await page.getByRole("button", { name: "Начать тренировку", exact: true }).first().click();
-  await page.getByRole("button", { name: "Добавить упражнение", exact: true }).click();
-  await expect(page.getByRole("button", { name: `Добавить ${BENCH}`, exact: true })).toBeVisible();
-  await expect(page.getByRole("alert").filter({ hasText: "Каталог не загрузился" })).toHaveCount(0);
-  expect(f.errors).toEqual([]);
-  expect(logged.filter((t) => /module|dynamically imported|Failed to fetch/i.test(t))).toEqual([]);
-});
+test.describe("R02-REQ04: каталог в офлайн-тренировке", () => {
+  test.use({ serviceWorkers: "allow" });
 
-test("R02-REQ04: каталог не докачан и связи нет — «Каталог не загрузился. Нет связи. Повторить», потом открывается", async ({ page, context }) => {
-  const f = await round01Fixture(page);
-  let blocked = true;
-  await page.route("**/assets/ExerciseLibrary-*.js", (route) => (blocked ? route.abort("internetdisconnected") : route.continue()));
-  // Файл каталога не пришёл, зато экран тренировки успел докачаться заранее: перезагружаем страницу уже с обрывом каталога.
-  const workout = page.waitForResponse((r) => /WorkoutView-.*\.js/.test(r.url()) && r.ok());
-  const modals = page.waitForResponse((r) => /AppModals-.*\.js/.test(r.url()) && r.ok());
-  await page.reload();
-  await Promise.all([workout, modals]);
-  await page.waitForLoadState("networkidle");
-  await expect(page.getByRole("heading", { name: "Сегодня", exact: true })).toBeVisible();
-  await context.setOffline(true);
-  await page.getByRole("button", { name: "Начать тренировку", exact: true }).first().click();
-  await page.getByRole("button", { name: "Добавить упражнение", exact: true }).click();
-  const failed = page.getByRole("alert").filter({ hasText: "Каталог не загрузился" });
-  await expect(failed).toBeVisible();
-  await expect(failed).toContainText("Нет связи");
-  // Тренировка и навигация на месте: приложение не упало, чёрного экрана нет.
-  await expect(page.locator(".workout-athletic")).toBeVisible();
-  // Без связи «Повторить» остаётся на месте, страница не перезагружается.
-  await failed.getByRole("button", { name: "Повторить", exact: true }).click();
-  await expect(failed).toContainText("подключись к сети");
-  await expect(page.locator(".workout-athletic")).toBeVisible();
-  // Связь вернулась.
-  blocked = false;
-  await context.setOffline(false);
-  // Браузер помнит неудачный import() до конца жизни страницы: повтор — это перезагрузка, черновик остаётся.
-  const reloaded = page.waitForEvent("load");
-  await failed.getByRole("button", { name: "Повторить", exact: true }).click();
-  await reloaded;
-  const add = page.getByRole("button", { name: "Добавить упражнение", exact: true });
-  const bench = page.getByRole("button", { name: `Добавить ${BENCH}`, exact: true });
-  // Страница перезагрузилась: черновик на месте, возвращаемся к нему.
-  const resume = page.getByRole("button", { name: "Продолжить тренировку", exact: true }).first();
-  await expect(add.or(bench).or(resume).first()).toBeVisible();
-  if (await resume.isVisible()) await resume.click();
-  if (!(await bench.isVisible())) await add.click();
-  await expect(bench).toBeVisible();
-  expect(f.errors).toEqual([]);
+  test("без сети каталог открывается — файл докачан заранее, консоль чистая", async ({ page, context }) => {
+    const f = await round01Fixture(page);
+    const logged: string[] = [];
+    page.on("console", (m) => m.type() === "error" && logged.push(m.text()));
+    await waitForOfflineShell(page);
+    await context.setOffline(true);
+    await page.getByRole("button", { name: "Начать тренировку", exact: true }).click();
+    await page.getByRole("button", { name: "Добавить упражнение", exact: true }).click();
+    await expect(page.getByRole("button", { name: `Добавить ${BENCH}`, exact: true })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "Каталог не загрузился" })).toHaveCount(0);
+    expect(f.errors).toEqual([]);
+    expect(logged.filter((t) => /module|dynamically imported|Failed to fetch/i.test(t))).toEqual([]);
+  });
+
+  test("каталог не докачан и связи нет — «Каталог не загрузился. Нет связи. Повторить», потом открывается", async ({ page, context }) => {
+    const f = await round01Fixture(page);
+    await waitForOfflineShell(page);
+    // Воспроизводим неполную установку: из всей оболочки не сохранился только файл каталога.
+    const removed = await page.evaluate(async () => {
+      const name = (await caches.keys()).find((key) => key.startsWith("tyaga-shell-"))!;
+      const shell = await caches.open(name);
+      const catalog = (await shell.keys()).find((request) => /\/assets\/ExerciseLibrary-.*\.js$/.test(request.url))!;
+      return shell.delete(catalog);
+    });
+    expect(removed).toBe(true);
+    await context.setOffline(true);
+    await page.getByRole("button", { name: "Начать тренировку", exact: true }).click();
+    const add = page.getByRole("button", { name: "Добавить упражнение", exact: true });
+    const name = page.getByLabel("Название тренировки", { exact: true });
+    await name.fill("Без сети");
+    await add.click();
+    const failed = page.getByRole("alert").filter({ hasText: "Каталог не загрузился" });
+    await expect(failed).toBeVisible();
+    await expect(failed).toContainText("Нет связи");
+    await expect(page.locator(".workout-athletic")).toBeVisible();
+    const retry = failed.getByRole("button", { name: "Повторить", exact: true });
+    await retry.click();
+    await expect(failed).toContainText("подключись к сети");
+    await expect(page.locator(".workout-athletic")).toBeVisible();
+
+    // Браузер может как повторить import(), так и запомнить отказ до перезагрузки.
+    // В обоих случаях должны открыться каталог и тот же самый черновик.
+    await context.setOffline(false);
+    await retry.click();
+    const bench = page.getByRole("button", { name: `Добавить ${BENCH}`, exact: true });
+    const resume = page.getByRole("button", { name: "Продолжить тренировку", exact: true });
+    await expect(bench.or(resume).first()).toBeVisible();
+    if (await resume.isVisible()) {
+      await resume.click();
+      await add.click();
+    }
+    await expect(bench).toBeVisible();
+    await bench.click();
+    await page.getByRole("button", { name: "Готово", exact: true }).click();
+    await expect(name).toHaveValue("Без сети");
+    expect(f.errors).toEqual([]);
+  });
 });

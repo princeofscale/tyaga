@@ -311,6 +311,7 @@ test("planner respects actual rest budget, equipment, and excluded stabilizers",
 });
 test("planner gains apply only to direct roles and fully covered goals yield no extra work", () => {
   const plan = buildBalancePlan(muscleLoad([]), 20, "gym");
+  assert.ok(plan.picks.length > 0 && plan.picks.length <= 2);
   for (const p of plan.picks)
     assert.ok(
       Object.keys(p.gains).every((id) =>

@@ -169,6 +169,17 @@
     .celebration-hero {
           flex-wrap: wrap;
         }
+    .celebration-actions-group {
+          width: 100%;
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) auto;
+        }
+    .celebration-actions-group button {
+          min-inline-size: 0;
+          justify-content: center;
+          padding-inline: 8px;
+          overflow-wrap: anywhere;
+        }
     .orm-inputs-deck {
           grid-template-columns: 1fr;
         }

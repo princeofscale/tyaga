@@ -2,6 +2,7 @@ import {
   Dumbbell,
   Flame,
   Pill,
+  Scale,
   Target,
   BatteryCharging,
   Settings2,
@@ -12,84 +13,47 @@ import {
 import { m, useReducedMotion } from "motion/react";
 
 export type ToolId =
-  | "backup"
-  | "plate"
-  | "orm"
-  | "warmup"
-  | "deload"
-  | "supplements"
-  | "rest_notifications"
-  | "settings";
+  "backup" | "plate" | "orm" | "bodyweight" | "warmup" | "deload" | "supplements" | "rest_notifications" | "settings";
 
-export default function ToolsHub({
-  onChoose,
-}: {
-  onChoose: (id: ToolId) => void;
-}) {
+const groups = [
+  {
+    title: "В зале",
+    items: [
+      { id: "plate", name: "Калькулятор блинов", hint: "Вес на каждую сторону", icon: Dumbbell },
+      { id: "warmup", name: "Разминочная лесенка", hint: "Подходы до рабочего веса", icon: Flame },
+      { id: "orm", name: "Калькулятор 1ПМ", hint: "Максимум на одно повторение", icon: Target },
+    ],
+  },
+  {
+    title: "Режим и восстановление",
+    items: [
+      { id: "bodyweight", name: "Вес тела и тренд", hint: "Замеры и синхронизация", icon: Scale },
+      { id: "supplements", name: "Добавки", hint: "График приёма и отметки", icon: Pill },
+      {
+        id: "deload",
+        name: "Разгрузочная неделя",
+        hint: "Снижение рабочей нагрузки",
+        icon: BatteryCharging,
+      },
+    ],
+  },
+  {
+    title: "Настройки",
+    items: [
+      { id: "settings", name: "Мои цели", hint: "Мышцы, отдых и часовой пояс", icon: Settings2 },
+      {
+        id: "rest_notifications",
+        name: "Уведомления отдыха",
+        hint: "Push-сигнал на телефон",
+        icon: Bell,
+      },
+      { id: "backup", name: "Резервная копия", hint: "Экспорт и восстановление данных", icon: Archive },
+    ],
+  },
+] as const;
+
+export default function ToolsHub({ onChoose }: { onChoose: (id: ToolId) => void }) {
   const reduced = useReducedMotion();
-  const groups: Array<{
-    title: string;
-    items: Array<{ id: ToolId; name: string; hint: string; icon: typeof Dumbbell }>;
-  }> = [
-    {
-      title: "Калькуляторы",
-      items: [
-        {
-          id: "plate",
-          name: "Калькулятор блинов",
-          hint: "Раскладка дисков на штангу",
-          icon: Dumbbell,
-        },
-        {
-          id: "orm",
-          name: "Калькулятор 1ПМ",
-          hint: "Оценка максимума с учётом RIR",
-          icon: Target,
-        },
-        {
-          id: "warmup",
-          name: "Разминочная лесенка",
-          hint: "Подготовительные подходы",
-          icon: Flame,
-        },
-      ],
-    },
-    {
-      title: "Журнал и настройки",
-      items: [
-        {
-          id: "supplements",
-          name: "Добавки",
-          hint: "Креатин, протеин, гейнер и ежедневный трекер",
-          icon: Pill,
-        },
-        {
-          id: "deload",
-          name: "Разгрузочная неделя",
-          hint: "Снижение весов на неделю",
-          icon: BatteryCharging,
-        },
-        {
-          id: "rest_notifications",
-          name: "Уведомления отдыха",
-          hint: "Push-сигнал на телефон, когда отдых завершён",
-          icon: Bell,
-        },
-        {
-          id: "settings",
-          name: "Мои цели",
-          hint: "Цели по мышцам, отдых и часовой пояс",
-          icon: Settings2,
-        },
-        {
-          id: "backup",
-          name: "Резервная копия",
-          hint: "Экспорт и восстановление данных",
-          icon: Archive,
-        },
-      ],
-    },
-  ];
   return (
     <div className="tools-hub">
       {groups.map((group) => (
@@ -98,6 +62,7 @@ export default function ToolsHub({
           {group.items.map((item) => (
             <m.button
               key={item.id}
+              className={`tool-${item.id}`}
               type="button"
               whileTap={reduced ? undefined : { scale: 0.985 }}
               onClick={() => onChoose(item.id)}

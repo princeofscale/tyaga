@@ -198,6 +198,59 @@
     outline: 1.5px solid var(--text);
     outline-offset: 1px;
   }
+  .activity-calendar {
+    min-width: 0;
+  }
+  .activity-calendar summary {
+    min-height: 44px;
+    align-content: center;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .activity-calendar p {
+    margin: 0 0 8px;
+    font-size: 0.875rem;
+  }
+  .activity-calendar-days {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(44px, 1fr));
+    row-gap: 4px;
+    margin-inline: -12px;
+    max-height: min(60vh, 360px);
+    overflow: auto;
+    text-align: center;
+  }
+  .activity-calendar-days > span {
+    position: sticky;
+    top: 0;
+    background: var(--surface);
+    font-size: 0.75rem;
+  }
+  .activity-calendar-days button {
+    display: grid;
+    justify-items: center;
+    min-height: 44px;
+    scroll-margin-top: 1.5rem;
+    padding: 3px 0;
+    color: var(--text);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    font-size: 0.85rem;
+    cursor: pointer;
+  }
+  .activity-calendar-days button[aria-pressed="true"] {
+    border-color: var(--accent);
+    background: var(--bg-soft);
+  }
+  .activity-calendar-days button:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  .activity-calendar-days .hm-cell {
+    width: 60%;
+    height: 5px;
+  }
   .heatmap-wow {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));

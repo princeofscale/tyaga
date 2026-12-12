@@ -58,11 +58,9 @@ export default function HistoryScreen({
   onStartBackdated,
   renderSession,
 }: HistoryScreenProps) {
-  return (
+  const compact = !!justSaved && monthWorkouts.length > 0;
+  const overview = (
     <>
-      <header className="screen-head history-head">
-        <h1>История тренировок</h1>
-      </header>
       <HistoryStats workouts={displayed} today={localDate(new Date(), settings.timeZone)} />
       {displayed.length > 0 ? (
         <HistoryHeatmapCard
@@ -71,6 +69,46 @@ export default function HistoryScreen({
           timeZone={settings.timeZone}
         />
       ) : null}
+    </>
+  );
+  return (
+    <>
+      <header className="screen-head history-head">
+        <h1>История тренировок</h1>
+        <div className="history-actions" role="group" aria-label="Действия с историей">
+          {workouts.length ? (
+            <button className="button primary history-log" onClick={onStartBackdated}>
+              <Plus size={17} aria-hidden="true" />
+              Записать тренировку
+            </button>
+          ) : null}
+          <button
+            className="button secondary history-io"
+            title="Экспорт CSV"
+            onClick={onExportCsv}
+          >
+            <FileSpreadsheet size={17} aria-hidden="true" />
+            <span className="history-io-label">Экспорт CSV</span>
+          </button>
+          <button
+            className="button secondary history-io"
+            title="Экспорт JSON"
+            onClick={onExportHistory}
+          >
+            <Download size={17} aria-hidden="true" />
+            <span className="history-io-label">Экспорт JSON</span>
+          </button>
+          <button
+            className="button secondary history-io"
+            title="Импорт истории"
+            onClick={onOpenImport}
+          >
+            <Upload size={17} aria-hidden="true" />
+            <span className="history-io-label">Импорт истории</span>
+          </button>
+        </div>
+      </header>
+      {!compact && overview}
       {pendingImport ? (
         <section className="import-undo panel" role="status">
           <p>
@@ -95,6 +133,7 @@ export default function HistoryScreen({
       ) : null}
       {justSaved ? (
         <SessionInsights
+          compact
           workout={justSaved}
           settings={settings}
           account={account}
@@ -173,6 +212,7 @@ export default function HistoryScreen({
             <span>
               <b>Объём за 28 дней</b>
               <small>Свободные веса, включая разминку</small>
+              {compact && <small>Сводка и активность за 16 недель</small>}
             </span>
             <b
               className="volume-total"
@@ -182,46 +222,13 @@ export default function HistoryScreen({
             </b>
           </summary>
           <DailyVolumeChart workouts={monthWorkouts} timeZone={settings.timeZone} />
+          {compact && overview}
         </details>
       ) : null}
       <HistoryList
         workouts={displayed}
         entryName={entryName}
         renderItem={renderSession}
-        actions={
-          <>
-            {workouts.length ? (
-              <button className="button primary history-log" onClick={onStartBackdated}>
-                <Plus size={17} aria-hidden="true" />
-                Записать тренировку
-              </button>
-            ) : null}
-            <button
-              className="button secondary history-io"
-              title="Экспорт CSV"
-              onClick={onExportCsv}
-            >
-              <FileSpreadsheet size={17} aria-hidden="true" />
-              <span className="history-io-label">Экспорт CSV</span>
-            </button>
-            <button
-              className="button secondary history-io"
-              title="Экспорт JSON"
-              onClick={onExportHistory}
-            >
-              <Download size={17} aria-hidden="true" />
-              <span className="history-io-label">Экспорт JSON</span>
-            </button>
-            <button
-              className="button secondary history-io"
-              title="Импорт истории"
-              onClick={onOpenImport}
-            >
-              <Upload size={17} aria-hidden="true" />
-              <span className="history-io-label">Импорт истории</span>
-            </button>
-          </>
-        }
         empty={
           <div className="empty-state">
             <History size={36} />

@@ -1,20 +1,17 @@
 import { memo, useEffect, useState } from "react";
 import { Clock, Pause, Play } from "lucide-react";
+import { BackdatedWorkout } from "../../domain/BackdatedWorkout";
 import { elapsedMs, type Draft } from "../../lib/draft";
 import { formatWorkoutClock } from "./formatWorkoutClock";
 
 export const WorkoutAutoDuration = memo(function WorkoutAutoDuration({
   draft,
   manualClock,
-  retro,
-  estimatedMinutes,
 }: {
   draft: Draft;
   manualClock: boolean;
-  retro: boolean;
-  estimatedMinutes: number;
 }) {
-  const running = !manualClock && !retro && draft.clock.runningSince !== null;
+  const running = !manualClock && draft.clock.runningSince !== null;
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -33,15 +30,15 @@ export const WorkoutAutoDuration = memo(function WorkoutAutoDuration({
 
   const elapsedSec = Math.floor(elapsedMs(draft, now) / 1000);
   const autoMin = Math.max(0, Math.round(elapsedSec / 60));
-  const isHistoricalEdit = draft.editing;
-  const displayMin = isHistoricalEdit
+  const fromSaved = draft.editing || (manualClock && draft.workout.duration > 0);
+  const displayMin = fromSaved
     ? draft.workout.duration
-    : retro || manualClock
-      ? estimatedMinutes
+    : manualClock
+      ? BackdatedWorkout.estimateMinutes(draft.workout)
       : autoMin;
-  const detail = isHistoricalEdit
+  const detail = fromSaved
     ? "Из сохранённой записи"
-    : retro || manualClock
+    : manualClock
       ? "Расчёт по подходам"
       : draft.clock.runningSince === null
         ? `На паузе · ${formatWorkoutClock(elapsedSec)}`
@@ -97,7 +94,7 @@ export const WorkoutLiveClock = memo(function WorkoutLiveClock({
   }, [running]);
 
   const valueText = manualClock
-    ? `${draft.workout.duration} мин`
+    ? BackdatedWorkout.durationText(draft)
     : formatWorkoutClock(Math.floor(elapsedMs(draft, now) / 1000));
   const labelText = manualClock
     ? "Длительность"

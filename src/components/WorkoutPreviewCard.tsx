@@ -103,7 +103,7 @@ export default function WorkoutPreviewCard({
   onSelectMuscle?: (muscle: Muscle | null) => void;
 }) {
   const [showAllMuscles, setShowAllMuscles] = useState(false);
-  const liveNow = useLiveClock();
+  const liveNow = useLiveClock(60_000, !now);
   const bioRev = useStorageRevision(["tyaga:biomechanics-profile-change"]);
   const effectiveNow = now ?? (localDate(liveNow, timeZone) === today ? liveNow : undefined);
 

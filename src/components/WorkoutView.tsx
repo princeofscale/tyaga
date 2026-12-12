@@ -1150,21 +1150,24 @@ export default function WorkoutView({
       />
     </label>
   );
-  const estimatedMinutes = (() => {
-    const sets = w.exercises.flatMap((e) => e.sets);
-    const done = sets.filter((s) => s.done);
-    const sample = done.length > 0 ? done : sets;
-    const work = sample.filter((s) => !s.warmup).length;
-    const warm = sample.filter((s) => s.warmup).length;
-    return Math.max(10, Math.round(work * 3 + warm * 1.5));
-  })();
-  const durationField = (panel = false) => (
-    <WorkoutAutoDuration
-      draft={draft}
-      manualClock={manualClock}
-      retro={panel || BackdatedWorkout.isBackdated(draft, settings.timeZone)}
-      estimatedMinutes={estimatedMinutes}
-    />
+  const durationField = (historical = false) => historical ? (
+    <label>
+      Длительность, мин
+      <ClearableNumberInput
+        aria-label="Длительность записи, минуты"
+        disabled={saving}
+        inputMode="numeric"
+        min={1}
+        max={1440}
+        value={w.duration}
+        emptyValue={0}
+        zeroAsEmpty
+        placeholder={`Авто: ${BackdatedWorkout.estimateMinutes(w)}`}
+        onValueChange={(value) => setWorkout({ ...w, duration: value ?? 0 })}
+      />
+    </label>
+  ) : (
+    <WorkoutAutoDuration draft={draft} manualClock={manualClock} />
   );
   const summary = volumeSummary([w]);
   const { workingDone: doneWorking, workingTotal: totalWorking } = flow;

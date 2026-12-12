@@ -32,9 +32,12 @@ test("R06-REQ03: станция с одним названием проходи�
   const draft = MachineRegistry.create();
   const machine = { ...draft, nickname: "Жим ногами у окна", model: { ...draft.model, model: "" } };
   assert.throws(() => MachineRegistry.parse(machine));
-  const parsed = MachineRegistry.parse({ ...machine, model: { ...machine.model, model: machine.nickname } });
+  const parsed = MachineRegistry.fromDraft(machine);
   assert.equal(parsed.nickname, "Жим ногами у окна");
   assert.equal(parsed.model.model, "Жим ногами у окна");
+  assert.equal(machine.model.model, "");
+  const namedModel = MachineRegistry.fromDraft({ ...machine, model: { ...machine.model, model: "Leg Press" } });
+  assert.equal(namedModel.model.model, "Leg Press");
 });
 
 test("QA-R06-02: база для разгрузки — тренировки без пометки; вес из разгрузочной не масштабируется второй раз", () => {

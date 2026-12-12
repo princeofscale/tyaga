@@ -381,7 +381,7 @@
   .friend-row-actions {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
   }
   .friend-row-actions .button, .friend-row-actions .icon-button {
     min-block-size: 44px;
@@ -477,7 +477,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
   }
   .friend-card-actions .button, .friend-card-actions .icon-button {
     min-block-size: 44px;
@@ -738,6 +738,17 @@
     border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
     background: color-mix(in srgb, var(--accent) 4%, var(--surface));
   }
+  .friend-profile-link {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    min-height: 44px;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .friend-profile-link:hover { color: var(--accent-hover); }
   .friend-name-row {
     display: flex;
     flex-wrap: wrap;

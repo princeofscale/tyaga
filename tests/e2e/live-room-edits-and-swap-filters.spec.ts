@@ -732,9 +732,10 @@ test("R09-QA-06: «сохранена в другом окне» — после 
   await page.getByRole("button", { name: "Завершить тренировку", exact: true }).click();
   await expect(page.getByRole("button", { name: "Завершить тренировку", exact: true })).toHaveCount(0);
   await nav(page, "История").click();
-  await expect(page.locator(".session-item")).toHaveCount(2);
-  const cards = (await page.locator(".session-item").allInnerTexts()).join(" | ");
-  expect(cards).toMatch(/копия/);
-  // сохранённая в другом окне запись — с весом 70 (3 × 70 × 8 = 1 680 кг ≈ 1,7 т), а не со старой моей версией
-  expect(cards).toMatch(/1,7 т/);
+  const cards = page.getByTestId("session-item");
+  await expect(cards).toHaveCount(2);
+  await expect(cards.filter({ hasText: "Конфликт (копия)" })).toBeVisible();
+  // Проверяем тоннаж именно у серверной записи: 3 × 70 × 8 = 1 680 кг ≈ 1,7 т.
+  const original = cards.filter({ has: page.getByRole("heading", { name: "Конфликт", exact: true }) });
+  await expect(original).toContainText("1,7 т");
 });
