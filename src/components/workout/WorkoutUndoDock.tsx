@@ -36,7 +36,7 @@ function useRestRunning(until: number | null) {
       document.removeEventListener("visibilitychange", sync);
     };
   }, [until]);
-  return useSyncExternalStore(subscribe, () => until !== null && until > Date.now());
+  return useSyncExternalStore(subscribe, () => until !== null && until > Date.now(), () => false);
 }
 
 /** Одна нижняя стопка: «Отменить удаление» и таймер отдыха идут друг под другом в одном липком блоке. */

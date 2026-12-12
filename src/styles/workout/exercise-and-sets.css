@@ -76,9 +76,6 @@
     font-size: 0.8125rem;
     color: var(--muted);
   }
-  .exercise-card-head .icon-button {
-    margin: -10px -6px 0 0;
-  }
   .set-row {
     text-align: center;
     margin-bottom: 8px;
@@ -918,6 +915,8 @@
     .workout-screen .exercise-card-actions {
       grid-column: 1 / -1;
       flex-wrap: wrap;
+      margin-inline: -8px;
+      column-gap: 1px;
       justify-content: flex-end;
       border-top: 1px solid var(--line-soft);
       padding-top: 6px;
