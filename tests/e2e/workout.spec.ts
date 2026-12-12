@@ -122,6 +122,7 @@ test("account registration or login, profile, logout and returning session work 
   await expect(page.getByRole("heading",{name:"Сегодня",exact:true})).toBeVisible();
   await page.reload(); await expect(page.getByRole("heading",{name:"Сегодня",exact:true})).toBeVisible();
   await page.getByRole("button",{name:"Мой профиль"}).click();
+  await page.getByRole("button", { name: "Редактировать", exact: true }).click();
   await page.getByLabel("Имя",{exact:true}).fill("[E2E] Атлет");
   await page.getByLabel("Вес тела, кг",{exact:true}).fill("75.5");
   await page.getByLabel("Часовой пояс",{exact:true}).fill("UTC");

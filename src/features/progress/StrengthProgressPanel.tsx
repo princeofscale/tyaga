@@ -7,7 +7,7 @@ import { ImportOrigin } from "../../domain/ImportOrigin";
 import { ProgressSeries } from "../../domain/ProgressSeries";
 import { StrengthExercises } from "../../domain/StrengthExercises";
 import { addCalendarDays } from "../../lib/calendar";
-import { entryName, fmt, recordingNote, type Workout } from "../../lib/model";
+import { entryName, fmt, recordingSentence, type Workout } from "../../lib/model";
 import { quantity } from "../../lib/quantity";
 
 type StrengthPeriod = "4w" | "12w" | "year" | "all";
@@ -77,7 +77,7 @@ export default function StrengthProgressPanel({
   const { we } = selected;
   const metric = ProgressSeries.summary(we, filteredPoints);
   const labels = LABELS[metric.kind];
-  const rule = recordingNote(we);
+  const rule = recordingSentence(we);
   const name = entryName(we);
   const availableModes: Array<{ id: StrengthChartMode; label: string }> = [
     { id: "max", label: PRIMARY_MODE_LABEL[metric.kind] },
@@ -116,7 +116,7 @@ export default function StrengthProgressPanel({
             };
           })}
         />
-        {rule ? <p className="progress-caption">{rule}</p> : null}
+        <p className="progress-caption">{rule}</p>
 
         <div className="strength-controls-row">
           <div className="tel-pill-row is-wrap" role="group" aria-label="Период динамики">

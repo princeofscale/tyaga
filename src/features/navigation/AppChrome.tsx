@@ -9,7 +9,7 @@ import {
   History,
   House,
   Pill,
-  Settings2,
+  LayoutGrid,
   TriangleAlert,
   Users,
   X,
@@ -26,7 +26,17 @@ export type ProductView =
   | "progress"
   | "programs"
   | "friends"
+  | "profile"
   | "supplements";
+
+function Wordmark() {
+  return <>
+    <svg className="tyaga-symbol" aria-hidden="true" viewBox="0 0 40 36" fill="currentColor">
+      <path d="M0 13h5v10H0zm7-7h6v24H7zm8-5h7v34h-7zm9 5h6v24h-6zm8 7h8v10h-8z" transform="translate(5) skewX(-15)" />
+    </svg>
+    <span className="brand-type">Тяга</span>
+  </>;
+}
 
 const NAV = [
   { id: "overview", label: "Сегодня", icon: House },
@@ -89,10 +99,7 @@ export function AppSidebar({
           onNavigate("overview");
         }}
       >
-        <span className="brand-mark">
-          <Dumbbell size={20} aria-hidden="true" />
-        </span>
-        <span className="brand-type">Тяга</span>
+        <Wordmark />
       </a>
       <LayoutGroup id="journal-nav">
         <m.nav aria-label="Основная навигация" layoutScroll>
@@ -132,7 +139,7 @@ export function AppSidebar({
           <span>Добавки</span>
         </button>
         <button type="button" className="nav-item" onClick={onOpenTools}>
-          <Settings2 size={20} aria-hidden="true" />
+          <LayoutGrid size={20} aria-hidden="true" />
           <span>Ещё</span>
         </button>
       </div>
@@ -142,15 +149,14 @@ export function AppSidebar({
 
 export function AppTopbar({
   account,
+  view,
   onNavigate,
   onOpenTools,
-  onOpenProfile,
 }: {
   account: AccountProfile;
   view?: ProductView;
   onNavigate: (v: ProductView) => void;
   onOpenTools: () => void;
-  onOpenProfile: () => void;
 }) {
   const avatar = account.displayName.slice(0, 1).toUpperCase();
   return (
@@ -164,10 +170,7 @@ export function AppTopbar({
             onNavigate("overview");
           }}
         >
-          <span className="brand-mark">
-            <Dumbbell size={20} aria-hidden="true" />
-          </span>
-          <span className="brand-type">Тяга</span>
+          <Wordmark />
         </a>
         <div className="journal-topbar-actions">
           <button
@@ -176,13 +179,14 @@ export function AppTopbar({
             aria-haspopup="dialog"
             onClick={onOpenTools}
           >
-            Ещё
+            <LayoutGrid size={18} aria-hidden="true" /> Ещё
           </button>
           <button
             type="button"
             className="profile-button journal-profile"
             aria-label="Мой профиль"
-            onClick={onOpenProfile}
+            aria-current={view === "profile" ? "page" : undefined}
+            onClick={() => onNavigate("profile")}
           >
             <span className="profile-avatar" aria-hidden="true">
               {avatar}

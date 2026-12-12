@@ -18,9 +18,10 @@ export function useNow(active: boolean, step = 1000) {
  * Живой объект Date для расчёта недавней нагрузки и смены суток:
  * обновляется по интервалу и сразу при возврате вкладки в фокус.
  */
-export function useLiveClock(stepMs = 60_000): Date {
+export function useLiveClock(stepMs = 60_000, enabled = true): Date {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
+    if (!enabled) return;
     const sync = () => setNow(new Date());
     const id = window.setInterval(sync, stepMs);
     const onVisibility = () => {
@@ -33,7 +34,7 @@ export function useLiveClock(stepMs = 60_000): Date {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("focus", sync);
     };
-  }, [stepMs]);
+  }, [stepMs, enabled]);
   return now;
 }
 

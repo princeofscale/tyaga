@@ -476,6 +476,7 @@ const openProfile = async (page: Page) => {
   const swallow = page.getByRole("button", { name: "Свернуть тренировку", exact: true });
   if (await swallow.isVisible().catch(() => false)) await swallow.click();
   await page.getByRole("button", { name: "Мой профиль", exact: true }).click();
+  await page.getByRole("button", { name: "Редактировать", exact: true }).click();
 };
 const personalKeys = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("tyaga-") && !k.startsWith("tyaga_")));
 for (const size of SIZES) {

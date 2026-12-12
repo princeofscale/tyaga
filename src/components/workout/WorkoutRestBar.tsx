@@ -1,9 +1,8 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { m } from "motion/react";
-import { Bell, Pause, Play, X } from "lucide-react";
+import { Pause, Play, X } from "lucide-react";
 import { audioHaptics } from "../../lib/audioHaptics";
 import { WorkoutRestTimer } from "../../domain/WorkoutRestTimer";
-import type { RestTimerState } from "../../services/RestTimerService";
 import { formatWorkoutClock } from "./formatWorkoutClock";
 
 /** Изолированный таймер отдыха внизу экрана — тикает только пока идёт отдых. */
@@ -14,8 +13,6 @@ export const WorkoutRestBar = memo(function WorkoutRestBar({
   restLabel,
   soundEnabled,
   reducedMotion,
-  notificationState,
-  onEnableNotifications,
   onShift,
   onTogglePause,
   onSkip,
@@ -27,15 +24,12 @@ export const WorkoutRestBar = memo(function WorkoutRestBar({
   restLabel?: string | null;
   soundEnabled: boolean;
   reducedMotion: boolean | null;
-  notificationState?: RestTimerState | null;
-  onEnableNotifications?: () => void;
   onShift: (seconds: number) => void;
   onTogglePause: () => void;
   onSkip: () => void;
   onAnnounce: (text: string) => void;
 }) {
   const [now, setNow] = useState(() => Date.now());
-  const [notifyBusy, setNotifyBusy] = useState(false);
   const announcedTimer = useRef<number | null>(null);
   const lastTickSecond = useRef<number | null>(null);
   const paused = pausedRest !== null;
@@ -141,26 +135,6 @@ export const WorkoutRestBar = memo(function WorkoutRestBar({
           <X size={20} />
         </button>
       </div>
-      {notificationState?.supported &&
-      !(notificationState.enabled && notificationState.permission) &&
-      onEnableNotifications ? (
-        <div className="rest-notify-strip">
-          <button
-            type="button"
-            className="rest-notify-cta"
-            disabled={notifyBusy}
-            onClick={() => {
-              setNotifyBusy(true);
-              Promise.resolve(onEnableNotifications()).finally(() => setNotifyBusy(false));
-            }}
-          >
-            <Bell size={14} aria-hidden="true" />
-            <span>
-              {notifyBusy ? "Подключаем уведомления…" : "Включить уведомление на телефон"}
-            </span>
-          </button>
-        </div>
-      ) : null}
     </m.section>
   );
 });

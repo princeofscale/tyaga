@@ -30,7 +30,8 @@
     animation: none;
   }
   .rest-notify-strip {
-    padding: 0 12px 10px;
+    width: min(100%, 38rem);
+    margin-inline: auto;
   }
   .rest-notify-cta {
     display: inline-flex;
@@ -38,7 +39,7 @@
     justify-content: center;
     gap: 6px;
     inline-size: 100%;
-    min-block-size: 38px;
+    min-block-size: 44px;
     padding: 6px 12px;
     border-radius: 10px;
     border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--line));

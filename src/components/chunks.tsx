@@ -110,3 +110,8 @@ export const AppModals = lazyNamed(
     ]),
   "Окно не загрузилось",
 );
+
+export const AthletePage = lazyChunk(
+  () => import("../features/profile/AthletePage"),
+  "Профиль не загрузился",
+);

@@ -1,3 +1,4 @@
+import { profilePath, profileId } from "./features/navigation/profileRoute";
 import {
   Suspense,
   useCallback,
@@ -94,6 +95,7 @@ import SessionCard from "./components/SessionCard";
 import TabErrorBoundary from "./components/TabErrorBoundary";
 import {
   AppModals,
+  AthletePage,
   ExerciseLibrary,
   FriendsScreen,
   HistoryScreen,
@@ -131,7 +133,9 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
   const draftKey = `tyaga-draft-account:${account.id}`;
   const live = useLiveRoom();
   const [roomInvite, setRoomInvite] = useState<string | null>(() => takeRoomInvite());
+  const [athleteId, setAthleteId] = useState(() => profileId(location.pathname));
   const [view, setView] = useState<ProductView>(() =>
+    athleteId ? "profile" :
     roomInvite || new URLSearchParams(location.search).has("friend") ? "friends" : "overview",
   );
   const [product, setProduct] = useState<ProductData>({
@@ -271,28 +275,8 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
   );
   const [deleteId, setDeleteId] = useState<string | null>(null);
 
-  // Докачиваем частые экраны в фоне, пока есть связь, чтобы они открылись и в офлайне.
-  useEffect(() => {
-    const win = window as {
-      requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number;
-      cancelIdleCallback?: (id: number) => void;
-    };
-    const warm = () => {
-      AppModals.preload();
-      WorkoutView.preload();
-      ExerciseLibrary.preload();
-      ProgramsScreen.preload();
-      HistoryScreen.preload();
-      ProgressScreen.preload();
-    };
-    if (win.requestIdleCallback) {
-      const id = win.requestIdleCallback(warm, { timeout: 2000 });
-      return () => win.cancelIdleCallback?.(id);
-    }
-    const id = window.setTimeout(warm, 1500);
-    return () => window.clearTimeout(id);
-  }, []);
-
+  // The service worker caches chunks for offline use. Import them only on demand:
+  // eager imports also parse every screen and attach its CSS to the current page.
   const importUndo = useMemo(
     () =>
       new ImportUndo(typeof localStorage === "undefined" ? null : localStorage, account.id),
@@ -466,10 +450,10 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
   }, [toast]);
 
   const demoData = useMemo(
-    () => demoWorkouts(new Date(), settings.timeZone),
-    [settings.timeZone],
+    () => demo ? demoWorkouts(new Date(), settings.timeZone) : null,
+    [demo, settings.timeZone],
   );
-  const displayed = demo ? demoData : workouts;
+  const displayed = demoData ?? workouts;
   const liveNow = useLiveClock();
   const today = localDate(liveNow, settings.timeZone);
   const currentWeekStart = weekStart(liveNow, settings.timeZone);
@@ -487,17 +471,18 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
       `${exerciseCatalog.adoptFamilies(product.customExercises)}:${product.customExercises.map((e) => e.id).join("|")}`,
     [product.customExercises],
   );
+  const needsCatalog = view === "library" || modal === "picker";
   const catalogGaps = useMemo(
-    () => MuscleCoverage.catalogGaps(displayed, { timeZone: settings.timeZone }),
+    () => needsCatalog ? MuscleCoverage.catalogGaps(displayed, { timeZone: settings.timeZone }) : [],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [displayed, settings.timeZone, familyKey],
+    [needsCatalog, displayed, settings.timeZone, familyKey],
   );
   const currentLoads = useMemo(
     () => muscleLoad(currentWeek, settings, { mapping }),
     [currentWeek, settings, mapping],
   );
   const realLoads = useMemo(
-    () =>
+    () => !demo ? currentLoads :
       muscleLoad(
         workouts.filter(
           (w) =>
@@ -507,7 +492,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
         settings,
         { mapping },
       ),
-    [workouts, settings, mapping, currentWeekStart, today],
+    [demo, currentLoads, workouts, settings, mapping, currentWeekStart, today],
   );
   const deloadStore = useMemo(() => new DeloadPlan(undefined, account.id), [account.id]);
   const [deload, setDeload] = useState<DeloadPlanRecord | null>(null);
@@ -673,11 +658,29 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     (a) => a.phase === "min_growth" || a.phase === "optimal_growth",
   ).length;
   const weekMaintenanceZones = weekAssessments.filter((a) => a.phase === "maintenance").length;
-  const monthWorkouts = displayed.filter(
-    (w) => w.date >= addCalendarDays(today, -27) && w.date <= today,
-  );
+  const monthWorkouts = useMemo(() => {
+    const from = addCalendarDays(today, -27);
+    return displayed.filter((w) => w.date >= from && w.date <= today);
+  }, [displayed, today]);
+
+  const openAthlete = (id: string) => {
+    if (view === "profile") {
+      history.replaceState(history.state, "", profilePath(id));
+    } else {
+      history.replaceState({ ...history.state, returnFromProfile: view }, "");
+      history.pushState({ profileEntry: true }, "", profilePath(id));
+    }
+    setAthleteId(id);
+    setView("profile");
+    window.scrollTo({ top: 0, behavior: "instant" });
+  };
 
   const go = (v: ProductView, progress?: ProgressTab) => {
+    if (v === "profile") return openAthlete("me");
+    if (view === "profile") {
+      history.replaceState(null, "", "/");
+      setAthleteId(null);
+    }
     if (v === "progress") {
       setProgressTab((tab) => progress ?? (tab === "coach" ? "analytics" : tab));
     }
@@ -826,8 +829,13 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
   };
 
   useHistoryNavigation({
+    profile: view === "profile",
+    onPopProfile: (id, previous) => {
+      setAthleteId(id);
+      setView(id ? "profile" : previous === "workout" && !draft ? "overview" : previous);
+    },
     layered:
-      view !== "overview" ||
+      (view !== "overview" && view !== "profile") ||
       !!(modal || detail || exerciseDetail || deleteId || selectedConflict || (conflict && draft)),
     draft,
     onStartEmpty: () => start([]),
@@ -1402,7 +1410,6 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
           view={view}
           onNavigate={go}
           onOpenTools={() => setModal("tools")}
-          onOpenProfile={() => setModal("profile")}
         />
         <TabErrorBoundary resetKey={view}>
           <m.div
@@ -1852,10 +1859,29 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                   </>
                 ) : null}
 
+                {view === "profile" && athleteId ? (
+                  <Suspense fallback={<p role="status">Загружаем профиль…</p>}>
+                    <AthletePage
+                      key={athleteId}
+                      athleteId={athleteId}
+                      account={account}
+                      workouts={workouts}
+                      today={today}
+                      timeZone={timeZone}
+                      now={liveNow}
+                      onEdit={() => setModal("account")}
+                      onWorkout={setDetail}
+                      onFriends={() => go("friends")}
+                      onBack={() => history.state?.profileEntry ? history.back() : go("overview")}
+                    />
+                  </Suspense>
+                ) : null}
+
                 {view === "friends" && (
                   <Suspense fallback={<p role="status">Открываем друзей…</p>}>
                     <FriendsScreen
-                      onProfile={() => setModal("profile")}
+                      onProfile={() => openAthlete("me")}
+                      onAthlete={openAthlete}
                       workouts={workouts}
                       routines={product.routines}
                       timeZone={settings.timeZone ?? browserTimeZone()}
@@ -1937,7 +1963,11 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
           <AppModals
             account={account}
             onAccountChange={onAccountChange}
-            onLogout={onLogout}
+            onLogout={() => {
+              history.replaceState(null, "", "/");
+              onLogout();
+            }}
+            pendingCount={pending.items.length + queuedMutations}
             modal={modal}
             setModal={setModal}
             importBusy={importBusy}
@@ -1969,7 +1999,6 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
               deloadStore.cancel();
               setDeload(null);
             }}
-            pendingCount={pending.items.length + queuedMutations}
             detail={detail}
             setDetail={setDetail}
             setJustSaved={setJustSaved}

@@ -426,3 +426,33 @@ test("starting and finishing a workout publishes and clears status without leaki
     releaseStart();
   }
 });
+
+test("профиль напарника: история браузера, респект, перезагрузка и закрытая ссылка", async ({ page }) => {
+  const f = await fixture(page);
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.goto("/");
+  await nav(page).getByRole("button", { name: "Друзья", exact: true }).click();
+  const dima = page.getByRole("heading", { name: "Дмитрий", exact: true });
+  await dima.getByRole("button").click();
+  await expect(page).toHaveURL(/\/p\/dima$/);
+  await expect(page.getByRole("heading", { name: "Лента тренировок" })).toBeVisible();
+  await expect(page.locator(".ath-page")).not.toContainText(/@|Вес тела|Код приглашения|Сохранить профиль/);
+  await expect(page.getByRole("button", { name: "Редактировать", exact: true })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  const respect = page.getByRole("button", { name: /Респект/ });
+  await respect.click();
+  await expect(respect).toHaveText("Респект · 3");
+  await page.goBack();
+  await expect(dima.getByRole("button")).toBeVisible();
+  await page.goForward();
+  await expect(page).toHaveURL(/\/p\/dima$/);
+  await expect(respect).toHaveAttribute("aria-pressed", "true");
+  await page.reload();
+  await expect(respect).toHaveText("Респект · 3");
+  await respect.click();
+  await expect(respect).toHaveText("Респект · 2");
+  await page.goto("/p/not-a-friend");
+  await expect(page.getByRole("heading", { name: "Профиль недоступен" })).toBeVisible();
+  await expect(page.locator(".ath-page")).not.toContainText(/Дмитрий|Спина и бицепс|Лента тренировок/);
+  f.clean();
+});
