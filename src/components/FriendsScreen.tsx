@@ -1,3 +1,6 @@
+import { JournalMarker } from "./JournalMarker";
+import { VolumeLabel } from "../domain/VolumeLabel";
+import { quantity, workingSets } from "../lib/quantity";
 import {
   useCallback,
   useEffect,
@@ -70,9 +73,7 @@ const initials = (name: string) =>
     .toUpperCase();
 
 function formatFeedVolume(volumeKg: number) {
-  if (volumeKg >= 1000) return `${fmt(Math.round(volumeKg / 100) / 10)} т`;
-  if (volumeKg > 0) return `${fmt(volumeKg)} кг`;
-  return "без внешнего веса";
+  return volumeKg > 0 ? VolumeLabel.kilograms(volumeKg) : "Тоннаж —";
 }
 
 function formatSetResult(set: FriendWorkoutSet) {
@@ -146,7 +147,9 @@ export default function FriendsScreen({
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [code, setCode] = useState(initialCode);
+  const [inviteCode] = useState(initialCode);
+  const [code, setCode] = useState(inviteCode);
+  const codeInput = useRef<HTMLInputElement>(null);
   const [removing, setRemoving] = useState<Athlete | null>(null);
   const [feedFilterId, setFeedFilterId] = useState<string>("all");
   const [athleteModal, setAthleteModal] = useState<{
@@ -620,18 +623,29 @@ export default function FriendsScreen({
       return onlineDiff || a.displayName.localeCompare(b.displayName, "ru");
     });
   }, [data, presenceTime]);
+  const trainingNow = sortedFriends.filter((friend) => FriendsService.isOnline(friend, presenceTime)).length;
+  const activeFilter = sortedFriends.some((friend) => friend.id === feedFilterId) ? feedFilterId : "all";
   const friendWorkoutsFeed = useMemo(() => {
     if (!data) return [];
     const items = data.feed.filter((item) => item.athleteId !== data.me.id);
-    if (feedFilterId === "all") return items.slice(0, 15);
-    return items.filter((item) => item.athleteId === feedFilterId).slice(0, 15);
-  }, [data, feedFilterId]);
+    if (activeFilter === "all") return items.slice(0, 15);
+    return items.filter((item) => item.athleteId === activeFilter).slice(0, 15);
+  }, [data, activeFilter]);
 
   return (
     <div className="friends-screen friends-v2">
       <header className="screen-head friends-heading">
         <h1>Друзья</h1>
         <div className="friends-heading-actions">
+          {connected && data && tab === "friends" && (
+            <button type="button" className="button primary invite-friend" aria-label="Добавить друга"
+              onClick={() => {
+                codeInput.current?.focus({ preventScroll: true });
+                codeInput.current?.scrollIntoView({ behavior: reduced ? "instant" : "smooth", block: "center" });
+              }}>
+              <UserPlus size={17} aria-hidden="true" />Добавить
+            </button>
+          )}
           <button
             type="button"
             className="icon-button"
@@ -655,7 +669,7 @@ export default function FriendsScreen({
         </div>
       </header>
 
-      <div aria-live="polite">
+      <div aria-live="polite" className={notice ? undefined : "sr-only"}>
         {notice && (
           <p className="friends-notice">
             <CheckCheck size={17} aria-hidden="true" />
@@ -686,7 +700,7 @@ export default function FriendsScreen({
       ) : (
         <>
           <div
-            className="friends-tabs"
+            className="journal-switch friends-tabs"
             role="tablist"
             aria-label="Разделы друзей"
             onKeyDown={(e) => {
@@ -712,6 +726,7 @@ export default function FriendsScreen({
               aria-selected={tab === "friends"}
               onClick={() => setTab("friends")}
             >
+              {tab === "friends" && <JournalMarker id="friends-section" />}
               <span>Друзья</span>
               <b className="friends-tab-count">{data.friends.length}</b>
             </button>
@@ -723,6 +738,7 @@ export default function FriendsScreen({
               aria-selected={tab === "together"}
               onClick={() => setTab("together")}
             >
+              {tab === "together" && <JournalMarker id="friends-section" />}
               <span>Вместе</span>
               {room ? <i className="friends-tab-live-dot" aria-label="Активная комната" /> : null}
             </button>
@@ -734,6 +750,7 @@ export default function FriendsScreen({
               aria-selected={tab === "programs"}
               onClick={() => setTab("programs")}
             >
+              {tab === "programs" && <JournalMarker id="friends-section" />}
               <span>Программы</span>
               {sharedPrograms.length > 0 ? (
                 <b className="friends-tab-count">{sharedPrograms.length}</b>
@@ -809,17 +826,21 @@ export default function FriendsScreen({
           )}
 
           {tab === "friends" && (
-            <div className="friends-tab-body" role="tabpanel" aria-labelledby="friends-tab-friends">
-              <section className="friends-add-card" aria-label="Добавить друга">
+            <div className="friends-tab-body journal-in" role="tabpanel" aria-labelledby="friends-tab-friends">
+              <section className={`friends-add-card${inviteCode ? " from-invite" : ""}`} aria-label="Добавить друга">
+                <div className="friends-block-head">
+                  <h2>Приглашение</h2>
+                </div>
                 <form className="friends-add-form" onSubmit={sendFriendRequest}>
                   <label className="sr-only" htmlFor="friend-code-input">
                     Код или ссылка друга
                   </label>
                   <input
                     id="friend-code-input"
+                    ref={codeInput}
                     value={code}
                     onChange={(e) => setCode(e.target.value)}
-                    placeholder="Код друга (12 символов) или ссылка"
+                    placeholder="Код друга или ссылка"
                     autoCapitalize="characters"
                     autoComplete="off"
                   />
@@ -857,7 +878,7 @@ export default function FriendsScreen({
                     </button>
                   </div>
                 </div>
-                <p className="tiny">После подтверждения друзья видят, когда ты тренируешься, и выполненные упражнения в сохранённых тренировках. Заметки остаются личными.</p>
+                <p className="tiny">Друзья видят, когда ты тренируешься, и выполненные упражнения. Заметки остаются личными.</p>
               </section>
 
               {!data.friends.length ? (
@@ -867,7 +888,11 @@ export default function FriendsScreen({
                 </div>
               ) : (
                 <>
-                  <div className="friends-list-v2">
+                  <section className="friends-list-v2" aria-label="Мои друзья">
+                    <div className="friends-block-head">
+                      <h2>Мои друзья</h2>
+                      {trainingNow > 0 && <span className="training-now"><i className="friend-online-dot" />В зале: {trainingNow}</span>}
+                    </div>
                     {sortedFriends.map((friend) => {
                       const online = FriendsService.isOnline(friend, presenceTime);
                       return (
@@ -897,9 +922,9 @@ export default function FriendsScreen({
                                   {friend.focus}
                                 </span>
                               ) : null}
-                              <span>
-                                <Dumbbell size={13} aria-hidden="true" />
-                                {friend.weekWorkouts} тр. за неделю
+                              <span className="friend-week-count">
+                                <Dumbbell size={14} aria-hidden="true" />
+                                {quantity(friend.weekWorkouts, "тренировка", "тренировки", "тренировок")} за неделю
                               </span>
                             </div>
                           </div>
@@ -951,7 +976,7 @@ export default function FriendsScreen({
                         </article>
                       );
                     })}
-                  </div>
+                  </section>
 
                   <section className="friends-feed-section" aria-label="Тренировки друзей">
                     <div className="friends-block-head">
@@ -964,7 +989,8 @@ export default function FriendsScreen({
                       <div className="friends-feed-filters" role="group" aria-label="Фильтр по другу">
                         <button
                           type="button"
-                          className={`friend-filter-chip ${feedFilterId === "all" ? "is-active" : ""}`}
+                          className="friend-filter-chip"
+                          aria-pressed={activeFilter === "all"}
                           onClick={() => setFeedFilterId("all")}
                         >
                           Все
@@ -973,7 +999,8 @@ export default function FriendsScreen({
                           <button
                             key={friend.id}
                             type="button"
-                            className={`friend-filter-chip ${feedFilterId === friend.id ? "is-active" : ""}`}
+                            className="friend-filter-chip"
+                            aria-pressed={activeFilter === friend.id}
                             onClick={() => setFeedFilterId(friend.id)}
                           >
                             {friend.displayName}
@@ -986,7 +1013,7 @@ export default function FriendsScreen({
                         За последние 30 дней завершённых тренировок пока нет.
                       </p>
                     ) : (
-                      <div className="friends-feed-list">
+                      <div className="friends-feed-list journal-in" key={activeFilter}>
                         {friendWorkoutsFeed.map((item) => (
                           <article key={item.id} className="friend-feed-card">
                             <div className="friend-feed-top">
@@ -1001,13 +1028,11 @@ export default function FriendsScreen({
                               </span>
                             </div>
                             <h3 className="friend-feed-title">{item.name || "Тренировка"}</h3>
-                            <p className="friend-feed-stats">
-                              <span>{item.setsCount} подх.</span>
-                              <span>·</span>
-                              <span>{item.duration} мин</span>
-                              <span>·</span>
-                              <span>{formatFeedVolume(item.volumeKg)}</span>
-                            </p>
+                            <dl className="friend-feed-metrics">
+                              <div><dt className="sr-only">Работа</dt><dd>{workingSets(item.setsCount)}</dd></div>
+                              <div><dt className="sr-only">Время</dt><dd>{item.duration ? `${item.duration} мин` : "—"}</dd></div>
+                              <div><dt className="sr-only">Тоннаж</dt><dd>{formatFeedVolume(item.volumeKg)}</dd></div>
+                            </dl>
                             <div className="friend-feed-actions">
                               <button
                                 type="button"
@@ -1040,7 +1065,7 @@ export default function FriendsScreen({
           )}
 
           {tab === "together" && (
-            <div className="friends-tab-body" role="tabpanel" aria-labelledby="friends-tab-together">
+            <div className="friends-tab-body journal-in" role="tabpanel" aria-labelledby="friends-tab-together">
               {roomInvite && (
                 <RoomInvite
                   code={roomInvite}
@@ -1058,7 +1083,7 @@ export default function FriendsScreen({
           )}
 
           {tab === "programs" && (
-            <div className="friends-tab-body" role="tabpanel" aria-labelledby="friends-tab-programs">
+            <div className="friends-tab-body journal-in" role="tabpanel" aria-labelledby="friends-tab-programs">
               <div className="shared-programs-toolbar">
                 <button
                   type="button"
@@ -1338,7 +1363,7 @@ export default function FriendsScreen({
                       </span>
                     </div>
                     <p className="friend-feed-stats">
-                      <span>{item.setsCount} подх.</span>
+                      <span>{workingSets(item.setsCount)}</span>
                       <span>·</span>
                       <span>{item.duration} мин</span>
                       <span>·</span>

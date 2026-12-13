@@ -1899,9 +1899,6 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
 
                 {view === "programs" ? (
                   <>
-                    <header className="screen-head">
-                      <h1>Программы</h1>
-                    </header>
                     <Suspense fallback={<p role="status">Открываем программы…</p>}>
                       <ProgramsScreen
                         routines={product.routines}

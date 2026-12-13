@@ -30,6 +30,7 @@
       flex-shrink: 0;
     }
   .exlib-search input {
+      min-height: 44px;
       flex: 1;
       min-width: 0;
       border: 0;
@@ -41,13 +42,16 @@
   .exlib-search-clear {
       display: inline-grid;
       place-items: center;
-      width: 32px;
-      height: 32px;
+      width: 44px;
+      height: 44px;
       border-radius: 999px;
       border: 0;
       background: var(--bg-soft);
       color: var(--ink-soft);
       cursor: pointer;
+    }
+  .exlib-grid, .exlib-picker-list {
+      container-type: inline-size;
     }
   .exlib-grid {
       display: grid;
@@ -74,10 +78,14 @@
     }
   .exlib-card-main {
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      overflow-wrap: anywhere;
       gap: 6px;
       min-width: 0;
     }
   .exlib-card-title-btn {
+      min-height: 44px;
+      overflow-wrap: anywhere;
       padding: 0;
       border: 0;
       background: transparent;
@@ -98,6 +106,8 @@
       gap: 6px;
     }
   .exlib-tag {
+      max-width: 100%;
+      min-width: 0;
       display: inline-flex;
       align-items: center;
       gap: 4px;
@@ -123,8 +133,8 @@
   .exlib-icon-btn {
       display: inline-grid;
       place-items: center;
-      width: 40px;
-      height: 40px;
+      width: 44px;
+      height: 44px;
       border-radius: 12px;
       border: 1px solid var(--line);
       background: var(--bg-soft);
@@ -169,7 +179,7 @@
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      min-block-size: 36px;
+      min-block-size: 44px;
       padding: 4px 12px;
       border-radius: 999px;
       border: 1px solid color-mix(in oklab, var(--accent) 45%, var(--line));
@@ -185,9 +195,137 @@
       margin-top: 10px;
       gap: 6px;
     }
+  @container (max-width: 355px) {
+    .exlib-card { grid-template-columns: minmax(0, 1fr); padding: 10px 12px; gap: 6px; }
+    .exlib-actions { justify-content: flex-end; flex-wrap: wrap; }
+  }
   @media (max-width: 640px) {
     .exlib-toolbar {
-          grid-template-columns: 1fr;
+          grid-template-columns: minmax(0, 1fr);
         }
+  }
+}
+
+@layer product {
+  .exlib-screen { container: library / inline-size; gap: 12px; }
+  .exlib-sources > button { flex-basis: 0; white-space: normal; }
+  .exlib-sources [aria-pressed="true"] svg { color: var(--accent-hover); }
+  .exlib-sources .pill-count { font: var(--label); font-variant-numeric: tabular-nums; color: var(--muted); }
+  .exlib-controls { display: grid; min-width: 0; align-items: center; gap: 10px; }
+  .exlib-toolbar { grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 8px; }
+  .exlib-search, .exlib-toolbar .select-trigger, .exlib-quick {
+    min-height: 48px;
+    min-width: 0;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    color: var(--text-soft);
+    font: 560 .88rem/1.3 var(--font-body);
+  }
+  .exlib-search:focus-within { border-color: var(--accent); }
+  .exlib-search input { font: 440 1rem/1.3 var(--font-body); background: transparent; padding: 4px 0; }
+  .exlib-search-clear { flex: 0 0 44px; margin-right: -12px; background: none; }
+  .exlib-quick, .exlib-muscles > button, .exlib-reset {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    padding-inline: 12px;
+    gap: 7px;
+  }
+  .exlib-quick svg { flex: none; }
+  .exlib-muscles { display: flex; flex-wrap: wrap; gap: 4px; }
+  .exlib-muscles > button, .exlib-reset {
+    min-height: 44px;
+    min-width: 44px;
+    font: var(--label);
+    border: 1px solid transparent;
+    border-radius: 12px;
+    color: var(--text-soft);
+  }
+  .exlib-muscles > button { flex: 1 1 auto; padding: 6px 9px; background: var(--surface); }
+  .exlib-controls button:hover, .exlib-controls [aria-pressed="true"] { color: var(--text); border-color: var(--accent-line); }
+  .exlib-controls [aria-pressed="true"] { background: var(--accent-subtle); }
+  .exlib-reset { color: var(--accent-hover); }
+  .exlib-meta-row { flex-wrap: wrap; font: 670 1rem/1.25 var(--font-body); letter-spacing: -.025em; color: var(--text); min-height: 28px; }
+  .exlib-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: 14px; }
+  .exlib-grid .no-results { grid-column: 1/-1; }
+  .exlib-grid .exlib-card {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: space-between;
+    gap: 14px;
+    container: movement / inline-size;
+    background: var(--surface);
+    border-radius: 18px;
+    padding: 16px;
+  }
+  .exlib-grid .exlib-card-main { grid-template-columns: minmax(0,1fr) auto; gap: 8px 12px; }
+  .exlib-grid .wprev-silhouettes { grid-column: 2; grid-row: 1; align-self: start; }
+  .exlib-card-main > :not(.wprev-silhouettes) { grid-column: 1; }
+  .exlib-grid .exlib-card-title-btn { font: 720 1.08rem/1.22 var(--font-body); letter-spacing: -.022em; }
+  .exlib-grid .exlib-card-main .exlib-tags { grid-column: 1/-1; display: block; }
+  .exlib-tag, .exlib-tag.is-accent { display: inline; white-space: normal; background: none; padding: 0; color: var(--muted); border: none; font: 500 .8rem/1.4 var(--font-body); }
+  .exlib-tag.is-accent { color: var(--text-soft); }
+  .exlib-tag + .exlib-tag::before { content: " · "; color: var(--muted); }
+  .exlib-card-main .exlib-record {
+    grid-column: 1/-1;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    font: 470 .78rem/1.3 var(--font-body);
+    margin-top: 4px;
+    font-variant-numeric: tabular-nums;
+  }
+  .exlib-record b { display: flex; align-items: center; gap: 6px; color: var(--text); }
+  .exlib-record svg { color: var(--accent-hover); }
+  .exlib-grid .exlib-actions { justify-content: stretch; gap: 8px; flex-wrap: nowrap; }
+  .exlib-grid .exlib-icon-btn { display: inline-flex; gap: 6px; justify-content: center; font: 620 .825rem/1 var(--font-body); }
+  .exlib-grid .exlib-icon-btn:has(span) { flex: 1; width: auto; }
+  .exlib-grid .exlib-icon-btn.is-primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+  .exlib-grid .exlib-icon-btn.is-primary:hover:not(:disabled) { background: var(--accent-strong); }
+  .exlib-icon-btn.is-fav { border-color: var(--accent-line); color: var(--accent-hover); background: var(--accent-subtle); }
+  @container movement (max-width: 310px) {
+    .exlib-grid .exlib-icon-btn:first-child span { display: none; }
+    .exlib-grid .exlib-icon-btn:first-child { flex: none; width: 44px; }
+  }
+  @container movement (max-width: 268px) {
+    .exlib-grid .exlib-actions .exlib-icon-btn.is-primary span { display: none; }
+
+  }
+  @container library (max-width: 806px) {
+    .exlib-toolbar { grid-template-columns: repeat(3,minmax(0,1fr)); }
+    .exlib-search { grid-column: 1/-1; }
+    .exlib-toolbar .select-trigger, .exlib-quick { padding-inline: 8px; font-size: .79rem; }
+    .exlib-toolbar .select-trigger span { white-space: normal; }
+    .exlib-sources > button { padding-inline: 6px; gap: 6px; flex-basis: auto; }
+  }
+  @container library (max-width: 546px) {
+    .exlib-sources { display: grid; grid-template-columns: repeat(2, 1fr); }
+    .exlib-sources > button { justify-content: start; padding: 6px 10px; font-size: .84rem; }
+    .exlib-sources .pill-count { margin-left: auto; }
+    .exlib-toolbar { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; }
+    .exlib-toolbar .select-trigger { grid-column: 1/-1; min-height: 44px; padding-inline: 14px; font-size: .88rem; }
+    .exlib-quick { min-height: 44px; font-size: .78rem; padding: 4px; gap: 5px; }
+    .exlib-muscles > button { font-size: .77rem; padding-inline: 9px; }
+    .exlib-grid { gap: 10px; }
+    .exlib-grid .exlib-card { padding: 14px; gap: 10px; }
+    .exlib-grid .exlib-card-main { row-gap: 3px; }
+    .exlib-grid .exlib-card-title-btn { min-height: 44px; }
+    .exlib-meta-row { font-size: .95rem; }
+  }
+  @container library (max-width: 331px) {
+    .exlib-sources > button { padding-inline: 5px; font-size: .795rem; }
+    .exlib-sources > button svg { display: none; }
+    .exlib-muscles > button { padding-inline: 6px; }
+    .exlib-grid .exlib-card { padding: 12px; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .exlib-grid .exlib-card:nth-child(-n + 9) { animation: journal-in .25s ease-out backwards; }
+    .exlib-grid .exlib-card:nth-child(3n+2) { animation-delay: 35ms; }
+    .exlib-grid .exlib-card:nth-child(3n) { animation-delay: 70ms; }
+    .exlib-icon-btn.is-fav svg { animation: journal-in .2s ease-out; }
   }
 }

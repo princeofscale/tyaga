@@ -1,4 +1,5 @@
-import { useMemo, useState, type CSSProperties } from "react";
+import { useMemo, useState } from "react";
+import { JournalMarker } from "./JournalMarker";
 import { ProgressOverview, type WeekBucket } from "../domain/ProgressOverview";
 import { DateText } from "../domain/DateText";
 import { VolumeLabel } from "../domain/VolumeLabel";
@@ -40,29 +41,26 @@ export default function WeeklyTrendChart({ buckets }: { buckets: WeekBucket[] })
   }, [buckets]);
   if (!active) return null;
   const total = buckets.length;
+  const detailed = total <= 5;
 
   return (
     <figure className="weekly-trend" aria-label={meta.title}>
       <figcaption className="weekly-trend-head">
         <h2>{meta.title}</h2>
-        <span>Пустых недель: {empty} из {total}</span>
+        <span>
+          Пустых недель: {empty} из {total}
+        </span>
       </figcaption>
-      <div className="tel-pill-row is-wrap weekly-trend-metrics" role="group" aria-label="Показатель по неделям">
+      <div className="journal-switch weekly-trend-metrics" role="group" aria-label="Показатель по неделям">
         {METRICS.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className="tel-pill-btn"
-            aria-pressed={metric === item.id}
-            onClick={() => setMetric(item.id)}
-          >
+          <button key={item.id} type="button" aria-pressed={metric === item.id} onClick={() => setMetric(item.id)}>
+            {metric === item.id && <JournalMarker id="weekly-trend-metric" />}
             {item.label}
           </button>
         ))}
       </div>
       <div
-        className="weekly-trend-bars"
-        style={total > 100 ? ({ "--trend-gap": "0px" } as CSSProperties) : undefined}
+        className={`weekly-trend-bars${detailed ? " is-detailed" : ""}${total > 100 ? " is-dense" : ""}`}
         aria-hidden="true"
         onClick={(event) => {
           const rect = event.currentTarget.getBoundingClientRect();
@@ -76,63 +74,72 @@ export default function WeeklyTrendChart({ buckets }: { buckets: WeekBucket[] })
       >
         {buckets.map((bucket) => {
           const val = valueOf(bucket);
-          const heightPct = bucket.workouts ? Math.max(4, (val / max) * 100) : 0;
+          const selected = active.start === bucket.start;
+          const label = metric === "volume" ? VolumeLabel.short(val) : String(val);
           return (
-            <i
-              key={bucket.start}
-              className={(bucket.workouts ? "" : "empty") + (active.start === bucket.start ? " is-selected" : "")}
-              style={bucket.workouts ? { height: `${heightPct}%` } : undefined}
-              onClick={(event) => {
-                event.stopPropagation();
-                setSelectedStart(bucket.start);
-              }}
-            />
+            <div className={selected ? "trend-slot is-selected" : "trend-slot"} key={bucket.start}>
+              <i className={val ? "" : "empty"} style={{ height: val ? `${(val / max) * 100}%` : "3px" }}>
+                {detailed && <b>{label}</b>}
+              </i>
+              {detailed && <span>{DateText.dayInYear(bucket.from, bucket.from.slice(0, 4))}</span>}
+            </div>
           );
         })}
       </div>
-      <div className="weekly-trend-axis" aria-hidden="true">
-        {axis.map((label) => {
-          const pct = (label.index / total) * 100;
-          return (
-            <span
-              key={label.index}
-              style={{
-                left: `${pct}%`,
-                ...(pct > 84 ? { transform: "translateX(-100%)" } : undefined),
-              }}
-            >
-              {label.text.slice(0, 3)}
-            </span>
-          );
-        })}
-      </div>
-      <div className="weekly-trend-years" aria-hidden="true">
-        {years.map((year) => {
-          const pct = (year.index / total) * 100;
-          return (
-            <span
-              key={year.text}
-              style={{
-                left: `${pct}%`,
-                ...(pct > 84 ? { transform: "translateX(-100%)" } : undefined),
-              }}
-            >
-              {year.text}
-            </span>
-          );
-        })}
-      </div>
+      {!detailed && (
+        <>
+          <div className="weekly-trend-axis" aria-hidden="true">
+            {axis.map((label) => {
+              const pct = (label.index / total) * 100;
+              return (
+                <span
+                  key={label.index}
+                  style={{
+                    left: `${pct}%`,
+                    ...(pct > 84 ? { transform: "translateX(-100%)" } : undefined),
+                  }}
+                >
+                  {label.text.slice(0, 3)}
+                </span>
+              );
+            })}
+          </div>
+          <div className="weekly-trend-years" aria-hidden="true">
+            {years.map((year) => {
+              const pct = (year.index / total) * 100;
+              return (
+                <span
+                  key={year.text}
+                  style={{
+                    left: `${pct}%`,
+                    ...(pct > 84 ? { transform: "translateX(-100%)" } : undefined),
+                  }}
+                >
+                  {year.text}
+                </span>
+              );
+            })}
+          </div>
+        </>
+      )}
       <div className="weekly-trend-detail">
         <label>
-          Неделя на графике
+          <span className="sr-only">Неделя на графике</span>
           <select value={active.start} onChange={(event) => setSelectedStart(event.target.value)}>
-            {buckets.map((bucket) => <option key={bucket.start} value={bucket.start}>{weekLabel(bucket)}</option>)}
+            {buckets.map((bucket) => (
+              <option key={bucket.start} value={bucket.start}>
+                {weekLabel(bucket)}
+              </option>
+            ))}
           </select>
         </label>
-        <output>
+        <output className="journal-in" key={active.start}>
           {active.workouts
-            ? quantity(active.workouts, "тренировка", "тренировки", "тренировок") + " · "
-              + quantity(active.sets, "подход", "подхода", "подходов") + " · тоннаж: " + VolumeLabel.short(active.volumeKg)
+            ? quantity(active.workouts, "тренировка", "тренировки", "тренировок") +
+              " · " +
+              quantity(active.sets, "подход", "подхода", "подходов") +
+              " · " +
+              (active.volumeKg ? VolumeLabel.kilograms(active.volumeKg) : "тоннаж: —")
             : "Нет тренировок"}
         </output>
       </div>

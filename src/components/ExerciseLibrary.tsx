@@ -10,7 +10,7 @@ import {
   Plus,
   Search,
   ShieldCheck,
-  Sparkles,
+  ScanLine,
   Star,
   Trophy,
   X,
@@ -19,8 +19,11 @@ import Select from "./Select";
 import Modal from "./Modal";
 import BiomechanicalAgentPanel from "./BiomechanicalAgentPanel";
 import { MUSCLES, exerciseCatalog, fmt, type Exercise, type Workout } from "../lib/model";
+import { PersonalRecordsCalculator } from "../domain/PersonalRecords";
 import { DeloadEngine } from "../domain/DeloadEngine";
-import { OneRepMaxFormulas } from "../domain/OneRepMaxFormulas";
+import { DateText } from "../domain/DateText";
+import { TargetMuscles } from "./MiniBodySilhouette";
+import { JournalMarker } from "./JournalMarker";
 import { WGER_ZONES } from "../domain/WgerExercise";
 import { matchesExerciseSearch, matchesSearch } from "../lib/search";
 import { ExerciseSearchRank } from "../domain/ExerciseSearchRank";
@@ -146,6 +149,7 @@ function LibraryContent({
   startMarking = false,
   catalogGaps = [],
   workouts = [],
+  timeZone,
 }: {
   picker?: boolean;
   accountId?: string;
@@ -163,6 +167,7 @@ function LibraryContent({
   startMarking?: boolean;
   catalogGaps?: Exercise[];
   workouts?: Workout[];
+  timeZone?: string;
 }) {
   const [source, setSource] = useState<"tyaga" | "wger" | "personal" | "favorites">(
     startMarking ? "personal" : "tyaga",
@@ -184,31 +189,17 @@ function LibraryContent({
   const [page, setPage] = useState(1);
 
   const historyStats = useMemo(() => {
-    const map = new Map<string, { bestE1rm: number; lastWeight: number; lastReps: number }>();
-    for (const w of workouts) {
-      if (DeloadEngine.isDeloadName(w.name)) continue;
-      for (const ex of w.exercises) {
-        let best = map.get(ex.exerciseId)?.bestE1rm ?? 0;
-        let lastWeight = map.get(ex.exerciseId)?.lastWeight ?? 0;
-        let lastReps = map.get(ex.exerciseId)?.lastReps ?? 0;
-        for (const s of ex.sets) {
-          if (!s.done || s.warmup || s.weight <= 0 || s.reps < 1) continue;
-          if (lastWeight === 0) {
-            lastWeight = s.weight;
-            lastReps = s.reps;
-          }
-          if (s.reps <= 12) {
-            const est = OneRepMaxFormulas.round(OneRepMaxFormulas.epley(s.weight, s.reps));
-            if (est > best) best = est;
-          }
-        }
-        if (best > 0 || lastWeight > 0) {
-          map.set(ex.exerciseId, { bestE1rm: best, lastWeight, lastReps });
-        }
-      }
+    const map = new Map<string, { bestE1rm: number; lastTrained: string }>();
+    // Records distinguish execution variants. A card covers all variants of the movement.
+    for (const record of new PersonalRecordsCalculator(workouts).calculateRecords(timeZone)) {
+      const previous = map.get(record.exerciseId);
+      map.set(record.exerciseId, {
+        bestE1rm: Math.max(previous?.bestE1rm ?? 0, record.bestE1rm?.e1rm ?? 0),
+        lastTrained: previous && previous.lastTrained > record.lastTrained ? previous.lastTrained : record.lastTrained,
+      });
     }
     return map;
-  }, [workouts]);
+  }, [workouts, timeZone]);
 
   useEffect(() => {
     const id = setTimeout(() => setDebounced(search), 200);
@@ -350,152 +341,153 @@ function LibraryContent({
   return (
     <div className={`exlib-screen exercise-library ${picker ? "is-picker" : ""}`}>
       {/* Вкладки каталога */}
-      <div className="tel-pill-row" role="group" aria-label="Каталог упражнений">
+      <div className="journal-switch exlib-sources" role="group" aria-label="Каталог упражнений">
         <button
           type="button"
-          className={`tel-pill-btn${source === "tyaga" ? " active" : ""}`}
           aria-pressed={source === "tyaga"}
           onClick={() => {
             setSource("tyaga");
             setPage(1);
           }}
         >
-          <Dumbbell size={15} aria-hidden="true" />
+          {source === "tyaga" && <JournalMarker id={picker ? "picker-source" : "library-source"} />}
+          <Dumbbell size={16} aria-hidden="true" />
           Основные <span className="pill-count">{curatedTotal}</span>
         </button>
         <button
           type="button"
-          className={`tel-pill-btn${source === "wger" ? " active" : ""}`}
           aria-pressed={source === "wger"}
           onClick={() => {
             setSource("wger");
             setPage(1);
           }}
         >
-          <Database size={15} aria-hidden="true" />
-          Вся база <span className="pill-count">{query.data?.catalogTotal ?? 918}</span>
+          {source === "wger" && <JournalMarker id={picker ? "picker-source" : "library-source"} />}
+          <Database size={16} aria-hidden="true" />
+          Вся база {query.data?.catalogTotal != null && <span className="pill-count">{query.data.catalogTotal}</span>}
         </button>
         <button
           type="button"
-          className={`tel-pill-btn${source === "personal" ? " active" : ""}`}
           aria-pressed={source === "personal"}
           onClick={() => setSource("personal")}
         >
-          <Pencil size={15} aria-hidden="true" />
+          {source === "personal" && <JournalMarker id={picker ? "picker-source" : "library-source"} />}
+          <Pencil size={16} aria-hidden="true" />
           Мои <span className="pill-count">{personal.length}</span>
         </button>
         <button
           type="button"
-          className={`tel-pill-btn${source === "favorites" ? " active" : ""}`}
           aria-pressed={source === "favorites"}
           onClick={() => setSource("favorites")}
         >
-          <Star size={15} aria-hidden="true" />
+          {source === "favorites" && <JournalMarker id={picker ? "picker-source" : "library-source"} />}
+          <Star size={16} aria-hidden="true" />
           Избранное <span className="pill-count">{favorites.length}</span>
         </button>
       </div>
 
       {/* Поиск + оборудование */}
-      <div className="exlib-toolbar">
-        <div className="exlib-search">
-          <Search size={17} aria-hidden="true" />
-          <input
-            aria-label="Поиск упражнений"
-            placeholder="Найти упражнение…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
+      <div className="exlib-controls">
+        <div className="exlib-toolbar">
+          <div className="exlib-search">
+            <Search size={17} aria-hidden="true" />
+            <input
+              aria-label="Поиск упражнений"
+              placeholder="Найти упражнение…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            {search ? (
+              <button
+                type="button"
+                className="exlib-search-clear"
+                aria-label="Очистить поиск"
+                onClick={() => setSearch("")}
+              >
+                <X size={14} aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
+          <Select
+            aria-label="Оборудование упражнений"
+            value={equipment}
+            onChange={setEquipment}
+            options={[
+              { value: "all", label: "Всё оборудование" },
+              { value: "dumbbells", label: "Гантели" },
+              { value: "bodyweight", label: "Вес тела" },
+            ]}
           />
-          {search ? (
-            <button
-              type="button"
-              className="exlib-search-clear"
-              aria-label="Очистить поиск"
-              onClick={() => setSearch("")}
-            >
-              <X size={14} aria-hidden="true" />
-            </button>
-          ) : null}
-        </div>
-        <Select
-          aria-label="Оборудование упражнений"
-          value={equipment}
-          onChange={setEquipment}
-          options={[
-            { value: "all", label: "Всё оборудование" },
-            { value: "dumbbells", label: "Гантели" },
-            { value: "bodyweight", label: "Вес тела" },
-          ]}
-        />
-        <button
-          type="button"
-          className={`tel-pill-btn exlib-spine-btn${spineFriendly ? " active" : ""}`}
-          aria-pressed={spineFriendly}
-          onClick={() => setSpineFriendly((v) => !v)}
-          title="Показать только упражнения с низкой осевой нагрузкой на поясницу"
-        >
-          <ShieldCheck size={14} aria-hidden="true" />
-          Щадящие поясницу
-        </button>
-        <button
-          type="button"
-          className="tel-pill-btn exlib-spine-btn exlib-agent-btn"
-          onClick={() => setAgentOpen(true)}
-          title="Разобрать любой тренажёр или технику с помощью ИИ-агента биомеханики"
-        >
-          <Sparkles size={14} aria-hidden="true" />
-          ИИ-разбор тренажёра
-        </button>
-      </div>
-      {agentOpen ? (
-        <Modal title="ИИ-агент разметки мышц" onClose={() => setAgentOpen(false)}>
-          <BiomechanicalAgentPanel accountId={accountId} initialQuery={search} />
-        </Modal>
-      ) : null}
-
-      {/* Мышечные группы */}
-      <div className="tel-pill-row" role="group" aria-label="Мышечная группа">
-        {[{ id: "all", short: "Все" }, ...MUSCLES].map((m) => (
           <button
-            key={m.id}
             type="button"
-            className={`tel-pill-btn${muscle === m.id ? " active" : ""}`}
-            aria-pressed={muscle === m.id}
-            onClick={() => setMuscle(m.id)}
+            className="exlib-quick"
+            aria-pressed={spineFriendly}
+            onClick={() => setSpineFriendly((v) => !v)}
+            title="Показать только упражнения с низкой осевой нагрузкой на поясницу"
           >
-            {m.short}
+            <ShieldCheck size={17} aria-hidden="true" />
+            Щадящие поясницу
           </button>
-        ))}
-      </div>
+          <button
+            type="button"
+            className="exlib-quick"
+            onClick={() => setAgentOpen(true)}
+            aria-label="Разбор техники и тренажёра с ИИ"
+            title="Разбор техники и тренажёра с ИИ"
+          >
+            <ScanLine size={17} aria-hidden="true" />
+            Разбор техники
+          </button>
+        </div>
+        {agentOpen ? (
+          <Modal title="ИИ-агент разметки мышц" onClose={() => setAgentOpen(false)}>
+            <BiomechanicalAgentPanel accountId={accountId} initialQuery={search} />
+          </Modal>
+        ) : null}
 
-      {(muscle === "chest" || muscle === "shoulders") && (
-        <div className="tel-pill-row" role="group" aria-label="Фильтр по пучкам мышц">
-          {[
-            { id: "all", label: "Все пучки" },
-            ...(muscle === "chest"
-              ? [
-                  { id: "chest-upper", label: "Верх груди" },
-                  { id: "chest-mid", label: "Середина груди" },
-                  { id: "chest-lower", label: "Низ груди" },
-                ]
-              : [
-                  { id: "deltoid-anterior", label: "Передняя дельта" },
-                  { id: "deltoid-middle", label: "Средняя дельта" },
-                  { id: "deltoid-posterior", label: "Задняя дельта" },
-                ]),
-          ].map((sub) => (
+        {/* Мышечные группы */}
+        <div className="exlib-muscles" role="group" aria-label="Мышечная группа">
+          {[{ id: "all", short: "Все" }, ...MUSCLES].map((m) => (
             <button
-              key={sub.id}
+              key={m.id}
               type="button"
-              className={`tel-pill-btn${subheadFilter === sub.id ? " active" : ""}`}
-              aria-pressed={subheadFilter === sub.id}
-              onClick={() => setSubheadFilter(sub.id)}
+              aria-pressed={muscle === m.id}
+              onClick={() => setMuscle(m.id)}
             >
-              {sub.label}
+              {m.short}
             </button>
           ))}
         </div>
-      )}
 
+        {(muscle === "chest" || muscle === "shoulders") && (
+          <div className="exlib-muscles journal-in" role="group" aria-label="Фильтр по пучкам мышц">
+            {[
+              { id: "all", label: "Все пучки" },
+              ...(muscle === "chest"
+                ? [
+                    { id: "chest-upper", label: "Верх груди" },
+                    { id: "chest-mid", label: "Середина груди" },
+                    { id: "chest-lower", label: "Низ груди" },
+                  ]
+                : [
+                    { id: "deltoid-anterior", label: "Передняя дельта" },
+                    { id: "deltoid-middle", label: "Средняя дельта" },
+                    { id: "deltoid-posterior", label: "Задняя дельта" },
+                  ]),
+            ].map((sub) => (
+              <button
+                key={sub.id}
+                type="button"
+                aria-pressed={subheadFilter === sub.id}
+                onClick={() => setSubheadFilter(sub.id)}
+              >
+                {sub.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+      </div>
       {/* Действия раздела «Мои» */}
       {source === "personal" && (onCreate || showBulkControl) ? (
         <div className="tel-card-head">
@@ -666,8 +658,19 @@ function LibraryContent({
       ) : (
         <>
           <div className="exlib-meta-row">
-            <span>{quantity(count, "упражнение", "упражнения", "упражнений")}</span>
-            {onCreate && source !== "personal" && (picker || search.trim()) ? (
+            <span aria-live="polite">{quantity(exercises.length, "упражнение", "упражнения", "упражнений")}{source === "wger" && count > 24 ? " на странице" : ""}</span>
+            {(search || muscle !== "all" || equipment !== "all" || spineFriendly) && (
+              <button type="button" className="exlib-reset" onClick={() => {
+                setSearch("");
+                setMuscle("all");
+                setEquipment("all");
+                setSpineFriendly(false);
+                setPage(1);
+              }}>
+                <X size={15} aria-hidden="true" /> Сбросить
+              </button>
+            )}
+            {onCreate && exercises.length > 0 && source !== "personal" && (picker || search.trim()) ? (
               <button
                 type="button"
                 className="exlib-create-inline"
@@ -687,14 +690,17 @@ function LibraryContent({
             {exercises.map((e) => {
               const added = selectedIds.includes(e.id);
               const isFav = favorites.includes(e.id);
+              const record = historyStats.get(e.id);
+              const primary = MuscleParticipation.primaryLabel(e);
               const muscleLabels = zones(e)
                 .slice(0, 2)
-                .map((z) => MUSCLES.find((m) => m.id === z)?.short)
+                .map<string | undefined>((z) => MUSCLES.find((m) => m.id === z)?.short)
                 .filter(Boolean);
 
               return (
                 <article key={e.id} data-exercise-id={e.id} className="exlib-card">
                   <div className="exlib-card-main">
+                    {!picker && <TargetMuscles exercises={[e]} />}
                     {source === "personal" && bulk && onMarked ? (
                       <label className="bulk-check">
                         <input
@@ -713,25 +719,22 @@ function LibraryContent({
                       {e.name}
                     </button>
                     <div className="exlib-tags">
+                      {primary && !muscleLabels.includes(primary) && (
+                        <span className="exlib-tag is-accent">{primary}</span>
+                      )}
                       {muscleLabels.map((mName) => (
                         <span key={mName} className="exlib-tag is-accent">
                           {mName}
                         </span>
                       ))}
                       <span className="exlib-tag">{equipmentLabel(e.equipment)}</span>
-                      {(() => {
-                        const st = historyStats.get(e.id);
-                        if (!st) return null;
-                        return (
-                          <span className="exlib-tag is-pr">
-                            <Trophy size={11} aria-hidden="true" />
-                            {st.bestE1rm > 0
-                              ? `1ПМ ${fmt(st.bestE1rm)} кг`
-                              : `${fmt(st.lastWeight)} кг × ${st.lastReps}`}
-                          </span>
-                        );
-                      })()}
                     </div>
+                    {record && (
+                      <div className="exlib-record">
+                        {record.bestE1rm > 0 && <b><Trophy size={14} aria-hidden="true" />1ПМ ≈ {fmt(record.bestE1rm)} кг</b>}
+                        <span>В журнале · {DateText.day(record.lastTrained)}</span>
+                      </div>
+                    )}
                   </div>
 
                   <div className="exlib-actions">
@@ -742,7 +745,8 @@ function LibraryContent({
                       title="Техника и мышцы"
                       onClick={() => onDetail(e.id)}
                     >
-                      <Info size={16} aria-hidden="true" />
+                      <Info size={17} aria-hidden="true" />
+                      {!picker && <span>Техника</span>}
                     </button>
                     {onFavorite ? (
                       <button
@@ -773,6 +777,7 @@ function LibraryContent({
                       onClick={() => onAdd(e.id)}
                     >
                       {added ? <Check size={17} aria-hidden="true" /> : <Plus size={17} aria-hidden="true" />}
+                      {!picker && <span>{added ? "Добавлено" : "Добавить"}</span>}
                     </button>
                   </div>
                 </article>

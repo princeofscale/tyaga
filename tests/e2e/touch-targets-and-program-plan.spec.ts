@@ -154,13 +154,13 @@ for (const size of SIZES) {
     if (SHOTS) await page.locator(".heatmap-panel").screenshot({ path: `${SHOTS}/Календарь-${size.width}.png` });
   });
 
-  test(`R07-REQ03: «Не участвую», «Не смогу» и «Удалить» — высота не меньше 44, между кнопками не меньше 8 px ${size.width}×${size.height}`, async ({ page }) => {
+  test(`R07-REQ03: Управление заявками и друзьями — высота не меньше 44, между кнопками не меньше 8 px ${size.width}×${size.height}`, async ({ page }) => {
     await page.setViewportSize(size);
     await round01Fixture(page);
     await mockFriends(page);
     await page.reload();
     await nav(page, "Друзья").click();
-    const names = ["Не участвую", "Не смогу", "Удалить", "Моя карточка прогресса"];
+    const names = ["^Принять$", "Отклонить заявку:", "Удалить друга:", "Тренировки друга:"];
     for (const name of names) {
       const btn = page.getByRole("button", { name: new RegExp(name) }).first();
       await btn.scrollIntoViewIfNeeded();
@@ -172,8 +172,8 @@ for (const size of SIZES) {
       const all = [...document.querySelectorAll("main button, main a")].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
       const result: { text: string; gap: number }[] = [];
       for (const el of all) {
-        const text = (el as HTMLElement).innerText.trim();
-        if (!/^(Не участвую|Не смогу|Удалить)$/.test(text)) continue;
+        const text = el.getAttribute("aria-label") || (el as HTMLElement).innerText.trim();
+        if (!/^(Принять$|Отклонить заявку:|Удалить друга:|Тренировки друга:)/.test(text)) continue;
         const a = el.getBoundingClientRect();
         let min = Infinity;
         for (const other of all) {
@@ -187,7 +187,7 @@ for (const size of SIZES) {
       }
       return result;
     });
-    expect(gaps.length).toBeGreaterThanOrEqual(3);
+    expect(gaps.length).toBeGreaterThanOrEqual(6);
     for (const g of gaps) expect(g.gap, `${g.text}: отступ до соседней кнопки`).toBeGreaterThanOrEqual(8);
     expect(await overflow(page)).toBeLessThanOrEqual(1);
   });
@@ -237,12 +237,12 @@ test("R07-REQ01: конкретные повторы → «3 × 10 · 60 кг»"
   await expect(page.locator(".set-row .set-kind.normal")).toHaveCount(3);
 });
 
-test("R07-REQ02: «рабочих подходов» склоняется в ленте друзей и встречах", async ({ page }) => {
+test("R07-REQ02: «рабочих подходов» склоняется в ленте друзей", async ({ page }) => {
   await round01Fixture(page);
   await mockFriends(page);
   await page.reload();
   await nav(page, "Друзья").click();
-  const feed = page.locator(".friends-feed");
+  const feed = page.locator(".friends-feed-list");
   await expect(feed).toBeVisible();
   const body = (await page.locator("main").innerText()).replace(/\s+/g, " ");
   for (const phrase of ["18 рабочих подходов", "14 рабочих подходов", "21 рабочий подход", "2 рабочих подхода", "25 рабочих подходов", "1 рабочий подход"])
@@ -521,9 +521,10 @@ for (const size of SIZES) {
     if (bottomNav.wide.length || bottomNav.overlaps.length) problems.push(`Нижняя навигация: ${JSON.stringify(bottomNav)}`);
     // «Прогресс» → «Зал личных рекордов»: плашки не сжаты, высота 44, зазор ≥ 8, ряд прокручивается
     await nav(page, "Прогресс").click();
-    const row = page.locator(".pr-filter-chips").first();
+    await page.getByRole("tab", { name: "Рекорды", exact: true }).click();
+    const row = page.getByRole("group", { name: "Фильтр рекордов по мышцам" });
     await row.scrollIntoViewIfNeeded();
-    const chips = await row.locator(".filter-chip").evaluateAll((els) =>
+    const chips = await row.getByRole("button").evaluateAll((els) =>
       els.map((el) => { const r = el.getBoundingClientRect(); return { text: (el as HTMLElement).innerText.trim(), l: r.left, r: r.right, h: r.height, w: r.width, sw: el.scrollWidth, cw: el.clientWidth }; }));
     expect(chips.length).toBeGreaterThanOrEqual(6);
     for (const c of chips) {

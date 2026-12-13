@@ -1,0 +1,116 @@
+@layer product {
+  .programs-ledger { gap: var(--section-gap); }
+  .page-content[data-view="programs"] .programs-ledger > .screen-head { margin: 0; }
+  .programs-ledger :is(.program-week-head, .section-heading) h2 {
+    font: var(--panel-title);
+    letter-spacing: -.032em;
+  }
+  .program-planner, .routine-card, .starter-plans {
+    padding: var(--panel-pad);
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    background: var(--surface);
+  }
+  .program-week-head { gap: 12px 22px; }
+  .program-week-controls { margin-inline-start: auto; }
+  .program-week-controls button { border-radius: 11px; }
+  .program-week-controls button[aria-current] { color: var(--text); background: var(--surface-2); }
+  .program-week-range { font: var(--label); }
+  .plan-completion { display: flex; align-items: center; gap: 10px; font-size: .76rem; color: var(--muted); }
+  .plan-completion b { display: block; font-size: 1.16rem; color: var(--text); font-variant-numeric: tabular-nums; }
+  .plan-completion svg { fill: none; stroke: var(--line-strong); stroke-width: 4; transform: rotate(-90deg); }
+  .plan-completion svg circle + circle { stroke: var(--accent); stroke-linecap: round; }
+  .program-week { border: none; gap: 4px; }
+  .program-day { border-radius: 13px; padding: 6px; gap: 6px; }
+  .program-day + .program-day { border: none; }
+  .program-day:not(.is-rest) { background: var(--surface-2); }
+  .program-day-label { padding: 5px 3px; gap: 3px; border-radius: 10px; font-family: var(--font-body); }
+  .program-day-label b { font: 730 1.2rem/1.1 var(--font-body); letter-spacing: -.03em; }
+  .program-day.today { background: var(--accent-subtle); box-shadow: inset 0 0 0 1px var(--accent-line); }
+  .program-day.today::before { content: none; }
+  .program-day.today .program-day-label { background: var(--accent); color: var(--on-accent); }
+  .program-day.today .program-day-label b { color: inherit; }
+  .day-session { padding: 5px 6px; border-radius: 10px; text-wrap: pretty; }
+  .day-session.is-start { background: none; border-color: transparent; }
+  .day-session.is-start:hover { background: var(--accent-subtle); }
+  .day-session.completed small, .day-session.completed svg, .day-recorded svg { color: var(--success); }
+  .day-session.is-start .day-play, .day-session.is-start .day-play svg { color: var(--accent-hover); font-weight: 720; }
+  .day-session b { font-size: .92rem; letter-spacing: -.012em; }
+  .day-recorded svg { flex: none; }
+  .day-session small, .day-recorded, .rest-day { font-size: .8rem; }
+  .calendar-adjust { justify-self: end; }
+  .calendar-adjust:hover { background: var(--bg); }
+  .routine-grid { gap: var(--section-gap); grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); }
+  .routine-card { gap: 12px; padding: clamp(14px, 1.5vw, 20px); container: routine / inline-size; }
+  .routine-card-top { grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; }
+  .routine-card-top button { grid-column: 3; align-self: start; }
+  .routine-days { display: flex; align-items: center; gap: 6px; font: 640 .8rem/1.35 var(--font-body); color: var(--accent-hover); }
+  .routine-days svg { flex-shrink: 0; }
+  .routine-card h3 { font: 750 1.35rem/1.12 var(--font-body); letter-spacing: -.03em; }
+  .routine-number {
+    align-self: start;
+    font: 620 .78rem/1.5 var(--font-body);
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+  }
+  .routine-exercise-names li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: baseline; gap: 9px; padding: 10px 0; font-size: .86rem; }
+  .routine-exercise-names b { white-space: normal; font: 630 .85rem/1.4 var(--font-body); font-variant-numeric: tabular-nums; color: var(--text); }
+  .routine-exercise-names .routine-extra { display: block; padding: 0; }
+  .routine-extra button { display: flex; align-items: center; min-height: 44px; gap: 8px; color: var(--accent-hover); font-weight: 600; }
+  .routine-extra button[aria-expanded="true"] svg { transform: rotate(180deg); }
+  .routine-summary { color: var(--text-soft); font-size: .82rem; }
+  .routine-weight-notes { line-height: 1.48; font-size: .8rem; margin-top: auto; }
+  .routine-card-actions { margin-top: 0; padding-top: 4px; }
+  .routine-card-actions .button.routine-start { flex: 1 1 108px; font-size: .87rem; background: var(--surface-2); color: var(--text); }
+  .routine-start svg { color: var(--accent-hover); }
+  .routine-card-actions .button.routine-start:hover { border-color: var(--accent-line); background: var(--accent-subtle); }
+  .starter-grid { gap: 8px; }
+  .starter-card { padding: 12px; background: var(--surface-2); border: 1px solid transparent; border-radius: 12px; }
+  .starter-card:hover:not(:disabled) { border-color: var(--accent-line); background: var(--bg); }
+  .starter-card b { font-size: .925rem; }
+  .starter-card svg { color: var(--accent-hover); }
+  @container programs-ledger (min-width: 58rem) {
+    .program-week { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+    .program-day { grid-template-columns: 1fr; align-items: start; grid-template-rows: auto 1fr; padding: 7px; }
+    .program-day-label { display: flex; justify-content: space-between; padding: 7px; font-size: .84rem; }
+    .program-day.is-rest { background: var(--bg); }
+    .program-day-sessions { align-self: stretch; }
+    .calendar-slot.adjustable { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr auto; gap: 0; }
+    .day-session { align-content: start; line-height: 1.3; }
+    .day-session b { font-size: .87rem; }
+    .day-session small { font-size: .76rem; }
+    .calendar-adjust { border-color: var(--line); }
+    .program-day-sessions :is(.rest-day,.day-recorded) { align-self: start; }
+  }
+  @container programs-ledger (max-width: 57.99rem) {
+    .program-week { gap: 5px; }
+    .program-day { grid-template-columns: minmax(42px, 10%) minmax(0,1fr); }
+    .program-day.is-rest:not(.today) { padding-block: 0; }
+    .day-session.is-start { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+    .day-session.is-start .day-play { grid-column: 2; grid-row: 1/3; }
+    .day-session.is-start :not(.day-play) { grid-column: 1; }
+  }
+  @container programs-ledger (max-width: 585px) {
+    .program-week-head { gap: 10px; }
+    .plan-completion { margin-left: auto; gap: 6px; font-size: .72rem; }
+    .program-week-controls { width: 100%; gap: 6px; }
+    .program-week-controls button:nth-child(2) { flex: 1; }
+    .day-session.is-start { display: grid; grid-template-columns: minmax(0, 1fr); }
+    .day-session.is-start .day-play { grid-column: auto; grid-row: auto; }
+    .program-planner { padding: 14px 10px 10px; }
+    .program-week-head { padding-inline: 5px; margin-bottom: 12px; }
+    .program-day { gap: 2px; }
+  }
+  @container programs-ledger (max-width: 330px) {
+    .plan-completion svg { display: none; }
+    .plan-completion { margin-left: 0; }
+  }
+  @container routine (max-width: 267px) {
+    .routine-card-top .wprev-silhouettes { display: none; }
+    .routine-card-actions .button.routine-start { flex-basis: 100%; }
+  }
+  @media (max-width: 545px) {
+    .routine-heading-actions .button { padding: 0 12px; }
+    .routine-heading-actions .create-kind { display: none; }
+  }
+}

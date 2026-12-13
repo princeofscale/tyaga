@@ -61,9 +61,12 @@ export default function StrengthTotalCard({ summary, bodyMassKg, onOpenLift }: P
     <section className="total-card" aria-label="Силовой тотал">
       <div className="total-card-head">
         <div className="total-hero">
+          <h2 className="total-title">
+            <Trophy size={18} aria-hidden="true" />
+            {simulating ? "Симулятор тотала" : "Силовой тотал"}
+          </h2>
           <span className="total-eyebrow">
-            <Trophy size={14} aria-hidden="true" />
-            {simulating ? "Симулятор тотала · Присед + Жим + Тяга" : "Тотал · Присед + Жим + Тяга"}
+            {simulating ? "Присед + жим + тяга" : `Лучшие 1ПМ за всё время · ${summary.countedLifts} из 3`}
           </span>
           <div className="total-value-row">
             <strong className="total-number">

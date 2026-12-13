@@ -15,6 +15,7 @@ import {
   type MuscleLoad,
   type Workout,
 } from "../lib/model";
+import { quantity } from "../lib/quantity";
 import { CHEST_HEADS, DELTOID_HEADS } from "../data/muscles";
 import "../styles/progress.css";
 
@@ -222,7 +223,7 @@ export default function AnatomyExplorer({
                       <button
                         key={head.id}
                         type="button"
-                        className={`anat-head-btn${isSelected ? " is-active" : ""}`}
+                        className={`head-card anat-head-btn${isSelected ? " is-active" : ""}`}
                         onClick={() => {
                           if (head.part) setPart(head.part);
                         }}
@@ -233,7 +234,7 @@ export default function AnatomyExplorer({
                             {head.name}
                           </span>
                           <span className="anat-head-count">
-                            {head.direct} прям.{head.assisting > 0 ? ` · +${head.assisting}` : ""}
+                            {quantity(head.direct, "прямой", "прямых", "прямых")}{head.assisting > 0 ? ` · +${head.assisting}` : ""}
                           </span>
                         </div>
                         <div className="anat-head-bar" aria-hidden="true">
@@ -273,7 +274,7 @@ export default function AnatomyExplorer({
               </button>
             </div>
             {related.length > 0 ? (
-              <div className="anat-ex-list">
+              <div className="anat-ex-list anatomy-recommendations">
                 {related.map((e) => (
                   <button
                     key={e.id}

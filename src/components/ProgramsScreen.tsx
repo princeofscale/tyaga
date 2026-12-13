@@ -411,7 +411,22 @@ export default function ProgramsScreen(props: Props) {
       return { ...r, exercises };
     });
   return (
-    <div className="programs-screen programs-ledger">
+    <div className="programs-screen programs-ledger journal-in">
+      <header className="screen-head">
+        <h1>Программы</h1>
+        <div className="routine-heading-actions">
+          <m.button
+            type="button"
+            className="button primary"
+            aria-label="Создать программу"
+            whileTap={reduceMotion ? undefined : { scale: 0.98 }}
+            onClick={() => open({ ...TrainingProgram.empty(), name: "" })}
+          >
+            <Plus size={18} aria-hidden="true" />
+            <span>Создать<span className="create-kind"> программу</span></span>
+          </m.button>
+        </div>
+      </header>
       {props.deload ? (
         <div className="deload-active-banner" role="status">
           <span>
@@ -425,21 +440,23 @@ export default function ProgramsScreen(props: Props) {
           ) : null}
         </div>
       ) : null}
-      <ProgramWeek
-        routines={props.routines}
-        workouts={props.workouts}
-        today={today}
-        notice={calendarNotice}
-        headingRef={calendarHeading}
-        onAdjust={editOccurrence}
-        onEdit={open}
-        onPreviewDay={(r, date) => {
-          setPreviewMuscle(null);
-          setPreviewTarget({ routine: r, date });
-        }}
-        onStart={props.onStart}
-        onOpenWorkout={props.onOpenWorkout}
-      />
+      {props.routines.length > 0 && (
+        <ProgramWeek
+          routines={props.routines}
+          workouts={props.workouts}
+          today={today}
+          notice={calendarNotice}
+          headingRef={calendarHeading}
+          onAdjust={editOccurrence}
+          onEdit={open}
+          onPreviewDay={(r, date) => {
+            setPreviewMuscle(null);
+            setPreviewTarget({ routine: r, date });
+          }}
+          onStart={props.onStart}
+          onOpenWorkout={props.onOpenWorkout}
+        />
+      )}
       {adjustment ? (
         <ScheduleOccurrenceModal
           name={adjustment.routine.name}
@@ -462,17 +479,6 @@ export default function ProgramsScreen(props: Props) {
       <section className="program-library" aria-labelledby="saved-programs-title">
         <header className="section-heading routine-heading">
           <h2 id="saved-programs-title">Сохранённые программы</h2>
-          <div className="routine-heading-actions">
-            <m.button
-              type="button"
-              className="button primary"
-              whileTap={reduceMotion ? undefined : { scale: 0.98 }}
-              onClick={() => open({ ...TrainingProgram.empty(), name: "" })}
-            >
-              <Plus size={18} aria-hidden="true" />
-              Создать программу
-            </m.button>
-          </div>
         </header>
         {error && !editor && !deleting && !deletingGroup ? <p className="error-banner" role="alert">{error}</p> : null}
         {notice && !editor ? <p className="progression-note laid-notice" role="status">{notice}</p> : null}

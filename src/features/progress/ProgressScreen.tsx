@@ -1,5 +1,5 @@
 import { Suspense, useMemo, useState } from "react";
-import { m } from "motion/react";
+import { JournalMarker } from "../../components/JournalMarker";
 import {
   ChevronLeft,
   ChevronRight,
@@ -158,7 +158,7 @@ export default function ProgressScreen({
           </button>
         </div>
       </header>
-      <div className="tabs progress-tabs" role="tablist" aria-label="Раздел прогресса">
+      <div className="journal-switch progress-tabs" role="tablist" aria-label="Раздел прогресса">
         {(
           [
             ["analytics", "Обзор"],
@@ -201,14 +201,7 @@ export default function ProgressScreen({
                 tabs[next].focus();
               }}
             >
-              {selected ? (
-                <m.span
-                  layoutId="progress-active-tab"
-                  className="progress-tab-pill"
-                  aria-hidden="true"
-                  transition={{ type: "spring", stiffness: 460, damping: 36 }}
-                />
-              ) : null}
+              {selected && <JournalMarker id="progress-active-tab" />}
               <span className="progress-tab-label">{label}</span>
             </button>
           );

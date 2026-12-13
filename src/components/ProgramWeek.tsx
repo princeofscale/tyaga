@@ -23,7 +23,16 @@ interface ProgramWeekProps {
 }
 
 export default function ProgramWeek({
-  routines, workouts, today, notice, headingRef, onAdjust, onEdit, onPreviewDay, onStart, onOpenWorkout,
+  routines,
+  workouts,
+  today,
+  notice,
+  headingRef,
+  onAdjust,
+  onEdit,
+  onPreviewDay,
+  onStart,
+  onOpenWorkout,
 }: ProgramWeekProps) {
   const headingId = useId();
   const weekId = useId();
@@ -39,7 +48,7 @@ export default function ProgramWeek({
   }
 
   function showToday() {
-    setWeek((week) => week.offset === 0 ? week : { offset: 0, direction: -Math.sign(week.offset) });
+    setWeek((week) => (week.offset === 0 ? week : { offset: 0, direction: -Math.sign(week.offset) }));
   }
 
   function jumpToDate(targetDate: string) {
@@ -49,7 +58,9 @@ export default function ProgramWeek({
       (new Date(targetMonday + "T12:00:00Z").getTime() - new Date(baseMonday + "T12:00:00Z").getTime()) / 86_400_000,
     );
     const nextOffset = Math.round(diffDays / 7);
-    setWeek((week) => week.offset === nextOffset ? week : { offset: nextOffset, direction: Math.sign(nextOffset - week.offset) });
+    setWeek((week) =>
+      week.offset === nextOffset ? week : { offset: nextOffset, direction: Math.sign(nextOffset - week.offset) },
+    );
   }
 
   const upcomingStart = useMemo(() => {
@@ -60,24 +71,78 @@ export default function ProgramWeek({
     return starts[0] ?? null;
   }, [routines, end]);
 
+  const days = DAY_NAMES.map((day, index) => {
+    const date = addCalendarDays(anchor, index);
+    const slots = TrainingCalendar.onDate(routines, date)
+      .map((slot) => ({ slot, done: TrainingCalendar.completed(slot, workouts) }))
+      .sort((a, b) => Number(!!a.done) - Number(!!b.done));
+    return { day, date, slots };
+  });
+  const scheduled = days.flatMap(({ slots }) => slots);
+  const completed = scheduled.filter(({ done }) => done).length;
+
   return (
     <section className="program-planner" aria-labelledby={headingId}>
       <header className="program-week-head">
         <div>
-          <h2 id={headingId} ref={headingRef} tabIndex={-1}>План на неделю</h2>
+          <h2 id={headingId} ref={headingRef} tabIndex={-1}>
+            План на неделю
+          </h2>
           <p className="program-week-range" aria-live="polite" aria-atomic="true">
             <time dateTime={anchor}>{sameMonth ? Number(anchor.slice(-2)) : dateLabel(anchor, true)}</time>
-            {sameMonth ? "–" : " — "}<time dateTime={end}>{dateLabel(end, true)}</time>
+            {sameMonth ? "–" : " — "}
+            <time dateTime={end}>{dateLabel(end, true)}</time>
           </p>
         </div>
+        {scheduled.length > 0 && (
+          <div className="plan-completion">
+            <svg viewBox="0 0 40 40" width="40" height="40" aria-hidden="true">
+              <circle cx="20" cy="20" r="17" />
+              <m.circle
+                cx="20"
+                cy="20"
+                r="17"
+                pathLength="1"
+                strokeDasharray="1"
+                initial={false}
+                animate={{ strokeDashoffset: 1 - completed / scheduled.length }}
+                transition={{ duration: reduceMotion ? 0 : 0.38 }}
+              />
+            </svg>
+            <span>
+              Выполнено
+              <b>
+                {completed} из {scheduled.length}
+              </b>
+            </span>
+          </div>
+        )}
         <div className="program-week-controls" role="group" aria-label="Неделя плана">
-          <m.button type="button" aria-controls={weekId} aria-label="Предыдущая неделя плана" whileTap={press} onClick={() => shift(-1)}>
+          <m.button
+            type="button"
+            aria-controls={weekId}
+            aria-label="Предыдущая неделя плана"
+            whileTap={press}
+            onClick={() => shift(-1)}
+          >
             <ChevronLeft size={18} aria-hidden="true" />
           </m.button>
-          <m.button type="button" aria-controls={weekId} aria-current={offset === 0 ? "true" : undefined} whileTap={press} onClick={showToday}>
+          <m.button
+            type="button"
+            aria-controls={weekId}
+            aria-current={offset === 0 ? "true" : undefined}
+            whileTap={press}
+            onClick={showToday}
+          >
             Сегодня
           </m.button>
-          <m.button type="button" aria-controls={weekId} aria-label="Следующая неделя плана" whileTap={press} onClick={() => shift(1)}>
+          <m.button
+            type="button"
+            aria-controls={weekId}
+            aria-label="Следующая неделя плана"
+            whileTap={press}
+            onClick={() => shift(1)}
+          >
             <ChevronRight size={18} aria-hidden="true" />
           </m.button>
         </div>
@@ -91,22 +156,24 @@ export default function ProgramWeek({
           animate={{ x: 0, opacity: 1 }}
           transition={{ duration: reduceMotion ? 0 : 0.19, ease: [0.22, 0.7, 0.3, 1] }}
         >
-          {DAY_NAMES.map((day, index) => {
-            const date = addCalendarDays(anchor, index);
+          {days.map(({ day, date, slots }) => {
             const isToday = today === date;
-            const slots = TrainingCalendar.onDate(routines, date)
-              .map((slot) => ({ slot, done: TrainingCalendar.completed(slot, workouts) }))
-              .sort((a, b) => Number(!!a.done) - Number(!!b.done));
             const adjustments = routines.flatMap((routine) => {
               if (!TrainingCalendar.activeOn(routine, date)) return [];
               const override = routine.occurrenceOverrides?.find((item) => item.from === date);
               return override ? [{ routine, override }] : [];
             });
-            const recorded = workouts.filter((workout) => workout.date === date && !slots.some(({ done }) => done?.id === workout.id));
+            const recorded = workouts.filter(
+              (workout) => workout.date === date && !slots.some(({ done }) => done?.id === workout.id),
+            );
             const isRest = !slots.length && !adjustments.length && !recorded.length;
 
             return (
-              <li className={`program-day${isToday ? " today" : ""}${isRest ? " is-rest" : ""}`} data-date={date} key={date}>
+              <li
+                className={`program-day${isToday ? " today" : ""}${isRest ? " is-rest" : ""}`}
+                data-date={date}
+                key={date}
+              >
                 <time className="program-day-label" dateTime={date} aria-current={isToday ? "date" : undefined}>
                   <span>{day}</span>
                   <b>{Number(date.slice(-2))}</b>
@@ -129,7 +196,10 @@ export default function ProgramWeek({
                           ? "Разгрузка · 80–82,5 % ТМ"
                           : "Разгрузка · 55–65 %";
                     return (
-                      <div className={`calendar-slot${done ? "" : " adjustable"}`} key={`${routine.id}:${originalDate}`}>
+                      <div
+                        className={`calendar-slot${done ? "" : " adjustable"}`}
+                        key={`${routine.id}:${originalDate}`}
+                      >
                         <button
                           type="button"
                           className={`day-session${done ? " completed" : ""}${startsToday ? " is-start" : ""}${isLaidDeload ? " is-deload" : ""}`}
@@ -141,7 +211,7 @@ export default function ProgramWeek({
                             else onEdit(routine, originalDate);
                           }}
                         >
-                          <b>{startsToday ? <Play size={11} fill="currentColor" aria-hidden="true" /> : null}{routine.name}</b>
+                          <b>{routine.name}</b>
                           <small>
                             {done ? <Check size={13} aria-hidden="true" /> : null}
                             <span>
@@ -158,6 +228,12 @@ export default function ProgramWeek({
                                       : quantity(routine.exercises.length, "упражнение", "упражнения", "упражнений")}
                             </span>
                           </small>
+                          {startsToday && (
+                            <small className="day-play">
+                              <Play size={12} fill="currentColor" aria-hidden="true" />
+                              Начать
+                            </small>
+                          )}
                         </button>
                         {!done ? (
                           <button
@@ -173,18 +249,25 @@ export default function ProgramWeek({
                     );
                   })}
                   {adjustments.map(({ routine, override }) => {
-                    const done = TrainingCalendar.completed({ routine, date: override.to ?? date, originalDate: date }, workouts);
+                    const done = TrainingCalendar.completed(
+                      { routine, date: override.to ?? date, originalDate: date },
+                      workouts,
+                    );
                     return (
                       <button
                         type="button"
                         className={`day-session calendar-adjusted${done ? " completed" : ""}`}
                         key={`${routine.id}:adjustment`}
                         disabled={!!done && !onOpenWorkout}
-                        onClick={() => done ? onOpenWorkout?.(done) : onAdjust(routine, date)}
+                        onClick={() => (done ? onOpenWorkout?.(done) : onAdjust(routine, date))}
                       >
                         <b>{routine.name}</b>
                         <small>
-                          {done ? <Check size={13} aria-hidden="true" /> : <CalendarClock size={13} aria-hidden="true" />}
+                          {done ? (
+                            <Check size={13} aria-hidden="true" />
+                          ) : (
+                            <CalendarClock size={13} aria-hidden="true" />
+                          )}
                           <span>{override.to ? `Перенесено на ${dateLabel(override.to)}` : "Пропущено"}</span>
                         </small>
                       </button>
@@ -213,7 +296,9 @@ export default function ProgramWeek({
           </button>
         </div>
       ) : null}
-      <p className="calendar-notice" role="status">{notice}</p>
+      <p className="calendar-notice" role="status">
+        {notice}
+      </p>
     </section>
   );
 }

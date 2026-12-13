@@ -153,10 +153,10 @@ test("library, atlas and regional counters agree on rear deltoid fly", async ({
     .fill("Обратные разведения");
   // A label comes from the explicit deltoid role, never the word 'fly'.
   await expect(
-    page.locator(".library-head-tag").filter({ hasText: "Задняя дельта" }),
+    page.locator(".exlib-card[data-exercise-id=rear-delt-fly] .exlib-tag").filter({ hasText: "Задняя дельта" }),
   ).toBeVisible();
   await expect(
-    page.locator(".library-head-tag").filter({ hasText: "Середина груди" }),
+    page.locator(".exlib-card[data-exercise-id=rear-delt-fly] .exlib-tag").filter({ hasText: "Середина груди" }),
   ).toHaveCount(0);
   await nav.getByRole("button", { name: "Прогресс", exact: true }).click();
   await page.getByRole("tab", { name: "Мышцы", exact: true }).click();
