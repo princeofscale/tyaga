@@ -83,13 +83,18 @@ test("ProgressOverview exposes 4 independent non-exclusive analysis accordions",
   });
 
   await nav(page, "Прогресс").click();
-  const details = page.locator(".progress-analysis-accordion details");
+  const details = page.getByRole("region", { name: "Дополнительный анализ", exact: true })
+    .locator(":scope > details");
   await expect(details).toHaveCount(4);
 
-  await details.nth(1).locator("summary").click();
-  await details.nth(3).locator("summary").click();
-  await expect(details.nth(1)).toHaveJSProperty("open", true);
-  await expect(details.nth(3)).toHaveJSProperty("open", true);
+  // Expanded panels can add their own <details>; those must not shift these selectors.
+  const forecast = details.filter({ has: page.getByText("Тренировочный DOTS и прогноз целей", { exact: true }) });
+  const audit = details.filter({ has: page.getByText("Аудит гипертрофии", { exact: true }) });
+  await forecast.locator(":scope > summary").click();
+  await expect(forecast).toHaveJSProperty("open", true);
+  await audit.locator(":scope > summary").click();
+  await expect(audit).toHaveJSProperty("open", true);
+  await expect(forecast).toHaveJSProperty("open", true);
 });
 
 test("BodyweightModal removes duplicate current-weight card and legacy NEAT verdict block", async ({ page }) => {
