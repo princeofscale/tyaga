@@ -398,7 +398,8 @@ export function WorkoutHeader({
 
       {draft.editing ? null : <LiveStrip onOpen={onOpenTogether} />}
 
-      {!readOnly && <WorkoutVisibilityDisclosure id={entryPanelId + "-visibility"} />}
+      {/* Keep the header height stable on handoff. The follower's editor is inert. */}
+      <WorkoutVisibilityDisclosure id={entryPanelId + "-visibility"} />
 
       <div className="workout-command-strip" ref={pinRef}>
         <div className="workout-live-hud">

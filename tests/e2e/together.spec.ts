@@ -304,9 +304,14 @@ test("a declined room link never joins", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/?r=${ROOM_CODE}`);
   const invite = page.getByRole("region", { name: `Тебя зовут в комнату ${ROOM_CODE}` });
+  await expect(invite).toBeVisible();
+  await expect(page).toHaveURL(/\/$/);
   await invite.getByRole("button", { name: "Не сейчас", exact: true }).click();
   await expect(invite).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Создать комнату", exact: true })).toBeVisible();
+  await page.reload();
+  await expect(nav(page).getByRole("button", { name: "Сегодня", exact: true })).toBeVisible();
+  await expect(invite).toHaveCount(0);
   expect(f.live.joined).toEqual([]);
   f.clean();
 });

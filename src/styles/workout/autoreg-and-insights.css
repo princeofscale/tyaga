@@ -553,6 +553,10 @@
     background: var(--bg-soft, var(--surface-2));
     border: 1px solid var(--line);
   }
+  .session-v2-impact details > summary {
+    min-block-size: 44px;
+    cursor: pointer;
+  }
   .session-v2-impact-head {
     display: flex;
     flex-wrap: wrap;

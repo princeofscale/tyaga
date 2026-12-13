@@ -54,7 +54,7 @@ import { useLockScreenSets } from "./hooks/useLockScreenSets";
 import { useTrainingTools } from "./lib/webmcp";
 import { offlineSnapshot } from "./lib/offlineSnapshot";
 import { OfflineMutationQueue } from "./lib/offlineMutationQueue";
-import { takeRoomInvite } from "./lib/invite";
+import { acknowledgeRoomInvite, pendingRoomInvite } from "./lib/invite";
 import { LiveFinished } from "./lib/liveFinished";
 import { quantity } from "./lib/quantity";
 import {
@@ -136,7 +136,10 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
   const weights = useBodyweight();
   const draftKey = `tyaga-draft-account:${account.id}`;
   const live = useLiveRoom();
-  const [roomInvite, setRoomInvite] = useState<string | null>(() => takeRoomInvite());
+  const [roomInvite, setRoomInvite] = useState(pendingRoomInvite);
+  useEffect(() => {
+    if (roomInvite) acknowledgeRoomInvite(roomInvite);
+  }, [roomInvite]);
   const [athleteId, setAthleteId] = useState(() => profileId(location.pathname));
   const [view, setView] = useState<ProductView>(() =>
     athleteId ? "profile" :

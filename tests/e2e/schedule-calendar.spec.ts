@@ -245,7 +245,7 @@ test("starts the exact occurrence, saves its original date, and shows completed 
   const otherActions = page.getByRole("group", { name: "Другие действия", exact: true });
   await expect(otherActions.getByRole("button", { name: "Пустая тренировка", exact: true })).toBeVisible();
   await expect(overview(page).locator(".plan-next")).toContainText(/^Следующая: Вс/);
-  await otherActions.getByRole("button", { name: "Посмотреть запись", exact: true }).click();
+  await overview(page).getByRole("button", { name: "Посмотреть запись", exact: true }).click();
   await expect(page.getByRole("dialog", { name: PLAN })).toContainText(/70 кг × 8/);
 });
 

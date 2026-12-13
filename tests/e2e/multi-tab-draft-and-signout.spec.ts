@@ -568,6 +568,19 @@ test("R11-QA-07: два видимых окна не перебрасывают 
 // ───────────── QA-R11-06 / 08 / 09: гонки создания и отмены черновика ─────────────
 test("R11-QA-06: одновременное «Начать» в двух вкладках — 20 гонок подряд, каждый раз ровно одно основное окно и одна тренировка", async ({ page, context }) => {
   test.setTimeout(280_000);
+  // Let both start handlers run before the first storage notification replaces
+  // the other tab's Start control. The real atomicity checks still see live localStorage.
+  await context.addInitScript((draftKey) => {
+    let holding = false;
+    window.addEventListener("test:hold-draft-events", () => { holding = true; });
+    window.addEventListener("test:release-draft-events", () => {
+      holding = false;
+      window.dispatchEvent(new Event("focus"));
+    });
+    window.addEventListener("storage", (event) => {
+      if (holding && event.key === draftKey) event.stopImmediatePropagation();
+    }, true);
+  }, DRAFT_KEY);
   await page.setViewportSize(SIZES[0]);
   await round01Fixture(page);
   const tab2 = await openSecondTab(context);
@@ -576,8 +589,17 @@ test("R11-QA-06: одновременное «Начать» в двух вкл�
   for (let round = 1; round <= 20; round++) {
     await expect(start(page)).toBeVisible();
     await expect(start(tab2)).toBeVisible();
-    await Promise.all([start(page).click(), start(tab2).click()]);
-    await page.waitForTimeout(1200);
+    const signal = (event: string) => Promise.all([page, tab2].map((tab) =>
+      tab.evaluate((name) => window.dispatchEvent(new Event(name)), event)));
+    await signal("test:hold-draft-events");
+    try {
+      await Promise.all([start(page).dispatchEvent("click"), start(tab2).dispatchEvent("click")]);
+    } finally {
+      await signal("test:release-draft-events");
+    }
+    await expect.poll(async () => await follower(page).count() + await follower(tab2).count(), {
+      message: `гонка #${round}: ровно одно ведомое окно`,
+    }).toBe(1);
     const [a, b] = [await follower(page).count(), await follower(tab2).count()];
     const keys = (await draftKeys(page)).length;
     if (a + b !== 1 || keys !== 1) bad.push(`#${round}: ведомых ${a + b}, ключей ${keys}`);

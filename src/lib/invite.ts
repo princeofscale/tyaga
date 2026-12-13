@@ -18,9 +18,12 @@ function capture() {
 }
 capture();
 
-/** Код комнаты из ссылки. Отдаётся ровно один раз. */
-export function takeRoomInvite(): string | null {
-  const code = pending;
-  pending = null;
-  return code;
+/** Read without consuming: React may restart a render before mounting the journal. */
+export function pendingRoomInvite(): string | null {
+  return pending;
+}
+
+/** Consume from the handoff only after the journal has committed the invite to state. */
+export function acknowledgeRoomInvite(code: string): void {
+  if (pending === code) pending = null;
 }

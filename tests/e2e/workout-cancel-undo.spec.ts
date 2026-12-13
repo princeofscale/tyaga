@@ -359,8 +359,9 @@ test("R01-REQ11: вес, введённый сразу после открыти
   const mass = page.getByLabel("Вес тела, кг");
   await mass.fill("82.5");
   // Журнал веса догружается уже после ввода.
+  const weightsLoaded = page.waitForResponse((r) => r.url().includes("/api/bodyweight") && r.request().method() === "GET");
   f.releaseWeights();
-  await page.waitForResponse((r) => r.url().includes("/api/bodyweight") && r.request().method() === "GET");
+  await weightsLoaded;
   await expect(mass).toHaveValue("82.5");
   await page.getByRole("button", { name: "Сохранить профиль", exact: true }).click();
   await expect(page.getByText("Профиль сохранён", { exact: true })).toBeVisible();
@@ -370,7 +371,7 @@ test("R01-REQ11: вес, введённый сразу после открыти
   await page.keyboard.press("Escape");
   await nav(page, "Прогресс").click();
   await page.getByRole("tab", { name: "Вес тела", exact: true }).click();
-  await expect(page.getByRole("tabpanel").or(page.locator(".page-content"))).toContainText("82,5");
+  await expect(page.getByRole("tabpanel", { name: "Вес тела", exact: true })).toContainText("82,5");
 });
 
 test("R01-REQ11: вес, введённый вместе со сменой часового пояса, не стирается и попадает в журнал", async ({ page }) => {

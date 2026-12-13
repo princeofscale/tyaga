@@ -274,10 +274,16 @@ for (const size of SIZES) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     const covered = () => page.evaluate(() => {
       const out: string[] = [];
+      const dock = document.querySelector(".workout-dock");
+      const stickyDock = dock && getComputedStyle(dock).position === "sticky" ? dock : null;
       for (const b of document.querySelectorAll<HTMLButtonElement>("button[aria-label^='Отметить выполненным'], button[aria-label^='Снять отметку']")) {
         const r = b.getBoundingClientRect();
-        if (r.bottom <= 0 || r.top >= innerHeight) continue; // вне экрана — не перекрыт, его просто не видно
-        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        const x = r.left + r.width / 2, y = r.top + r.height / 2;
+        if (y < 0 || y >= innerHeight) continue;
+        const hit = document.elementFromPoint(x, y);
+        // The rest dock is separate from the room header. A row passing behind
+        // it must remain reachable by scrolling, which is tested below.
+        if (hit && stickyDock?.contains(hit)) continue;
         if (!hit || !(hit === b || b.contains(hit))) { const hb = (hit?.closest("button") ?? hit)?.getBoundingClientRect(); out.push(`${b.getAttribute("aria-label")} [${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)}x${Math.round(r.height)}] закрыт: ${hit?.closest("button")?.getAttribute("aria-label") ?? hit?.className ?? hit?.tagName} [${hb ? `${Math.round(hb.left)},${Math.round(hb.top)},${Math.round(hb.width)}x${Math.round(hb.height)}` : ""}]`); }
       }
       return out;
@@ -290,10 +296,10 @@ for (const size of SIZES) {
     }
     // Каждый ✓ подходов 1–3 при подведении к центру экрана доступен для касания.
     for (const n of [1, 2, 3]) {
-      const tick = page.locator(`button[aria-label$="${BENCH}, подход ${n}"]`).first();
+      const action = n === 1 ? "Снять отметку" : "Отметить выполненным";
+      const tick = page.getByRole("button", { name: `${action}: ${BENCH}, подход ${n}`, exact: true });
       await tick.evaluate((el) => el.scrollIntoView({ block: "center" }));
-      await page.waitForTimeout(100);
-      expect(await covered(), `подход ${n}: ✓ перекрыт`).toEqual([]);
+      await tick.tap({ trial: true });
     }
     // Закреплённая (видимая при прокрутке) часть шапки: низ шапки в конце страницы — как после выхода из комнаты.
     await page.evaluate((top) => window.scrollTo(0, top), max);
@@ -518,8 +524,13 @@ for (const size of SIZES) {
     const panel = page.locator(".set-quick-controls-dock");
     const steps = panel.locator(".stepper-weights-group .stepper-btn");
     await expect(steps).toHaveCount(6);
-    const tops = await steps.evaluateAll((els) => els.map((b) => Math.round(b.getBoundingClientRect().top)));
-    expect(new Set(tops).size, "шесть кнопок веса в одной строке").toBe(1);
+    // Press/focus feedback can scale a button without moving it into a different grid row.
+    const positions = await steps.evaluateAll((els) => els.map((b) => (b as HTMLElement).offsetTop));
+    expect(new Set(positions).size, "шесть кнопок веса в одной строке").toBe(1);
+    expect(await steps.evaluateAll((els) => els.every((el) => {
+      const { offsetWidth, offsetHeight } = el as HTMLElement;
+      return offsetWidth >= 44 && offsetHeight >= 44;
+    }))).toBe(true);
     const controls = panel.locator(".stepper-reps-group button, .rir-quick-group button");
     await expect(controls).toHaveCount(9);
     expect(await controls.evaluateAll((els) => els.every((el) => el.getBoundingClientRect().height >= 43.99))).toBe(true);

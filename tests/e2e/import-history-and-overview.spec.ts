@@ -300,7 +300,9 @@ test("R05-REQ02: «Мышцы» говорят «не учтено», «Мои»
   await nav(page, "Прогресс").click();
   await page.getByRole("tab", { name: "Мышцы", exact: true }).click();
   // Выбранная неделя (19–25 окт.) сохраняется: возвращаться по неделям заново не нужно.
-  await expect(page.locator(".week-selector")).toContainText("19 окт");
+  const selectedWeek = page.locator(".week-selector");
+  await expect(selectedWeek).toContainText("19.10–25.10");
+  await expect(selectedWeek).toContainText("Выбранная неделя (Пн–Вс)");
   await expect(page.locator(".zones-unmarked")).toHaveCount(0);
   expect(await page.locator(".mv-row-card", { hasText: "Пресс" }).locator(".mv-row-nums").innerText()).toMatch(/^6\s*\/\s*цель\s*8/);
   expect(await overflow(page)).toBeLessThanOrEqual(0);
@@ -381,7 +383,10 @@ test("QA-R05-01/06/07/08: недель с тренировками = 53 − «П
   await period.getByRole("button", { name: "Год", exact: true }).click();
   const chart = page.getByRole("figure", { name: "Подходы по неделям" });
   const empty = Number(/Пустых недель: (\d+)/.exec(await chart.innerText())![1]);
-  const [, active, total] = /С тренировками: (\d+) из (\d+) календарных недель/.exec(await page.getByText(/С тренировками: \d+ из \d+ календарных недель/).first().innerText())!.map(Number);
+  const weekCoverage = /Активных недель: (\d+) из (\d+)/;
+  const coverage = page.getByRole("region", { name: "Сводка прогресса" }).getByText(weekCoverage);
+  await expect(coverage).toBeVisible();
+  const [, active, total] = weekCoverage.exec(await coverage.innerText())!.map(Number);
   expect(total).toBe(await chart.locator(".weekly-trend-bars i").count());
   expect(active).toBe(total - empty);
   // Цели нажатия ≥44 у кнопок периода, включая «Год» и «Всё».
