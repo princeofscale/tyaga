@@ -1,62 +1,129 @@
-import { useMemo, useState } from "react";
-import { Camera, Check, Sparkles, ShieldAlert, SlidersHorizontal, Zap } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Camera, Check, Sparkles } from "lucide-react";
 import { ANATOMICAL_MUSCLES } from "../data/muscles";
 import { JOINT_ZONES, JOINT_ZONE_LABELS, REGION_META, type HypertrophyRegionId } from "../domain/BiomechanicsCatalogV3";
 import { BiomechanicalMuscleAgent, type AgentExerciseMarking } from "../domain/BiomechanicalMuscleAgent";
 import { BiomechanicsProfileStore } from "../domain/BiomechanicsProfile";
-import { KinematicMuscleSolver } from "../domain/KinematicMuscleSolver";
-import type {
-  AgentResolveResponse,
-  AnatomicalMuscleIdV4,
-  ClarifyingChip,
-  ExecutionProfileV4,
-} from "../domain/KinematicTypesV4";
+import type { AgentResolveResponse, ClarifyingChip } from "../domain/KinematicTypesV4";
 import { fmt } from "../lib/model";
 import { useStorageRevision } from "../lib/useNow";
+import TechniqueComparison from "./TechniqueComparison";
 
-const MUSCLE_NAME_BY_ID = new Map<string, string>(
-  ANATOMICAL_MUSCLES.map((m) => [m.id, m.name]),
-);
+const MUSCLE_NAME_BY_ID = new Map<string, string>(ANATOMICAL_MUSCLES.map((m) => [m.id, m.name]));
+const muscleLabel = (id: string) => MUSCLE_NAME_BY_ID.get(id) ?? id;
 
 const QUICK_EXAMPLES = [
-  "Hammer Strength Iso-Lateral High Row, узкий нейтральный хват, упор груди",
-  "Pendulum Squat, полная амплитуда",
-  "Жим ногами, стопы высоко и широко",
+  "Жим штанги лёжа",
   "Тяга в тренажёре Хаммер",
+  "Жим ногами, стопы высоко и широко",
   "Bayesian Cable Curl",
-  "JM Press со штангой лёжа",
 ];
+
+const SOURCES = {
+  llm_v4: "ИИ по описанию",
+  vlm_v4: "ИИ по фото и описанию",
+  d1_cache: "Сохранённый разбор",
+  seed_v3: "Каталог «Тяги»",
+  offline_kinematic: "Правила по описанию",
+};
 
 type Props = {
   accountId?: string;
   initialQuery?: string;
   compact?: boolean;
-  onApplyToExercise?: (payload: AgentExerciseMarking & {
-    rationale: string;
-    unilateral: boolean;
-    equipment: "gym" | "dumbbells" | "bodyweight";
-    loadMode: "total_external" | "per_implement" | "machine_stack" | "bodyweight";
-  }) => void;
+  onApplyToExercise?: (payload: AgentExerciseMarking & { rationale: string }) => void;
 };
 
-/**
- * Интерактивный UI-модуль ИИ-агента биомеханической разметки мышц «Тяга v4».
- * Поддерживает текстовый ввод, загрузку фото тренажёра, 1-tap уточняющие чипы
- * и мгновенный (<0.1 мс) оффлайн-пересчёт при смене техники ExecutionProfile.
- */
+async function preparePhoto(file: File) {
+  const img = new Image();
+  const url = URL.createObjectURL(file);
+  try {
+    img.src = url;
+    await img.decode();
+    const scale = Math.min(1, 1024 / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error();
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    // Keep room for the description in the Worker's 500 KB JSON request.
+    for (const quality of [0.78, 0.6, 0.45]) {
+      const encoded = canvas.toDataURL("image/jpeg", quality);
+      if (encoded.startsWith("data:image/jpeg;") && encoded.length < 490_000) return encoded;
+    }
+    throw new Error();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function MuscleRoles({ result, longLevers }: { result: AgentResolveResponse; longLevers: boolean }) {
+  const { solved } = result;
+  const groups = [
+    { title: "Основные", kind: "primary", muscles: solved.primaryMuscles },
+    { title: "Вспомогательные", kind: "assistant", muscles: solved.assistantMuscles },
+    { title: "Стабилизаторы", kind: "stab", muscles: solved.stabilizerMuscles },
+  ];
+  const zones = JOINT_ZONES.filter((zone) => solved.jointRisk[zone] >= 2);
+  return (
+    <>
+      <div className="bma-muscles-grid">
+        {groups.filter(({ muscles }) => muscles.length).map(({ title, kind, muscles }) => (
+          <div className="bma-muscle-group" role="group" aria-label={title} key={kind}>
+            <span className={`bma-group-title is-${kind}`}>{title}</span>
+            <div className="bma-tag-wrap">
+              {muscles.map((m) => (
+                <span key={m} className={`bma-muscle-tag is-${kind}`}>{muscleLabel(m)}</span>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+      <details className="bma-details bma-method">
+        <summary>Как читать оценку</summary>
+        {!result.clarifiedLocally && result.rationale ? <p><strong>Исходный разбор.</strong> {result.rationale}</p> : null}
+        <p>Один рабочий подход даёт основной мышце 1,0, вспомогательной 0,5, стабилизатору 0. Это учёт объёма, а не доли силы или роста мышц.</p>
+        <div className="bma-regions-line">
+          {(Object.entries(solved.regions) as Array<[HypertrophyRegionId, 1 | 0.5]>).map(([reg, weight]) => (
+            <span key={reg} className={`bma-reg-chip${weight === 1 ? " is-primary" : ""}`}>
+              {REGION_META[reg]?.label ?? reg} · {weight === 1 ? "1,0" : "0,5"}
+            </span>
+          ))}
+        </div>
+        <p><strong>Стимул и утомление (SFR) · {fmt(longLevers ? solved.sfrLongLevers : solved.sfrBase)}/10.</strong>{" "}
+          Чем выше балл, тем больше стимула относительно утомления ожидает модель.
+          {longLevers ? " Включена настройка «Учитывать длинные конечности»." : ""}
+        </p>
+        <p><strong>Растяжение · {solved.stretchScore}/3.</strong> Насколько выражена нагрузка в растянутом положении по модели.</p>
+        {zones.length ? (
+          <p><strong>Нагрузка по зонам.</strong>{" "}
+            {zones.map((zone) => `${JOINT_ZONE_LABELS[zone]}: ${solved.jointRisk[zone]}/3`).join(" · ")}.
+            Показаны базовые оценки от 2 из 3. Это не прогноз травмы.
+          </p>
+        ) : null}
+      </details>
+    </>
+  );
+}
+
 export default function BiomechanicalAgentPanel({
-  accountId,
-  initialQuery = "",
-  compact = false,
-  onApplyToExercise,
+  accountId, initialQuery = "", compact = false, onApplyToExercise,
 }: Props) {
-  const [query, setQuery] = useState(initialQuery);
+  const [customQuery, setCustomQuery] = useState<string | null>(null);
+  const query = customQuery ?? initialQuery;
   const [brandHint, setBrandHint] = useState("");
-  const [imageBase64, setImageBase64] = useState<string | undefined>(undefined);
+  const [imageBase64, setImageBase64] = useState<string>();
+  const [preparing, setPreparing] = useState(false);
+  const [photoError, setPhotoError] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const requestId = useRef(0);
+  const resultTitle = useRef<HTMLHeadingElement>(null);
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<AgentResolveResponse | null>(null);
+  const [original, setOriginal] = useState<AgentResolveResponse | null>(null);
+  const [variant, setVariant] = useState<ClarifyingChip | null>(null);
+  const [answers, setAnswers] = useState<string[]>([]);
   const [applied, setApplied] = useState(false);
-  const [execOverride, setExecOverride] = useState<ExecutionProfileV4>({});
 
   const agent = useMemo(() => new BiomechanicalMuscleAgent(), []);
   const bioRev = useStorageRevision(["tyaga:biomechanics-profile-change"]);
@@ -65,14 +132,37 @@ export default function BiomechanicalAgentPanel({
     return BiomechanicsProfileStore.read(undefined, accountId).longLevers;
   }, [accountId, bioRev]);
 
-  const runResolve = async (textOverride?: string) => {
-    const q = (textOverride ?? query).trim();
-    if (busy || !q) return;
-    if (textOverride !== undefined) setQuery(textOverride);
-    setBusy(true);
+  // A new description, brand or attachment makes the previous answer unusable,
+  // even when an older network request finishes after the input changed.
+  function invalidate() {
+    requestId.current++;
+    setBusy(false);
+    setOriginal(null);
+    setAnswers([]);
+    setVariant(null);
     setApplied(false);
-    setResult(null);
-    setExecOverride({});
+  }
+
+  useEffect(() => {
+    if (customQuery === null) invalidate();
+  }, [initialQuery, customQuery]);
+
+  useEffect(() => {
+    const title = resultTitle.current;
+    const active = document.activeElement;
+    if (title && (active === document.body || title.closest(".bma-panel")?.contains(active))) {
+      title.focus({ preventScroll: true });
+      title.scrollIntoView({ block: "start", behavior: "instant" });
+    }
+  }, [original]);
+
+  const runResolve = async (example?: string) => {
+    const q = (example ?? query).trim();
+    if (busy || preparing || !q) return;
+    if (example) setCustomQuery(example);
+    invalidate();
+    const id = requestId.current;
+    setBusy(true);
     try {
       const res = await agent.resolve({
         queryText: q,
@@ -81,162 +171,78 @@ export default function BiomechanicalAgentPanel({
         machineBrandHint: brandHint.trim() || undefined,
         longLevers,
       });
-      setResult(res);
+      if (id === requestId.current) setOriginal(res);
     } finally {
-      setBusy(false);
+      if (id === requestId.current) setBusy(false);
     }
   };
 
   const applyChip = (chip: ClarifyingChip) => {
-    if (!result) return;
-    const refined = agent.applyClarifyingChip(result.descriptor, chip);
-    const next: AgentResolveResponse = {
-      ...result,
-      descriptor: refined.descriptor,
-      solved: refined.solved,
-      verification: refined.verification,
-      confidence: Math.min(0.95, Math.max(result.confidence, 0.86)),
-      clarifyingQuestions: result.clarifyingQuestions.filter(
-        (q) => !q.chips.some((c) => c.id === chip.id),
-      ),
-    };
-    setResult(next);
-    setApplied(false);
-    // Асинхронная фиксация персонализации (не блокирует UI)
-    if (typeof fetch !== "undefined") {
-      void fetch("/api/v4/biomechanics/clarify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          canonicalSlug: next.canonicalSlug,
-          updatedDescriptor: next.descriptor,
-          executionPatch: chip.executionPatch,
-        }),
-      }).catch(() => {});
-    }
+    if (!original) return;
+    const next = agent.answerQuestion(original, chip);
+    if (next === original) return;
+    setOriginal(next);
+    setAnswers((prev) => [...prev, chip.label]);
   };
 
-  const applyLiveExecution = (patch: Partial<ExecutionProfileV4>) => {
-    if (!result) return;
-    const merged: ExecutionProfileV4 = { ...execOverride, ...patch };
-    setExecOverride(merged);
-    setApplied(false);
-    const nextDesc = KinematicMuscleSolver.applyExecutionProfile(result.descriptor, patch);
-    const refined = agent.applyClarifyingChip(nextDesc, { id: "live-exec", label: "live" });
-    setResult({
-      ...result,
-      descriptor: refined.descriptor,
-      solved: refined.solved,
-      verification: refined.verification,
-    });
-  };
-
-  const handlePhoto = (file: File | null) => {
-    if (!file) {
-      setImageBase64(undefined);
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result !== "string") return;
-      const rawUrl = reader.result;
-      // Сжимаем фото до <= 1024px JPEG (~80-150 КБ), чтобы уложиться в лимит 500 КБ Worker
-      const img = new Image();
-      img.onload = () => {
-        const maxSide = 1024;
-        const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
-        const w = Math.max(1, Math.round(img.width * scale));
-        const h = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement("canvas");
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) {
-          setImageBase64(rawUrl);
-          return;
-        }
-        ctx.drawImage(img, 0, 0, w, h);
-        setImageBase64(canvas.toDataURL("image/jpeg", 0.78));
-      };
-      img.onerror = () => setImageBase64(rawUrl);
-      img.src = rawUrl;
-    };
-    reader.readAsDataURL(file);
-  };
-
-  const muscleLabel = (id: AnatomicalMuscleIdV4) => MUSCLE_NAME_BY_ID.get(id) ?? id;
-
-  const isPress =
-    result &&
-    ((result.descriptor.actions.shoulder_horizontal_adduction ?? 0) >= 0.4 ||
-      (result.descriptor.actions.shoulder_flexion ?? 0) >= 0.65);
-  const isRow =
-    result &&
-    ((result.descriptor.actions.shoulder_extension_sagittal ?? 0) >= 0.4 ||
-      (result.descriptor.actions.scapular_retraction ?? 0) >= 0.4);
-  const isLegPressOrSquat =
-    result &&
-    (result.descriptor.actions.knee_extension ?? 0) >= 0.6 &&
-    (result.descriptor.actions.hip_extension ?? 0) >= 0.35;
-
+  // Each comparison starts from the same confirmed input, never a previous variant.
+  const result = useMemo(() => original && variant
+    ? { ...original, ...agent.applyClarifyingChip(original.descriptor, variant) }
+    : original, [agent, original, variant]);
+  const question = original?.verification.passed ? original.clarifyingQuestions[0] : null;
   const marking = result ? BiomechanicalMuscleAgent.exerciseMarking(result) : null;
   const handleApply = () => {
     if (!result || !marking || !onApplyToExercise) return;
-    const impl = result.descriptor.profile.implement;
-    const equipment: "gym" | "dumbbells" | "bodyweight" =
-      impl === "dumbbell" ? "dumbbells" : impl === "bodyweight" ? "bodyweight" : "gym";
-    const loadMode: "total_external" | "per_implement" | "machine_stack" | "bodyweight" =
-      impl === "dumbbell"
-        ? "per_implement"
-        : impl === "machine" || impl === "cable"
-          ? "machine_stack"
-          : impl === "bodyweight"
-            ? "bodyweight"
-            : "total_external";
+    const technique = variant?.label ?? answers.join(" · ");
     onApplyToExercise({
       ...marking,
-      rationale: result.rationale,
-      unilateral: result.descriptor.profile.laterality === "unilateral",
-      equipment,
-      loadMode,
+      rationale: technique
+        ? `Вариант: ${technique}. Основные мышцы по модели: ${result.solved.primaryMuscles.map(muscleLabel).join(", ")}.`
+        : result.rationale,
     });
     setApplied(true);
+  };
+
+  const handlePhoto = async (file: File) => {
+    invalidate();
+    setPhotoError(false);
+    setPreparing(true);
+    try {
+      setImageBase64(await preparePhoto(file));
+    } catch {
+      setPhotoError(true);
+    } finally {
+      setPreparing(false);
+    }
   };
 
   return (
     <div className={`bma-panel${compact ? " is-compact" : ""}`}>
       <div className="bma-header">
-        <span className="tel-eyebrow-pill">
-          <Sparkles size={14} aria-hidden="true" />
-          ИИ-агент биомеханики v4
-        </span>
+        {compact ? <strong><Sparkles size={14} aria-hidden="true" /> Биомеханика</strong> : null}
         <p className="bma-sub">
-          Опиши движение, угол и хват или загрузи фото таблички. Агент предложит оценку ролей мышц по модели, а не измерение нагрузки.
+          Опиши движение и хват. Модель оценивает роли мышц, а не измеряет нагрузку.
         </p>
       </div>
-
       <div className="bma-input-box">
         <div className="bma-row">
           <input
             type="text"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            data-autofocus={compact ? undefined : true}
+            maxLength={240}
+            onChange={(e) => { invalidate(); setCustomQuery(e.target.value); }}
             onKeyDown={(e) => {
-              if (e.key === "Enter") {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 void runResolve();
               }
             }}
-            placeholder="Например: Hammer Strength High Row узкий нейтральный хват…"
-            aria-label="Описание тренажёра или упражнения для ИИ-агента"
+            placeholder="Например, жим гантелей лёжа"
+            aria-label="Описание упражнения или тренажёра"
           />
-          <button
-            type="button"
-            className="button primary bma-run-btn"
-            disabled={busy || !query.trim()}
-            onClick={() => void runResolve()}
-          >
-            <Zap size={15} aria-hidden="true" />
+          <button type="button" className="button primary bma-run-btn"
+            disabled={busy || preparing || !query.trim()} onClick={() => void runResolve()}>
             {busy ? "Анализ…" : "Разобрать"}
           </button>
         </div>
@@ -246,239 +252,87 @@ export default function BiomechanicalAgentPanel({
             <input
               type="text"
               className="bma-brand-input"
+              maxLength={120}
               value={brandHint}
-              onChange={(e) => setBrandHint(e.target.value)}
-              placeholder="Бренд / модель тренажёра (необязательно: Matrix, Technogym…)"
+              onChange={(e) => { invalidate(); setBrandHint(e.target.value); }}
+              placeholder="Бренд или модель"
               aria-label="Бренд или модель тренажёра"
             />
-            <label className={`bma-photo-btn${imageBase64 ? " has-photo" : ""}`}>
-              <Camera size={14} aria-hidden="true" />
-              <span>{imageBase64 ? "Фото загружено" : "Фото тренажёра"}</span>
-              <input
-                type="file"
-                accept="image/*"
-                hidden
-                onChange={(e) => handlePhoto(e.target.files?.[0] ?? null)}
-              />
-            </label>
+            <input type="file" accept="image/*" hidden ref={fileInput} onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) void handlePhoto(file);
+              e.target.value = "";
+            }} />
+            <button type="button" className="bma-photo-btn" disabled={preparing}
+              onClick={() => {
+                if (imageBase64) {
+                  invalidate();
+                  setImageBase64(undefined);
+                } else fileInput.current?.click();
+              }}>
+              <Camera size={15} aria-hidden="true" />
+              {preparing ? "Подготовка…" : imageBase64 ? "Убрать фото" : "Фото тренажёра"}
+            </button>
+            {photoError ? <p className="bma-sub" role="alert">Фото не добавлено. Попробуй другое изображение.</p> : null}
+            {imageBase64 ? <p className="bma-sub" role="status">Фото прикреплено. «Разобрать» отправит его вместе с описанием.</p> : null}
           </div>
         ) : null}
 
-        {!result ? (
-          <div className="bma-examples">
-            {QUICK_EXAMPLES.slice(0, compact ? 3 : 6).map((ex) => (
-              <button
-                key={ex}
-                type="button"
-                className="bma-example-chip"
-                disabled={busy}
-                onClick={() => void runResolve(ex)}
-              >
+        {!result && !busy && !preparing && !imageBase64 && !brandHint.trim() ? (
+          <div className="bma-examples" role="group" aria-label="Примеры для разбора">
+            {QUICK_EXAMPLES.slice(0, compact ? 2 : 4).map((ex) => (
+              <button key={ex} type="button" className="bma-example-chip" onClick={() => void runResolve(ex)}>
                 {ex}
               </button>
             ))}
           </div>
         ) : null}
       </div>
+      <div className="sr-only" role="status">{busy ? "Разбираем упражнение" : ""}</div>
 
-      {result ? (
+      {original && result ? (
         <div className="bma-result">
           <div className="bma-result-head">
-            <div>
-              <strong>{result.displayName}</strong>
-              <p className="bma-rationale">{result.rationale}</p>
-            </div>
-            {result.verification.passed ? <div className="bma-badges">
-              <span className="bma-meta-pill">
-                SFR {fmt(longLevers ? result.solved.sfrLongLevers : result.solved.sfrBase)}
-              </span>
-              <span className="bma-meta-pill">
-                Растяж. {result.solved.stretchScore}/3
-              </span>
-              <span className="bma-meta-pill is-source">
-                {result.source === "llm_v4" || result.source === "vlm_v4"
-                  ? "ИИ + Солвер"
-                  : result.source === "d1_cache"
-                    ? "Кэш D1"
-                    : "Кинематика"}
-              </span>
-            </div> : null}
+            <h3 ref={resultTitle} tabIndex={-1}>{original.displayName}</h3>
+            <span className="bma-meta-pill">{SOURCES[original.source]}</span>
           </div>
-          {!marking ? (
-            <p className="tiny" role="status">
-              {result.verification.passed
-                ? "Предварительная оценка — уточни движение, чтобы применить разметку."
-                : "Разметка не подтверждена моделью и недоступна для применения."}
-            </p>
+          {imageBase64 && original.source !== "vlm_v4" ? (
+            <p className="bma-sub" role="status">Фото не учтено. Разбор только по описанию.</p>
           ) : null}
-
-          {/* 1-tap уточняющие вопросы (Active Clarification) */}
-          {result.clarifyingQuestions.length > 0 ? (
-            <div className="bma-clarify-box">
-              {result.clarifyingQuestions.map((q) => (
-                <div className="bma-clarify-item" key={q.param}>
-                  <span>{q.question}</span>
-                  <div className="bma-clarify-chips">
-                    {q.chips.map((chip) => (
-                      <button
-                        key={chip.id}
-                        type="button"
-                        className="bma-clarify-chip"
-                        onClick={() => applyChip(chip)}
-                      >
-                        {chip.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : null}
-
-          {/* Живой пересчёт техники ExecutionProfile (<0.1 мс оффлайн) */}
-          {result.verification.passed && (isPress || isRow || isLegPressOrSquat) ? (
-            <div className="bma-live-exec">
-              <span className="bma-live-label">
-                <SlidersHorizontal size={13} aria-hidden="true" />
-                Подкрутить технику подхода (живой пересчёт):
-              </span>
+          {question ? (
+            <div className="bma-clarify-box" role="group" aria-label={question.question}>
+              <span>Уточнение {answers.length + 1} из {answers.length + original.clarifyingQuestions.length}</span>
+              <strong>{question.question}</strong>
               <div className="bma-clarify-chips">
-                {isPress ? (
-                  <>
-                    {[
-                      { label: "0° горизонт", angle: 0 },
-                      { label: "30° наклон", angle: 30 },
-                      { label: "60° плечи", angle: 60 },
-                    ].map((opt) => (
-                      <button
-                        key={opt.angle}
-                        type="button"
-                        className={`bma-exec-chip${result.descriptor.geometry.benchAngleDeg === opt.angle ? " is-active" : ""}`}
-                        onClick={() => applyLiveExecution({ benchAngle: opt.angle })}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </>
-                ) : null}
-                {isRow ? (
-                  <>
-                    <button
-                      type="button"
-                      className={`bma-exec-chip${result.descriptor.geometry.shoulderPlaneDeg <= 30 ? " is-active" : ""}`}
-                      onClick={() => applyLiveExecution({ grip: "narrow neutral tucked 15°" })}
-                    >
-                      Локти 15° к поясу (широчайшие)
-                    </button>
-                    <button
-                      type="button"
-                      className={`bma-exec-chip${result.descriptor.geometry.shoulderPlaneDeg >= 60 ? " is-active" : ""}`}
-                      onClick={() => applyLiveExecution({ grip: "wide pronated flared 75°" })}
-                    >
-                      Локти 75° к груди (верх спины)
-                    </button>
-                  </>
-                ) : null}
-                {isLegPressOrSquat ? (
-                  <>
-                    <button
-                      type="button"
-                      className={`bma-exec-chip${result.descriptor.geometry.stanceFootHeight === "low" ? " is-active" : ""}`}
-                      onClick={() => applyLiveExecution({ stance: "low narrow" })}
-                    >
-                      Стопы низко (квадрицепс)
-                    </button>
-                    <button
-                      type="button"
-                      className={`bma-exec-chip${result.descriptor.geometry.stanceFootHeight === "high" ? " is-active" : ""}`}
-                      onClick={() => applyLiveExecution({ stance: "high wide" })}
-                    >
-                      Стопы высоко и широко (ягодицы)
-                    </button>
-                  </>
-                ) : null}
-              </div>
-            </div>
-          ) : null}
-
-          {result.verification.passed ? <>
-          <p className="tiny">1,0 и 0,5 — условные коэффициенты учёта ролей, а не доли силы, ЭМГ или роста мышц.</p>
-          <div className="bma-muscles-grid">
-            <div className="bma-muscle-group">
-              <span className="bma-group-title is-primary">Основные (1,0×)</span>
-              <div className="bma-tag-wrap">
-                {result.solved.primaryMuscles.map((m) => (
-                  <span key={m} className="bma-muscle-tag is-primary">
-                    {muscleLabel(m)}
-                  </span>
+                {question.chips.map((chip) => (
+                  <button key={chip.id} type="button" className="bma-clarify-chip" onClick={() => applyChip(chip)}>
+                    {chip.label}
+                  </button>
                 ))}
               </div>
             </div>
-
-            {result.solved.assistantMuscles.length > 0 ? (
-              <div className="bma-muscle-group">
-                <span className="bma-group-title is-assistant">Вспомогательные (0,5×)</span>
-                <div className="bma-tag-wrap">
-                  {result.solved.assistantMuscles.map((m) => (
-                    <span key={m} className="bma-muscle-tag is-assistant">
-                      {muscleLabel(m)}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-
-            {result.solved.stabilizerMuscles.length > 0 ? (
-              <div className="bma-muscle-group">
-                <span className="bma-group-title is-stab">Стабилизаторы</span>
-                <div className="bma-tag-wrap">
-                  {result.solved.stabilizerMuscles.map((m) => (
-                    <span key={m} className="bma-muscle-tag is-stab">
-                      {muscleLabel(m)}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-          </div>
-
-          {/* Регионы гипертрофии + Суставной профиль */}
-          <div className="bma-foot-meta">
-            <div className="bma-regions-line">
-              {(Object.entries(result.solved.regions) as Array<[HypertrophyRegionId, 1.0 | 0.5]>).map(
-                ([reg, w]) => (
-                  <span key={reg} className={`bma-reg-chip${w === 1.0 ? " is-primary" : ""}`}>
-                    {REGION_META[reg]?.label ?? reg} · {w === 1.0 ? "1,0" : "0,5"}
-                  </span>
-                ),
-              )}
-            </div>
-
-            {JOINT_ZONES.some((z) => result.solved.jointRisk[z] >= 2) ? (
-              <div className="bma-risk-line">
-                <ShieldAlert size={13} aria-hidden="true" />
-                <span>
-                  Оценка суставной нагрузки:{" "}
-                  {JOINT_ZONES.filter((z) => result.solved.jointRisk[z] >= 2)
-                    .map((z) => `${JOINT_ZONE_LABELS[z]} (${result.solved.jointRisk[z]}/3)`)
-                    .join(" · ")}
-                </span>
-              </div>
-            ) : null}
-          </div>
-
-          </> : null}
-
+          ) : !BiomechanicalMuscleAgent.exerciseMarking(original) ? (
+            <p className="bma-sub" role="status">
+              Недостаточно данных для разметки. Добавь к названию траекторию движения или положение тела и повтори разбор.
+            </p>
+          ) : (
+            <>
+              <TechniqueComparison original={original} current={result} selected={variant}
+                onSelect={(next) => { setVariant(next); setApplied(false); }} />
+              {marking ? <MuscleRoles result={result} longLevers={longLevers} /> : null}
+              {answers.length ? (
+                <p className="bma-sub">Исходные уточнения: {answers.join(" · ")}.</p>
+              ) : null}
+            </>
+          )}
           {onApplyToExercise ? (
-            <button
-              type="button"
-              className="button primary full-width bma-apply-btn"
-              disabled={!marking}
-              onClick={handleApply}
-            >
-              <Check size={15} aria-hidden="true" />
-              {applied ? "Разметка применена к упражнению" : "Применить разметку мышц к упражнению"}
-            </button>
+            <>
+              {marking ? <p className="bma-sub">Оборудование и способ записи веса не изменятся.</p> : null}
+              <button type="button" className="button primary full-width bma-apply-btn" disabled={!marking} onClick={handleApply}>
+                <Check size={15} aria-hidden="true" />
+                {applied ? "Разметка применена к упражнению" : "Применить разметку мышц к упражнению"}
+              </button>
+            </>
           ) : null}
         </div>
       ) : null}

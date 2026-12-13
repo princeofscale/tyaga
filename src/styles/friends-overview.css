@@ -1,0 +1,282 @@
+@layer tokens, base, layout, components, screens, utilities;
+
+@layer screens {
+  .friends-screen.friends-v2 {
+    gap: clamp(12px, 1.5vw, 18px);
+  }
+  .friends-screen.friends-v2 > * + * {
+    margin-block-start: 0;
+  }
+  .friends-screen :is(.friends-tab-body, .friends-add-card)[hidden] {
+    display: none;
+  }
+  .friends-screen .friends-heading-actions .icon-button,
+  .friends-screen .friends-invite-toggle {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+  .friends-screen.friends-v2 .friends-heading {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: center;
+    gap: 10px;
+    margin-block-end: 0;
+  }
+  .friends-screen .friends-heading h1 {
+    margin: 0;
+  }
+  .friends-screen .friends-heading-actions {
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .friends-screen .friends-invite-toggle {
+    padding-inline: 12px;
+  }
+  .friends-screen .friends-invite-toggle[aria-expanded="true"] {
+    border-color: var(--line-strong);
+    background: var(--surface-3);
+  }
+  .friends-screen .friends-tabs {
+    gap: 3px;
+  }
+  .friends-screen .friends-tabs button {
+    flex: 1 0 auto;
+    padding-inline: min(2vw, 12px);
+    gap: 5px;
+  }
+  .friends-screen :is(button, input):focus-visible {
+    outline: 2px solid var(--text);
+    outline-offset: -2px;
+  }
+  .friends-screen .friends-feedback {
+    padding: 8px 12px;
+    border-radius: var(--r-field);
+    background: var(--surface);
+  }
+  .friends-screen .friends-feedback .friends-notice {
+    color: var(--text);
+  }
+  .friends-screen .friends-feedback svg {
+    color: var(--accent);
+  }
+
+  .friends-screen .friend-requests-v2 {
+    gap: 8px;
+    padding: 10px 12px;
+    border-color: var(--line);
+    background: var(--bg-elevated);
+  }
+  .friends-screen .friend-request-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 8px;
+    padding: 8px;
+    background: var(--surface);
+  }
+  .friends-screen .friend-request-row .friend-row-info > span {
+    display: block;
+    font-family: var(--font-body);
+    font-size: 0.77rem;
+  }
+  .friends-screen .friend-request-row .friend-row-actions .button {
+    padding-inline: 10px;
+  }
+  .friends-screen .friend-request-row .friend-row-actions .icon-button {
+    inline-size: 44px;
+  }
+  .friends-screen .friends-pill-count {
+    color: var(--text-soft);
+    background: var(--surface-3);
+  }
+
+  .friends-screen .friends-overview {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+  .friends-screen :is(.friends-people, .friends-feed-section) {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-inline-size: 0;
+    margin-block-start: 0;
+  }
+  .friends-screen .friends-overview-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    min-inline-size: 0;
+  }
+  .friends-screen :is(.friends-overview-heading, .friends-add-card) h2 {
+    margin: 0;
+    font: 760 clamp(1.16rem, 1.02rem + 0.5vw, 1.4rem)/1.15 var(--font-display);
+  }
+  .friends-screen .friends-overview-heading p {
+    margin: 5px 0 0;
+    font: 500 0.82rem/1.3 var(--font-body);
+    color: var(--text-soft);
+  }
+  .friends-screen #friends-feed-heading {
+    scroll-margin-block-start: 76px;
+  }
+  .friends-screen #friends-feed-heading:focus-visible {
+    outline: 2px solid var(--text-soft);
+    outline-offset: 3px;
+  }
+  .friends-screen .friends-feed-jump {
+    flex: 0 0 auto;
+    min-block-size: 44px;
+    padding-inline: 10px;
+    font-size: 0.84rem;
+  }
+
+  .friends-screen .friends-add-card {
+    display: grid;
+    gap: 12px;
+    box-shadow: none;
+  }
+  .friends-screen .friends-add-form {
+    align-items: flex-end;
+    column-gap: 10px;
+  }
+  .friends-screen .friends-add-field {
+    display: grid;
+    flex: 1 1 240px;
+    min-inline-size: 0;
+    gap: 6px;
+  }
+  .friends-screen .friends-add-field label,
+  .friends-screen .friends-invite-privacy {
+    color: var(--text-soft);
+    font-size: 0.82rem;
+    line-height: 1.45;
+  }
+  .friends-screen .friends-invite-privacy {
+    margin: 0;
+  }
+  .friends-screen .friends-my-code-row .my-code-actions {
+    margin-inline-start: 0;
+  }
+
+  .friends-screen .friend-row-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 12px;
+    box-shadow: none;
+  }
+  .friends-screen .friend-row-card.is-online {
+    border-color: var(--line);
+    border-inline-start-color: var(--accent);
+    background: var(--surface);
+  }
+  .friends-screen .friend-row-main {
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .friends-screen .friend-profile-link {
+    min-inline-size: 44px;
+  }
+  .friends-screen .friend-row-card .friend-profile-link {
+    max-inline-size: 100%;
+    font-size: 1rem;
+    font-weight: 750;
+  }
+  .friends-screen .friend-row-card .friend-name-row {
+    gap: 0 8px;
+  }
+  .friends-screen .friend-row-card .friend-online-pill {
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: var(--r-pill);
+    padding: 2px 8px;
+    font: 650 0.77rem/1.3 var(--font-body);
+  }
+  .friends-screen .friend-card-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 44px 44px;
+    gap: 8px;
+  }
+  .friends-screen .friend-card-actions :is(.friend-card-primary, .friend-card-utility, .friend-remove-btn) {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+  }
+  .friends-screen .friend-card-actions .friend-card-primary {
+    min-inline-size: 0;
+    padding-inline: 4px;
+    font-size: clamp(0.75rem, 0.65rem + 0.4vw, 0.88rem);
+    gap: 4px;
+  }
+  .friends-screen .friend-card-actions .friend-card-primary svg {
+    display: none;
+  }
+  .friends-screen .friend-card-actions :is(.friend-card-utility, .friend-remove-btn) {
+    inline-size: 44px;
+    color: var(--text-soft);
+    opacity: 1;
+  }
+  .friends-screen .friend-card-actions .friend-remove-btn:hover {
+    color: var(--danger);
+  }
+
+  .friends-screen .friend-feed-card {
+    padding: 12px;
+  }
+  .friends-screen .friend-feed-title {
+    font-size: clamp(1.04rem, 0.96rem + 0.27vw, 1.18rem);
+  }
+  .friends-screen .friend-feed-stats {
+    color: var(--text-soft);
+  }
+  .friends-screen .friend-filter-chip[aria-pressed="true"] {
+    border-color: var(--accent);
+    background: var(--surface-2);
+    color: var(--text);
+  }
+
+  @media (min-width: 1060px) {
+    .friends-screen .friends-overview {
+      grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    }
+    .friends-screen .friends-feed-jump {
+      display: none;
+    }
+    .friends-screen .friend-card-actions .friend-card-primary svg {
+      display: block;
+    }
+  }
+  @media (max-width: 680px) {
+    .friends-screen .friends-heading h1 {
+      font-size: 1.75rem;
+    }
+  }
+  @media (max-width: 359px) {
+    .friends-screen .friends-heading h1 {
+      font-size: 1.6rem;
+    }
+    .friends-screen .friends-invite-toggle svg {
+      display: none;
+    }
+    .friends-screen .friends-invite-toggle {
+      padding-inline: 8px;
+    }
+    .friends-screen .friend-request-row {
+      grid-template-columns: auto minmax(0, 1fr);
+    }
+    .friends-screen .friend-request-row .friend-row-actions {
+      grid-column: 2;
+    }
+  }
+  @media (max-width: 315px) {
+    .friends-screen.friends-v2 .friends-heading {
+      grid-template-columns: minmax(0, 1fr);
+      justify-items: start;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .friends-screen :is(.friends-tabs button, .friend-remove-btn, .friend-filter-chip, .friends-invite-toggle) {
+      transition: none;
+    }
+  }
+}

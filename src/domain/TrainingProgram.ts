@@ -633,7 +633,7 @@ export class TrainingProgram {
       })),
     };
   }
-  static starter(kind: "full" | "split" | "ppl" | "strength"): Routine[] {
+  static starterSpecs(kind: "full" | "split" | "ppl" | "strength") {
     const specs: {
       name: string;
       days: number[];
@@ -720,7 +720,10 @@ export class TrainingProgram {
                   sets: 5,
                 },
               ];
-    return specs.map((p) => ({
+    return specs;
+  }
+  static starter(kind: "full" | "split" | "ppl" | "strength"): Routine[] {
+    return this.starterSpecs(kind).map((p) => ({
       ...TrainingProgram.empty(),
       name: p.name,
       days: p.days,
@@ -737,7 +740,7 @@ export class TrainingProgram {
    * Set counts and rep ranges are copied from the plan; rest and RIR are not
    * prescribed there, so the routine rest stays at 90 s and RIR stays unknown.
    */
-  static programV2(): Routine[] {
+  static programV2Specs() {
     const specs: {
       name: string;
       days: number[];
@@ -826,7 +829,10 @@ export class TrainingProgram {
         ],
       },
     ];
-    return specs.map((spec) => ({
+    return specs;
+  }
+  static programV2(): Routine[] {
+    return this.programV2Specs().map((spec) => ({
       ...TrainingProgram.empty(),
       name: spec.name,
       notes: spec.notes,

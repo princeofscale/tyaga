@@ -244,20 +244,42 @@ export function useLaidCycleActions({
   }
 
   async function toggleLaidDeloadWeek(cycle: Routine[], rawWeek: number, enable: boolean) {
+    const previous = LaidDupPlan.cyclePeriodization(cycle);
+    if (!previous) return;
+    setError("");
+    setNotice("");
+    if (!Number.isInteger(rawWeek) || rawWeek < 0 || rawWeek > 12 ||
+        (previous.version === "v3" && rawWeek >= LaidDupPlan.V3_WEEKS)) {
+      setError("Этой недели нет в цикле.");
+      return;
+    }
+    if (cycle.every((routine) => LaidDupPlan.isDeloadWeek(LaidDupPlan.periodizationOf(routine), rawWeek) === enable)) return;
+    if (enable && cycle.some((routine) => {
+      const plan = LaidDupPlan.periodizationOf(routine);
+      return (plan?.deloadWeeks?.length ?? 0) >= 3 && !LaidDupPlan.isDeloadWeek(plan, rawWeek);
+    })) {
+      setError("В цикле уже три разгрузочные недели. Сначала сними одну из прежних отметок.");
+      return;
+    }
     const updated = LaidDupPlan.withDeloadWeek(cycle, rawWeek, enable);
     if (!updated.length) return;
     setBusy(true);
-    setError("");
-    setNotice("");
+    let saved = 0;
     try {
-      for (const r of updated) await onSave(r);
+      for (const r of updated) {
+        await onSave(r);
+        saved++;
+      }
+      const oldLength = LaidDupPlan.totalWeeks(previous);
+      const newLength = LaidDupPlan.totalWeeks(LaidDupPlan.cyclePeriodization(updated));
+      const change = oldLength !== newLength ? ` Длина цикла: ${oldLength} → ${newLength} нед.` : "";
       setNotice(
-        enable
-          ? `Неделя ${rawWeek + 1} переведена в разгрузку (55–65 %, половина подходов, RIR 3–4). Следующие волны сдвинулись автоматически.`
-          : `Разгрузка на неделе ${rawWeek + 1} отменена — возвращён обычный план волны.`,
+        (enable ? `Неделя ${rawWeek + 1} отмечена как разгрузочная.`
+          : `Отметка разгрузки снята с недели ${rawWeek + 1}.`) + change,
       );
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Не удалось обновить разгрузочную неделю");
+      const reason = e instanceof Error ? e.message : "Не удалось обновить разгрузочную неделю";
+      setError(saved ? `${reason} Сохранено ${saved} из ${updated.length} дней цикла.` : reason);
     } finally {
       setBusy(false);
     }

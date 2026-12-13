@@ -19,7 +19,11 @@ export interface FactsOptions {
   setKind?: "working" | "warmup" | "all";
   completedOnly?: boolean;
   maxRir?: number;
+  /** Optional audit observer; never changes the facts selected for calculations. */
+  onRejectedSet?: (fact: SetFact, reason: RejectedSetReason) => void;
 }
+export type RejectedSetReason = "invalid" | "unchecked" | "setKind";
+
 export interface SetFact {
   workout: Workout;
   entry: WorkoutExercise;
@@ -116,6 +120,7 @@ export class AnalyticsFacts {
         for (const rawSet of entry.sets) {
           if (!AnalyticsFacts.validSet(rawSet, entry)) {
             diagnostics.invalidSets++;
+            this.options.onRejectedSet?.({ workout, entry, set: rawSet, exercise }, "invalid");
             continue;
           }
           // В DUP v2 назначение не является фактом. У старых подходов без снимка плана правила не меняются.
@@ -126,10 +131,15 @@ export class AnalyticsFacts {
             continue;
           }
           seen.add(set.id);
-          if (this.options.completedOnly !== false && !set.done) continue;
-          const kind = this.options.setKind ?? "working";
-          if (kind !== "all" && (kind === "warmup" ? !set.warmup : set.warmup))
+          if (this.options.completedOnly !== false && !set.done) {
+            this.options.onRejectedSet?.({ workout, entry, set, exercise }, "unchecked");
             continue;
+          }
+          const kind = this.options.setKind ?? "working";
+          if (kind !== "all" && (kind === "warmup" ? !set.warmup : set.warmup)) {
+            this.options.onRejectedSet?.({ workout, entry, set, exercise }, "setKind");
+            continue;
+          }
           if (
             this.options.maxRir !== undefined &&
             (set.rir === null || set.rir > this.options.maxRir)

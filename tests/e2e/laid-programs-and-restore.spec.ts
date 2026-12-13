@@ -247,7 +247,8 @@ for (const size of SIZES) {
     await setToday(page, "2027-01-12");
     await programs(page);
     const lead = page.getByLabel("Программа Дэвида Лейда");
-    await expect(lead).toContainText("Неделя 10 · схема недели 9 · цикл закончен — обнови максимумы");
+    await expect(lead.locator(".laid-overview-block")).toContainText("Цикл завершён");
+    await expect(lead.locator(".laid-overview-block")).toContainText("В карточках дней — схема последней недели.");
     await expect(lead.locator(".laid-status.missed")).toHaveCount(0);
     await expect(lead.locator(".laid-status.ended")).toHaveCount(5);
     await expect(lead.locator(".laid-status.ended").first()).toHaveText("Цикл закончен");

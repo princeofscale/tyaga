@@ -222,6 +222,8 @@ export interface AgentResolveResponse {
   solved: SolverOutput;
   verification: Omit<VerificationResult, "correctedResult">;
   clarifyingQuestions: ClarifyingQuestion[];
+  /** Все предложенные уточнения получены; это не пересчёт уверенности распознавания. */
+  clarifiedLocally?: boolean;
   latencyMs: number;
   solverVersion: string;
 }

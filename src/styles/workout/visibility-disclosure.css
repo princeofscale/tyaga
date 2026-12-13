@@ -1,0 +1,81 @@
+@layer tokens, base, layout, components, screens, utilities;
+@layer screens {
+  .workout-screen :is(.workout-visibility, .workout-visibility-local) {
+    min-inline-size: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--r-field);
+    background: var(--surface);
+    color: var(--text-soft);
+  }
+
+  .workout-screen .workout-visibility > summary,
+  .workout-screen .workout-visibility-local {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-block-size: 44px;
+    padding: 6px 10px;
+    font: 520 0.8rem/1.35 var(--font-body);
+  }
+
+  .workout-screen .workout-visibility-local {
+    margin: 0;
+  }
+
+  .workout-screen .workout-visibility > summary {
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .workout-screen .workout-visibility > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .workout-screen .workout-visibility > summary svg,
+  .workout-screen .workout-visibility-local svg {
+    flex-shrink: 0;
+  }
+
+  .workout-screen .workout-visibility > summary:focus-visible {
+    outline: 2px solid var(--text);
+    outline-offset: -2px;
+    border-radius: var(--r-field);
+  }
+
+  .workout-screen .workout-visibility strong {
+    color: var(--text);
+  }
+
+  .workout-screen .workout-visibility small {
+    display: block;
+    font: inherit;
+    color: var(--muted);
+  }
+
+  .workout-screen .workout-visibility-chevron {
+    margin-inline-start: auto;
+  }
+
+  .workout-screen .workout-visibility[open] .workout-visibility-chevron {
+    transform: rotate(180deg);
+  }
+
+  .workout-screen .workout-visibility-details {
+    padding: 0 12px 12px;
+    font: 450 0.875rem/1.5 var(--font-body);
+  }
+
+  .workout-screen .workout-visibility-details :is(p, dl) {
+    margin: 0;
+  }
+
+  .workout-screen .workout-visibility-details dt {
+    margin-block-start: 8px;
+    font-weight: 650;
+    color: var(--text);
+  }
+
+  .workout-screen .workout-visibility-details dd {
+    margin: 0;
+  }
+}

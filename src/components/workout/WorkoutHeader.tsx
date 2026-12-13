@@ -23,6 +23,7 @@ import LiveStrip from "../LiveStrip";
 import RoomBadge from "../RoomBadge";
 import WorkoutReadinessBar from "../WorkoutReadinessBar";
 import { WorkoutLiveClock } from "./WorkoutLiveClock";
+import { WorkoutVisibilityDisclosure } from "./WorkoutVisibilityDisclosure";
 
 type ReadinessLevel = "normal" | "worse" | "hard";
 
@@ -397,6 +398,8 @@ export function WorkoutHeader({
 
       {draft.editing ? null : <LiveStrip onOpen={onOpenTogether} />}
 
+      {!readOnly && <WorkoutVisibilityDisclosure id={entryPanelId + "-visibility"} />}
+
       <div className="workout-command-strip" ref={pinRef}>
         <div className="workout-live-hud">
           <WorkoutLiveClock
@@ -418,6 +421,7 @@ export function WorkoutHeader({
           type="button"
           className="button primary finish-button"
           aria-label={draft.editing ? "Сохранить изменения" : "Завершить тренировку"}
+          aria-describedby={readOnly ? undefined : entryPanelId + "-visibility"}
           onClick={onSave}
           disabled={saving || readOnly || doneWorking === 0}
         >

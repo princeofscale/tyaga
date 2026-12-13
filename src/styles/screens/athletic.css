@@ -85,13 +85,6 @@
   .today-rail .weekly-stats-badges span span { font-size:12px; }
   .today-rail .week-summary { display:grid; gap:18px; padding:20px 22px; }
   .week-summary .week-summary-title { color:var(--text); font-size:17px; font-weight:650; letter-spacing:-.02em; }
-  .week-summary-body { display:flex; gap:15px; align-items:center; }
-  .load-dial { display:grid; flex:none; place-items:center; position:relative; width:74px; aspect-ratio:1; font-weight:700; font-size:17px; }
-  .load-dial svg { position:absolute; inset:0; fill:none; stroke:var(--surface-3); stroke-width:7; transform:rotate(-90deg); }
-  .load-dial circle + circle { stroke:var(--accent); stroke-linecap:round; }
-  .week-summary .week-summary-head { display:grid; gap:6px; text-align:left; font-size:13px; color:var(--text-soft); }
-  .week-summary .week-summary-head strong { font:700 23px/1 var(--font-body); color:var(--text); }
-  .week-summary .week-summary-head small { font-size:12px; line-height:1.4; text-align:left; }
   @media(hover:hover) {
     .plan-main .plan-start:hover { background:var(--accent-hover); }
     .training-hero .plan-main .plan-option:hover { color:var(--accent-hover); }

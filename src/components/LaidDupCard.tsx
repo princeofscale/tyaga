@@ -1,5 +1,4 @@
-import { LaidV2Review } from "../domain/LaidV2Review";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import {
   ArrowLeftRight,
@@ -18,12 +17,16 @@ import {
   LaidDupPlan,
   LAID_WEEKS,
   type LaidCalibrationGraduation,
+  type LaidCycleState,
 } from "../domain/LaidDupPlan";
 import type { EnergyStatus } from "../domain/LaidDupV3";
+import { LaidV2Review } from "../domain/LaidV2Review";
+import { buildWeekGuide } from "../domain/laidDupGuidance";
 import { DAY_NAMES } from "../domain/TrainingProgram";
+import type { ScheduledTraining } from "../domain/TrainingCalendar";
 import { dateLabel } from "../lib/calendar";
 import type { Routine, Workout } from "../lib/types";
-import { LaidStatus } from "./LaidStatus";
+import { LaidDayCalendarNote, LaidStatus } from "./LaidStatus";
 
 type CardProps = {
   cycle: Routine[];
@@ -31,6 +34,7 @@ type CardProps = {
   today: string;
   accountId?: string;
   busy: boolean;
+  todaySlots?: ReadonlyMap<string, ScheduledTraining>;
   onSchedule: () => void;
   onEditDays: () => void;
   onEditSubstitutions?: (focusOriginalId?: string) => void;
@@ -63,6 +67,123 @@ type CardProps = {
   onDeleteCycle?: () => void;
 };
 
+type CycleOverviewProps = {
+  state: LaidCycleState;
+  restDays: string[];
+  doneCount: number;
+  missedCount: number;
+  dayCount: number;
+};
+
+function CycleOverview({ state, restDays, doneCount, missedCount, dayCount }: CycleOverviewProps) {
+  const { first, position, totalWeeks, rawWeek, isCurrentDeload } = state;
+  const before = position.beforeStart;
+  const finished = position.finished && !isCurrentDeload;
+  const rolling = LaidDupPlan.usesRollingWeek(first);
+  const v3 = first.version === "v3";
+  // With the week-six deload explicitly removed, the v3 prescription uses week five.
+  const repeatsWeekFive = v3 && rawWeek === 5 && !isCurrentDeload;
+  const guide = before
+    ? buildWeekGuide(LaidDupPlan.weekPosition(first, 0), {
+        version: first.version, light: first.light, totalWeeks, deload: LaidDupPlan.isDeloadWeek(first, 0),
+      })
+    : repeatsWeekFive
+      ? buildWeekGuide({ ...position, raw: 4 }, { version: "v3", totalWeeks })
+      : state.weekGuide;
+  const week = before
+    ? `Старт ${dateLabel(first.startMonday)} · неделя 1 из ${totalWeeks}${v3 ? "" : " · волна 1"}`
+    : finished
+      ? `Плановый цикл: ${totalWeeks} нед.`
+      : rawWeek >= totalWeeks
+        ? `Неделя ${rawWeek + 1} · вне плана цикла`
+        : v3 || isCurrentDeload
+          ? `Неделя ${rawWeek + 1} из ${totalWeeks}`
+          : LaidDupPlan.weekLabel(position, { isDeload: isCurrentDeload, totalWeeks, version: first.version });
+  const phase = before
+    ? "До старта"
+    : finished
+      ? "Цикл завершён"
+      : isCurrentDeload
+        ? "Разгрузка"
+        : v3
+          ? guide.waveTitle
+          : LaidDupPlan.WAVE_META[position.wave].title;
+  const detail = before
+    ? "Ниже — состав и ориентиры первой недели."
+    : finished
+      ? "В карточках дней — схема последней недели."
+      : isCurrentDeload
+        ? "Меньше подходов и ниже нагрузка, чтобы восстановиться."
+        : repeatsWeekFive
+          ? "Разгрузка убрана: действует схема пятой недели."
+          : rolling
+            ? "Недели меняются по записям тренировок, не по датам."
+            : null;
+  const guideCopy = finished && v3
+    ? "Проверь тренировочные максимумы перед новым циклом."
+    : !finished && guide.isDeloadWindow && first.version === "v2"
+      ? "В базе — 2×5 (трэп-тяга 2×3) при 75 % ТМ, если вес задан в процентах. В подсобке — половина подходов и на 15 % легче."
+      : guide.summary;
+  const timeline = Array.from({ length: totalWeeks }, (_, idx) => LaidDupPlan.isDeloadWeek(first, idx));
+  const deloadWeeks = timeline.flatMap((deload, idx) => deload ? [`${idx + 1}-я`] : []);
+
+  return (
+    <div className={`laid-overview-block${isCurrentDeload && !before ? " is-deload" : ""}`}>
+      <div className="laid-cycle-main">
+        <div className="laid-cycle-state" aria-live="polite">
+          <p className="laid-week">{week}</p>
+          <span className={`laid-phase-badge${isCurrentDeload && !before ? " is-deload" : ""}`}>{phase}</span>
+        </div>
+        {detail ? <p className="laid-cycle-explainer">{detail}</p> : null}
+        <div className="laid-cycle-track">
+          <div className="laid-progress-meta">
+            <span>{rolling ? "Плавающие недели" : "Недели по календарю"}</span>
+            {deloadWeeks.length > 0 ? <span className="laid-cycle-deload-key">Разгрузка · {deloadWeeks.join(", ")} нед.</span> : null}
+          </div>
+          <div className="laid-progress-segments" aria-hidden="true">
+            {timeline.map((deload, idx) => {
+              const placement = before ? "upcoming" : idx < rawWeek ? "past" : idx === rawWeek ? "active" : "upcoming";
+              return <span key={idx} className={`laid-seg ${placement}${deload ? " is-deload" : ""}`} />;
+            })}
+          </div>
+        </div>
+        <div className="laid-cycle-readings">
+          {!before && !finished ? (
+            <div className="laid-progress-meta laid-cycle-tally" role="group" aria-label="Тренировки текущей недели">
+              <span className="laid-progress-count">Выполнено: {doneCount} из {dayCount}</span>
+              {missedCount > 0 ? <span>Пропущено: {missedCount}</span> : null}
+            </div>
+          ) : null}
+          {restDays.length ? (
+            <p className="laid-cycle-rest">
+              {restDays.length === 1 ? `В шаблоне выходной ${restDays[0]}` : `Выходные в шаблоне: ${restDays.join(", ")}`}
+            </p>
+          ) : null}
+        </div>
+      </div>
+      <details className="laid-week-guide-disclosure">
+        <summary className="laid-week-guide-summary">
+          <span className="laid-week-guide-headline">
+            <strong>{finished ? "Ориентиры после цикла" : before ? "Ориентиры первой недели" : "Ориентиры недели"}</strong>
+            {!finished ? <span className="laid-guide-inline-meta">{guide.focusTitle}</span> : null}
+          </span>
+          <ChevronDown size={16} className="laid-disclosure-chevron" aria-hidden="true" />
+        </summary>
+        <div className="laid-week-guide-details">
+          <p className="laid-week-guide-copy">{guideCopy}</p>
+          {!finished ? (
+            <div className="laid-guide-rules" aria-label="Ориентиры RIR и отдыха">
+              <span className="laid-guide-chip is-accent">{guide.baseRir}</span>
+              <span className="laid-guide-chip">{guide.auxRir}</span>
+              <span className="laid-guide-chip">{guide.restSummary}</span>
+            </div>
+          ) : null}
+        </div>
+      </details>
+    </div>
+  );
+}
+
 /** Карточка программы Лейда на экране «Программы»: спокойная иерархия, волна, RIR, состав дня с весами и быстрые действия. */
 export function LaidDupCard({
   cycle,
@@ -70,6 +191,7 @@ export function LaidDupCard({
   today,
   accountId,
   busy,
+  todaySlots,
   onSchedule,
   onEditDays,
   onEditSubstitutions,
@@ -89,9 +211,15 @@ export function LaidDupCard({
   onDeleteCycle,
 }: CardProps) {
   const reduced = useReducedMotion();
+  const detailsId = useId();
   const [expandedDayId, setExpandedDayId] = useState<string | null>(null);
   const state = useMemo(() => LaidDupPlan.cycleState(cycle, workouts, today), [cycle, workouts, today]);
-  const { first, rawWeek, totalWeeks, isCurrentDeload, position, activeMaxes, statusWeek, weekGuide } = state;
+  const { first, rawWeek, totalWeeks, isCurrentDeload, position, activeMaxes } = state;
+  const finished = position.finished && !isCurrentDeload;
+  const previewWeek = finished ? state.statusWeek : Math.max(0, rawWeek);
+  const previewPosition = LaidDupPlan.weekPosition(first, previewWeek);
+  const canToggleDeload = !!onToggleDeloadWeek && !position.beforeStart &&
+    rawWeek <= 12 && (first.version !== "v3" || rawWeek < totalWeeks);
   const subs = first.substitutions;
   const subCount = subs ? Object.keys(subs).length : 0;
   const suggestion = useMemo(() => LaidDupPlan.suggestion(first, workouts, today), [first, workouts, today]);
@@ -105,12 +233,14 @@ export function LaidDupCard({
     [first, workouts, today],
   );
   const cycleSummary = useMemo(
-    () => (position.finished ? LaidDupPlan.cycleSummary(cycle, workouts, today) : null),
-    [position.finished, cycle, workouts, today],
+    () => (finished ? LaidDupPlan.cycleSummary(cycle, workouts, today) : null),
+    [finished, cycle, workouts, today],
   );
   const review = useMemo(() => first.version === "v2" ? LaidV2Review.summarize(workouts, first.cycleId) : null, [first.version, first.cycleId, workouts]);
-  const waveMeta = LaidDupPlan.WAVE_META[position.wave];
-  const restDay = useMemo(() => LaidDupPlan.restWeekday(LaidDupPlan.slotsFromCycle(cycle)), [cycle]);
+  const restDays = useMemo(() => {
+    const scheduled = new Set(cycle.flatMap((r) => r.days));
+    return DAY_NAMES.filter((_, weekday) => !scheduled.has(weekday));
+  }, [cycle]);
   const v2Return = useMemo(() => {
     if (first.version !== "v2" || isCurrentDeload || position.beforeStart || position.finished) return null;
     const state = LaidDupPlan.cycleReturnState(cycle, workouts, today, { manualDeload });
@@ -118,27 +248,28 @@ export function LaidDupCard({
   }, [first.version, isCurrentDeload, position.beforeStart, position.finished, cycle, workouts, today, manualDeload]);
 
   const statuses = useMemo(
-    () => cycle.map((r) => LaidDupPlan.dayStatus(r, workouts, statusWeek, today)),
-    [cycle, workouts, statusWeek, today],
+    () => cycle.map((r) => LaidDupPlan.dayStatus(r, workouts, previewWeek, today)),
+    [cycle, workouts, previewWeek, today],
   );
   const doneCount = statuses.filter((s) => s.state === "done").length;
+  const missedCount = statuses.filter((s) => s.state === "missed").length;
 
   const expandedRoutine = expandedDayId ? cycle.find((r) => r.id === expandedDayId) ?? null : null;
   const expandedPreview = useMemo(
     () =>
       expandedRoutine
-        ? LaidDupPlan.dayExercisesPreview(expandedRoutine, statusWeek, workouts, today, {
+        ? LaidDupPlan.dayExercisesPreview(expandedRoutine, previewWeek, workouts, today, {
             accountId,
             cycle,
             manualDeload,
           })
         : [],
-    [expandedRoutine, statusWeek, workouts, today, accountId, cycle, manualDeload],
+    [expandedRoutine, previewWeek, workouts, today, accountId, cycle, manualDeload],
   );
 
   return (
     <m.section
-      className="laid-card panel"
+      className="laid-card laid-active-cycle panel"
       aria-label="Программа Дэвида Лейда"
       initial={reduced ? false : { opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
@@ -160,124 +291,50 @@ export function LaidDupCard({
               <span className="laid-v2-pill">DUP v2</span>
             ) : null}
           </div>
-          <p className="laid-week" aria-live="polite">
-            {position.beforeStart
-              ? `Старт ${dateLabel(first.startMonday)} · неделя 1 из ${totalWeeks}${first.version === "v3" ? " · 5+1" : " · волна 1"}`
-              : LaidDupPlan.weekLabel(position, { isDeload: isCurrentDeload, totalWeeks, version: first.version })}
-            {LaidDupPlan.usesRollingWeek(first) ? " · этап DUP по выполненным занятиям" : " · этап DUP по календарю"}
-          </p>
         </div>
-        <span className={`laid-phase-badge${isCurrentDeload || position.finished ? " is-deload" : ""}`}>
-          {position.finished
-            ? "Цикл закончен"
-            : isCurrentDeload
-              ? `Неделя ${rawWeek + 1} · Разгрузка`
-              : first.version === "v3"
-                ? weekGuide.badge
-                : `Волна ${position.wave} · ${waveMeta.title}`}
-        </span>
       </header>
 
-      {first.version !== "v3" && onUpgradeToV3 ? (
-        <div className="laid-v2-upgrade-bar">
-          <div className="laid-v2-upgrade-copy">
-            <b>Обновить до «DUP v3 · Hypertrophy Max»</b>
-            <span>5 дн. PPL+UL (55–60 мин), 8 сетов на сред. дельту, авторегуляция топ-сета + RIR Ramp 3→0, −29 % на поясницу.</span>
-          </div>
-          <button
+      <CycleOverview state={state} restDays={restDays} doneCount={doneCount} missedCount={missedCount} dayCount={cycle.length} />
+
+      <div className="laid-actions-main" role="group" aria-label="Управление циклом">
+        <m.button
+          type="button"
+          className={`button secondary ${finished ? "laid-btn-tool" : "laid-btn-schedule"}`}
+          whileTap={reduced ? undefined : { scale: 0.985 }}
+          onClick={onSchedule}
+        >
+          <CalendarDays size={16} aria-hidden="true" />
+          <span>Расписание ({totalWeeks} нед.)</span>
+        </m.button>
+        <m.button
+          type="button"
+          className="button secondary laid-btn-tool"
+          whileTap={reduced ? undefined : { scale: 0.985 }}
+          onClick={onEditDays}
+        >
+          <ArrowUpDown size={15} aria-hidden="true" />
+          <span>Дни недели</span>
+        </m.button>
+        {onEditSubstitutions ? (
+          <m.button
             type="button"
-            className="button primary laid-v3-upgrade-btn"
-            disabled={busy}
-            onClick={onUpgradeToV3}
+            className="button secondary laid-btn-tool"
+            whileTap={reduced ? undefined : { scale: 0.985 }}
+            onClick={() => onEditSubstitutions()}
           >
-            <Sparkles size={14} aria-hidden="true" />
-            На v3
-          </button>
-        </div>
-      ) : null}
-
-      {first.version !== "v2" && first.version !== "v3" && onUpgradeToV2 ? (
-        <div className="laid-v2-upgrade-bar">
-          <div className="laid-v2-upgrade-copy">
-            <b>Улучшить до «Умного DUP v2»</b>
-            <span>−68 % на поясницу, икры/пресс/задняя дельта, без синглов 1ПМ, разгрузка на 7-й нед.</span>
-          </div>
-          <button
-            type="button"
-            className="button secondary laid-v2-upgrade-btn"
-            disabled={busy}
-            onClick={onUpgradeToV2}
-          >
-            <Sparkles size={14} aria-hidden="true" />
-            Улучшить
-          </button>
-        </div>
-      ) : null}
-
-      <div className={`laid-overview-block${weekGuide.isDeloadWindow ? " is-deload" : ""}`}>
-        <div className="laid-progress-segments" aria-hidden="true">
-          {Array.from({ length: totalWeeks }, (_, idx) => {
-            const segDeload = LaidDupPlan.isDeloadWeek(first, idx);
-            const stateSeg = position.beforeStart
-              ? "upcoming"
-              : position.finished || idx < rawWeek
-                ? "past"
-                : idx === rawWeek
-                  ? "active"
-                  : "upcoming";
-            const deloadsUpTo = (first.deloadWeeks ?? []).filter((w) => w <= idx).length;
-            const waveEnd = !segDeload && (idx - deloadsUpTo === 2 || idx - deloadsUpTo === 5);
-            return (
-              <span
-                key={idx}
-                className={`laid-seg ${stateSeg}${waveEnd ? " wave-end" : ""}${segDeload ? " is-deload" : ""}`}
-              >
-                {stateSeg === "past" || stateSeg === "active" ? (
-                  <m.span
-                    className="laid-seg-fill"
-                    initial={reduced ? false : { scaleX: 0 }}
-                    animate={{ scaleX: 1 }}
-                    transition={{ duration: 0.26, delay: reduced ? 0 : idx * 0.025 }}
-                  />
-                ) : null}
-              </span>
-            );
-          })}
-        </div>
-
-        <div className="laid-progress-meta">
-          <span>
-            {first.version === "v3"
-              ? "5+1 нед. (PPL + Upper/Lower) · отдых Чт и Вс"
-              : totalWeeks > LAID_WEEKS
-                ? `3 волны + разгрузка (${totalWeeks} нед.)`
-                : "В1 (1–3) · В2 (4–6) · В3 (7–9)"}
-            {first.version !== "v3" && restDay !== null ? ` · выходной ${DAY_NAMES[restDay]}` : ""}
-          </span>
-          <span className="laid-progress-count">
-            {doneCount}/{cycle.length} на неделе
-          </span>
-        </div>
-
-        <details className="laid-week-guide-disclosure">
-          <summary className="laid-week-guide-summary">
-            <span className="laid-week-guide-headline">
-              <strong>{weekGuide.focusTitle}</strong>
-              <span className="laid-guide-inline-meta">
-                {weekGuide.baseRir} · {weekGuide.auxRir.replace("Подсобка и тренажёры: ", "Подсобка: ")}
-              </span>
-            </span>
-            <ChevronDown size={16} className="laid-disclosure-chevron" aria-hidden="true" />
-          </summary>
-          <div className="laid-week-guide-details">
-            <p className="laid-week-guide-copy">{weekGuide.summary}</p>
-            <div className="laid-guide-rules" aria-label="Ориентиры RIR и отдыха">
-              <span className="laid-guide-chip is-accent">{weekGuide.baseRir}</span>
-              <span className="laid-guide-chip">{weekGuide.auxRir}</span>
-              <span className="laid-guide-chip">{weekGuide.restSummary}</span>
-            </div>
-          </div>
-        </details>
+            <ArrowLeftRight size={15} aria-hidden="true" />
+            <span>{subCount > 0 ? `Замены (${subCount})` : "Замены"}</span>
+          </m.button>
+        ) : null}
+        <m.button
+          type="button"
+          className={`button secondary ${finished ? "laid-btn-schedule" : "laid-btn-tool"}`}
+          whileTap={reduced ? undefined : { scale: 0.985 }}
+          onClick={onUpdate}
+        >
+          <SlidersHorizontal size={15} aria-hidden="true" />
+          <span>{finished ? "Начать новый цикл" : "Обновить максимумы"}</span>
+        </m.button>
       </div>
 
       {v2Return ? (
@@ -307,37 +364,11 @@ export function LaidDupCard({
         </div>
       ) : null}
 
-      <div className="laid-card-maxes" aria-label="Рабочие максимумы цикла">
-        {(["squat", "bench", "deadlift", "ohp"] as const).map((lift) => {
-          const liftMode = LaidDupPlan.liftModeOf(first, lift);
-          return (
-            <button
-              key={lift}
-              type="button"
-              className={`laid-mini-max${LaidDupPlan.isLiftSubstituted(lift, subs, first.version) ? " is-replaced" : ""}${liftMode !== "percent_1rm" ? " is-mode" : ""}`}
-              onClick={onUpdate}
-              title="Нажми, чтобы обновить максимумы"
-            >
-              <small>{LaidDupPlan.liftLabel(lift, subs, first.version)}</small>
-              <strong>
-                {liftMode === "calibration"
-                  ? "Калибровка"
-                  : liftMode === "pain"
-                    ? "Щадяще"
-                    : liftMode === "rir_range"
-                      ? "По RIR"
-                      : `${LaidDupPlan.kg(activeMaxes[lift])} кг`}
-              </strong>
-            </button>
-          );
-        })}
-      </div>
-
-      <ul className="laid-days">
+      <ul className="laid-days" aria-label={finished ? "Дни последней недели" : position.beforeStart ? "Дни первой недели" : "Тренировки по плану недели"}>
         {cycle.map((r, idx) => {
           const p = r.periodization!;
           const status = statuses[idx];
-          const dayPlan = LaidDupPlan.day(p.day, rawWeek, activeMaxes, {
+          const dayPlan = LaidDupPlan.day(p.day, previewWeek, activeMaxes, {
             version: p.version,
             light: p.light,
             substitutions: p.substitutions,
@@ -348,39 +379,45 @@ export function LaidDupCard({
           });
           const waveAux = dayPlan.isDeload
             ? null
-            : LaidDupPlan.waveAuxSummary(p.day, position.inWave, p.substitutions, p.version);
+            : LaidDupPlan.waveAuxSummary(p.day, previewPosition.inWave, p.substitutions, p.version);
           const isExpanded = expandedDayId === r.id;
+          const isToday = status.state === "ahead" && !position.beforeStart && !finished && todaySlots?.has(r.id);
+          const exercisePanelId = `${detailsId}-${idx}`;
+          const dayTitleId = `${exercisePanelId}-title`;
 
           return (
             <m.li
               key={r.id}
-              className={`laid-day-tile ${status.state}${dayPlan.isDeload ? " is-deload" : ""}${isExpanded ? " is-expanded" : ""}`}
+              className={`laid-day-tile ${status.state}${dayPlan.isDeload ? " is-deload" : ""}${isExpanded ? " is-expanded" : ""}${isToday ? " is-today" : ""}`}
               initial={reduced ? false : { opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.18, delay: reduced ? 0 : idx * 0.025 }}
             >
               <div className="laid-day-top">
                 <span className="laid-day-title">
-                  <b>{LaidDupPlan.dayShort(p.day, p.version)}</b>
+                  <b id={dayTitleId}>{LaidDupPlan.dayShort(p.day, p.version)}</b>
                   <span className="laid-day-name">{r.days.length ? r.days.map((d) => DAY_NAMES[d]).join("·") : "—"}</span>
                 </span>
-                <LaidStatus status={status} />
+                <LaidStatus status={status} isToday={isToday} />
               </div>
 
+              {!finished ? <LaidDayCalendarNote routine={r} status={status} week={previewWeek} today={today} /> : null}
               <span className="laid-day-plan">{LaidDupPlan.compactLine(dayPlan)}</span>
               {waveAux ? <small className="laid-day-sub">{waveAux}</small> : null}
 
               <div className="laid-day-tile-actions">
                 {onStartDay ? (
-                  <button
+                  <m.button
                     type="button"
                     className="laid-tile-btn is-start"
+                    aria-describedby={dayTitleId}
                     disabled={busy}
+                    whileTap={reduced ? undefined : { scale: 0.985 }}
                     onClick={() => onStartDay(r)}
                   >
                     <Play size={14} aria-hidden="true" />
                     <span>Начать</span>
-                  </button>
+                  </m.button>
                 ) : null}
                 {onPreviewDay ? (
                   <button
@@ -398,6 +435,7 @@ export function LaidDupCard({
                   type="button"
                   className={`laid-tile-btn is-icon${isExpanded ? " is-active" : ""}`}
                   aria-expanded={isExpanded}
+                  aria-controls={isExpanded ? exercisePanelId : undefined}
                   aria-label={`Состав и веса: ${LaidDupPlan.dayShort(p.day, p.version)}`}
                   title="Состав дня, веса и RIR"
                   onClick={() => setExpandedDayId(isExpanded ? null : r.id)}
@@ -419,7 +457,7 @@ export function LaidDupCard({
               </div>
 
               {isExpanded ? (
-                <div className="laid-day-exercises" role="region" aria-label={`Упражнения: ${LaidDupPlan.dayShort(p.day, p.version)}`}>
+                <div id={exercisePanelId} className="laid-day-exercises" role="region" aria-label={`Упражнения: ${LaidDupPlan.dayShort(p.day, p.version)}`}>
                   <ul className="laid-day-ex-list">
                     {expandedPreview.map((item) => (
                       <li key={item.exerciseId} className={`laid-day-ex-row${item.role === "lift" ? " is-lift" : ""}`}>
@@ -463,6 +501,35 @@ export function LaidDupCard({
           );
         })}
       </ul>
+
+      <div className="laid-cycle-maxes">
+        <p className="laid-cycle-maxes-heading">Рабочие максимумы цикла</p>
+        <div className="laid-card-maxes" role="group" aria-label="Рабочие максимумы цикла">
+          {(["squat", "bench", "deadlift", "ohp"] as const).map((lift) => {
+            const liftMode = LaidDupPlan.liftModeOf(first, lift);
+            return (
+              <button
+                key={lift}
+                type="button"
+                className={`laid-mini-max${LaidDupPlan.isLiftSubstituted(lift, subs, first.version) ? " is-replaced" : ""}${liftMode !== "percent_1rm" ? " is-mode" : ""}`}
+                onClick={onUpdate}
+                title={finished ? "Начать новый цикл" : "Обновить максимумы"}
+              >
+                <small>{LaidDupPlan.liftLabel(lift, subs, first.version)}</small>
+                <strong>
+                  {liftMode === "calibration"
+                    ? "Калибровка"
+                    : liftMode === "pain"
+                      ? "Щадяще"
+                      : liftMode === "rir_range"
+                        ? "По RIR"
+                        : `${LaidDupPlan.kg(activeMaxes[lift])} кг`}
+                </strong>
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       {review && review.sets > 0 && (
         <details className="laid-disclosure">
@@ -597,51 +664,46 @@ export function LaidDupCard({
         ) : null}
       </AnimatePresence>
 
-      <div className="laid-card-toolbar">
-        <div className="laid-actions-main">
-          <m.button
+      {first.version !== "v3" && onUpgradeToV3 ? (
+        <div className="laid-v2-upgrade-bar">
+          <div className="laid-v2-upgrade-copy">
+            <b>Обновить до «DUP v3 · Hypertrophy Max»</b>
+            <span>5 дн. PPL+UL (55–60 мин), 8 сетов на сред. дельту, авторегуляция топ-сета + RIR Ramp 3→0, −29 % на поясницу.</span>
+          </div>
+          <button
             type="button"
-            className="button secondary laid-btn-schedule"
-            whileTap={reduced ? undefined : { scale: 0.985 }}
-            onClick={onSchedule}
+            className="button secondary laid-v3-upgrade-btn"
+            disabled={busy}
+            onClick={onUpgradeToV3}
           >
-            <CalendarDays size={16} aria-hidden="true" />
-            <span>Расписание ({totalWeeks} нед.)</span>
-          </m.button>
-          <m.button
-            type="button"
-            className="button secondary laid-btn-tool"
-            whileTap={reduced ? undefined : { scale: 0.985 }}
-            onClick={onEditDays}
-          >
-            <ArrowUpDown size={15} aria-hidden="true" />
-            <span>Дни недели</span>
-          </m.button>
-          {onEditSubstitutions ? (
-            <m.button
-              type="button"
-              className="button secondary laid-btn-tool"
-              whileTap={reduced ? undefined : { scale: 0.985 }}
-              onClick={() => onEditSubstitutions()}
-            >
-              <ArrowLeftRight size={15} aria-hidden="true" />
-              <span>{subCount > 0 ? `Замены (${subCount})` : "Замены"}</span>
-            </m.button>
-          ) : null}
-          <m.button
-            type="button"
-            className="button secondary laid-btn-tool"
-            whileTap={reduced ? undefined : { scale: 0.985 }}
-            onClick={onUpdate}
-          >
-            <SlidersHorizontal size={15} aria-hidden="true" />
-            <span>{position.finished ? "Начать новый цикл" : "Обновить максимумы"}</span>
-          </m.button>
+            <Sparkles size={14} aria-hidden="true" />
+            На v3
+          </button>
         </div>
+      ) : null}
 
-        {(onToggleDeloadWeek && !position.beforeStart && rawWeek <= 12) || onDeleteCycle ? (
+      {first.version !== "v2" && first.version !== "v3" && onUpgradeToV2 ? (
+        <div className="laid-v2-upgrade-bar">
+          <div className="laid-v2-upgrade-copy">
+            <b>Улучшить до «Умного DUP v2»</b>
+            <span>−68 % на поясницу, икры/пресс/задняя дельта, без синглов 1ПМ, разгрузка на 7-й нед.</span>
+          </div>
+          <button
+            type="button"
+            className="button secondary laid-v2-upgrade-btn"
+            disabled={busy}
+            onClick={onUpgradeToV2}
+          >
+            <Sparkles size={14} aria-hidden="true" />
+            Улучшить
+          </button>
+        </div>
+      ) : null}
+
+      {canToggleDeload || onDeleteCycle ? (
+        <div className="laid-card-toolbar">
           <div className="laid-card-utilities">
-            {onToggleDeloadWeek && !position.beforeStart && rawWeek <= 12 ? (
+            {onToggleDeloadWeek && canToggleDeload ? (
               <button
                 type="button"
                 className="laid-utility-btn"
@@ -652,7 +714,7 @@ export function LaidDupCard({
                 <span>
                   {isCurrentDeload
                     ? `Убрать разгрузку нед. ${rawWeek + 1}`
-                    : position.finished
+                    : finished
                       ? `Разгрузка (нед. ${rawWeek + 1})`
                       : `Вставить разгрузку (нед. ${rawWeek + 1})`}
                 </span>
@@ -670,8 +732,8 @@ export function LaidDupCard({
               </button>
             ) : null}
           </div>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
     </m.section>
   );
 }

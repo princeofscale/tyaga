@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ProgressOverview as Overview, OVERVIEW_PERIODS, type OverviewPeriod } from "../domain/ProgressOverview";
 import { browserTimeZone } from "../lib/calendar";
 import type { BodyweightEntry } from "../domain/BodyweightTracker";
+import type { WeakLinkSource } from "../domain/WeakLinkAnalyzer";
 import { StrengthTotal } from "../domain/StrengthTotal";
 import { DAY_NAMES } from "../domain/TrainingProgram";
 import { DateText } from "../domain/DateText";
@@ -97,6 +98,7 @@ export default function ProgressOverview({
   weighIns,
   onStrength,
   onOpenExerciseDetail,
+  onOpenWorkoutSource,
   openAnalysis,
   coach,
 }: {
@@ -109,6 +111,7 @@ export default function ProgressOverview({
   weighIns?: readonly BodyweightEntry[];
   onStrength: (key: string) => void;
   onOpenExerciseDetail: (exerciseId: string) => void;
+  onOpenWorkoutSource: (source: WeakLinkSource) => void;
   openAnalysis: boolean;
   coach: ReactNode;
 }) {
@@ -130,6 +133,39 @@ export default function ProgressOverview({
 
   return (
     <div className="progress-overview tel-panel">
+      <div className="progress-overview-main">
+        {buckets.length > 0 && (
+          <section className="progress-activity" aria-label="Динамика нагрузки">
+            <WeeklyTrendChart buckets={buckets} />
+            <section className="pulse-strip" aria-label="Дни тренировок">
+              <h2>По дням недели</h2>
+              <dl className="pulse-days">
+                {DAY_NAMES.map((day, index) => {
+                  const count = pulse.counts[index];
+                  return (
+                    <div className="pulse-day" key={day}>
+                      <dt>{day}</dt>
+                      <dd>
+                        {count}
+                        <span className="pulse-day-track" aria-hidden="true">
+                          <span className="pulse-day-bar" style={{ height: `${count ? (count / pulse.max) * 100 : 0}%` }} />
+                        </span>
+                      </dd>
+                    </div>
+                  );
+                })}
+              </dl>
+            </section>
+          </section>
+        )}
+
+        <div className="overview-strength-history">
+          <h2>Сила за всё время</h2>
+          <p className="progress-caption">В каждом движении 1ПМ — оценка максимума на один повтор. Под оценкой — вес × повторы и дата из журнала.</p>
+          <StrengthTotalCard summary={total} bodyMassKg={bodyMassKg} onOpenLift={onStrength} />
+        </div>
+      </div>
+
       <section className="tel-card progress-summary" aria-label="Сводка прогресса">
         <header className="progress-summary-head">
           <div>
@@ -139,16 +175,22 @@ export default function ProgressOverview({
               <time dateTime={data.end}>{DateText.day(data.end)}</time>
             </p>
           </div>
-          <div className="tel-pill-row is-wrap" role="group" aria-label="Период прогресса">
+          <div className="tel-pill-row progress-periods" role="group" aria-label="Период прогресса">
             {OVERVIEW_PERIODS.map((p) => (
               <button
                 key={p.id}
                 type="button"
                 className="tel-pill-btn"
                 aria-pressed={p.id === period}
+                aria-label={p.id === "6m" ? p.label : undefined}
                 onClick={() => setPeriod(p.id)}
               >
-                {p.label}
+                {p.id === "6m" ? (
+                  <>
+                    <span className="progress-period-long">{p.label}</span>
+                    <span className="progress-period-short" aria-hidden="true">6 мес.</span>
+                  </>
+                ) : p.label}
               </button>
             ))}
           </div>
@@ -195,7 +237,7 @@ export default function ProgressOverview({
             open={compareOpen}
             onToggle={(event) => setCompareOpen(event.currentTarget.open)}
           >
-            <summary>Сравнить с прошлым периодом</summary>
+            <summary><span>Сравнить с прошлым периодом</span></summary>
             {compareOpen ? (
               <div className="progress-compare-body">
                 <p className="progress-caption">
@@ -257,37 +299,6 @@ export default function ProgressOverview({
         )}
       </section>
 
-      {buckets.length ? (
-        <>
-          <WeeklyTrendChart buckets={buckets} />
-          <section className="pulse-strip" aria-label="Дни тренировок">
-            <h2>По дням недели</h2>
-            <dl className="pulse-days">
-              {DAY_NAMES.map((day, index) => {
-                const count = pulse.counts[index];
-                return (
-                  <div className="pulse-day" key={day}>
-                    <dt>{day}</dt>
-                    <dd>
-                      {count}
-                      <span className="pulse-day-track" aria-hidden="true">
-                        <span className="pulse-day-bar" style={{ height: `${count ? (count / pulse.max) * 100 : 0}%` }} />
-                      </span>
-                    </dd>
-                  </div>
-                );
-              })}
-            </dl>
-          </section>
-        </>
-      ) : null}
-
-      <div className="overview-strength-history">
-        <h2>Сила за всё время</h2>
-        <p className="progress-caption">В каждом движении 1ПМ — оценка максимума на один повтор. Под оценкой — вес × повторы и дата из журнала.</p>
-        <StrengthTotalCard summary={total} bodyMassKg={bodyMassKg} onOpenLift={onStrength} />
-      </div>
-
       <section className="progress-analysis-accordion" aria-label="Дополнительный анализ">
         <AnalysisSection title="Дополнительный анализ" initiallyOpen={openAnalysis}>
           {coach}
@@ -310,6 +321,7 @@ export default function ProgressOverview({
             timeZone={zone}
             bodyMassKg={bodyMassKg}
             onOpenExerciseDetail={onOpenExerciseDetail}
+            onOpenWorkoutSource={onOpenWorkoutSource}
           />
         </AnalysisSection>
         <AnalysisSection title="Аудит гипертрофии" hint="Покрытие 18 областей по разметке упражнений">

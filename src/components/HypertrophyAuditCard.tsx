@@ -9,32 +9,14 @@ import { BiomechanicsProfileStore } from "../domain/BiomechanicsProfile";
 import { HypertrophyAuditEngine } from "../domain/HypertrophyAuditEngine";
 import { JointGuardEngine, JointPainStore } from "../domain/JointGuardEngine";
 import { WeakLinkAnalyzer } from "../domain/WeakLinkAnalyzer";
+import { weakLinkPriorityRegions } from "../domain/WeakLinkPriority";
 import { exerciseById, fmt, type Routine, type Workout } from "../lib/model";
 
 type AuditSource = "week" | "program";
 
 function mapWeakLinksToRegions(workouts: Workout[], timeZone?: string, bodyMassKg?: number | null, longLevers = false): AuditedHypertrophyRegion[] {
   const wl = new WeakLinkAnalyzer(workouts, { timeZone, bodyMassKg, longLevers }).build();
-  const out = new Set<AuditedHypertrophyRegion>();
-  for (const axis of wl.axes) {
-    if (axis.status !== "lagging") continue;
-    if (axis.id === "row_vs_bench" || axis.id === "row_vs_ohp") {
-      out.add("upper_back");
-      out.add("delt_rear");
-    } else if (axis.id === "vpull_vs_bench") {
-      out.add("lats");
-    } else if (axis.id === "ohp_vs_bench") {
-      out.add("chest_upper");
-      out.add("delt_mid");
-    } else if (axis.id === "squat_vs_bench") {
-      out.add("quads_vasti");
-      out.add("quads_rectus_femoris");
-    } else if (axis.id === "hinge_vs_squat") {
-      out.add("hams_hinge");
-      out.add("hams_knee_flexion");
-    }
-  }
-  return [...out];
+  return weakLinkPriorityRegions(wl.axes);
 }
 
 type Props = {

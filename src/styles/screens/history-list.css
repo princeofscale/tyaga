@@ -631,6 +631,11 @@
       background: var(--accent);
       color: #fff;
     }
+  .detail-sets > .detail-set.is-detector-source {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+    }
+
   .detail-sets-empty {
       color: var(--muted);
       font-size: 0.8125rem;
@@ -1010,94 +1015,6 @@
     }
   .today-smart-row.is-single {
       grid-template-columns: minmax(0, 1fr);
-    }
-  .today-telemetry-card {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      width: 100%;
-      min-height: 44px;
-      padding: 14px 0;
-      border: 0;
-      border-bottom: 1px solid var(--line);
-      border-radius: 0;
-      background: none;
-      text-align: start;
-      color: var(--text);
-      cursor: pointer;
-    }
-  .telemetry-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      width: 100%;
-    }
-  .telemetry-label {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      color: var(--text-soft);
-      font: 650 0.85rem/1.25 var(--font-body);
-    }
-  .telemetry-label svg {
-      color: var(--accent);
-    }
-  .today-telemetry-card:hover .telemetry-label {
-      color: var(--text);
-    }
-  .telemetry-streak {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 2px 8px;
-      border-radius: 999px;
-      border: 1px solid var(--line-strong);
-      background: var(--surface);
-      font: 600 0.72rem/1.3 var(--font-mono);
-      font-variant-numeric: tabular-nums;
-      color: var(--text-soft);
-    }
-  .telemetry-streak svg {
-      color: var(--accent);
-    }
-  .telemetry-value-row {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 4px 10px;
-      width: 100%;
-    }
-  .telemetry-value-row strong {
-      font: 800 1.85rem/1 var(--font-display);
-      font-variant-numeric: tabular-nums;
-      color: var(--text);
-    }
-  .telemetry-value-row strong small {
-      font: 550 0.85rem/1 var(--font-body);
-      color: var(--muted);
-    }
-  .telemetry-milestone {
-      font: 500 0.73rem/1.35 var(--font-mono);
-      font-variant-numeric: tabular-nums;
-      color: var(--muted);
-    }
-  .telemetry-meter {
-      display: block;
-      width: 100%;
-      height: 5px;
-      border-radius: 999px;
-      background: var(--surface-2);
-      overflow: hidden;
-    }
-  .telemetry-meter > span {
-      display: block;
-      width: 100%;
-      height: 100%;
-      border-radius: inherit;
-      transform-origin: left center;
-      background: var(--accent);
     }
   .volume-chart-wrap {
       margin: 0;

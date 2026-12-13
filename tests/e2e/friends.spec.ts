@@ -3,14 +3,14 @@ import { mockLive } from "./fixtures/live";
 import { mockImportRuns } from "./fixtures/importRuns";
 import { test, expect, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
-import { DEFAULT_SETTINGS, makeWorkout, type Routine } from "../../src/lib/model";
+import { DEFAULT_SETTINGS, makeWorkout, type Routine, type Workout } from "../../src/lib/model";
 import { FriendsService, type FriendsData } from "../../src/domain/FriendsService";
 import { mark, round01Fixture, startWith } from "./fixtures/round01";
 
 // All requests are intercepted. These UI checks never use real users or production D1.
 async function fixture(
   page: Page,
-  options: { empty?: boolean; signedIn?: boolean } = {},
+  options: { empty?: boolean; signedIn?: boolean; accountId?: string; workouts?: Workout[] } = {},
 ) {
   let signedIn = options.signedIn ?? true;
   let routines: Routine[] = [];
@@ -20,7 +20,7 @@ async function fixture(
   const now = Date.now(),
     today = new Date().toISOString().slice(0, 10);
   const profile = {
-    id: "me",
+    id: options.accountId ?? "me",
     email: "test@example.test",
     displayName: "Саша",
     timeZone: "UTC",
@@ -30,7 +30,7 @@ async function fixture(
   };
   const data: FriendsData = {
     me: {
-      id: "me",
+      id: profile.id,
       displayName: "Саша",
       inviteCode: "A1B2C3D4E5F6",
       gym: "",
@@ -117,7 +117,7 @@ async function fixture(
     }
     if (path === "/api/data")
       return json({
-        workouts: [],
+        workouts: options.workouts ?? [],
         settings: { ...DEFAULT_SETTINGS, timeZone: "UTC" },
       });
     if (path === "/api/product")
@@ -339,6 +339,7 @@ test("invitations survive sign-in, show recoverable errors, and never fabricate 
   const f = await fixture(page, { empty: true, signedIn: false });
   await page.setViewportSize({ width: 360, height: 844 });
   await page.goto("/?friend=112233445566");
+  const home = new URL("/", page.url()).href;
   await page.getByLabel("Почта", { exact: true }).fill("test@example.test");
   await page.getByLabel("Пароль", { exact: true }).fill("test passphrase");
   await page.getByRole("button", { name: "Войти в Тягу", exact: true }).click();
@@ -352,7 +353,7 @@ test("invitations survive sign-in, show recoverable errors, and never fabricate 
   await input.fill("https://tyaga.example/?friend=112233445566");
   await invite.getByRole("button", { name: "Отправить заявку", exact: true }).click();
   await expect(input).toHaveValue("");
-  await expect(page).toHaveURL("http://localhost:5173/");
+  await expect(page).toHaveURL(home);
   const outgoing = page.getByText("Заявка отправлена", { exact: true }).last();
   await expect(outgoing).toBeVisible();
   await expect(page.locator(".friend-row-card")).toHaveCount(0);
@@ -374,7 +375,12 @@ test("friends Motion enters, reacts and settles without infinite background anim
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/");
   await nav(page).getByRole("button", { name: "Друзья", exact: true }).click();
+  const invitation = page.getByRole("button", { name: "Добавить друга", exact: true });
+  await invitation.click();
+  await expect(page.getByRole("region", { name: "Добавить друга", exact: true })).toBeVisible();
   await expect(page.locator(".friends-add-card")).toHaveCSS("opacity", "1");
+  await invitation.click();
+  await expect(page.locator(".friend-online-pill").first()).toHaveCSS("opacity", "1");
   const button = page.getByRole("button", {
     name: "Респект: Дмитрий, Спина и бицепс",
     exact: true,
@@ -395,6 +401,182 @@ test("friends Motion enters, reacts and settles without infinite background anim
     ),
   ).toBe(0);
   f.clean();
+});
+
+test("friends overview separates people from activity and supports keyboard navigation", async ({ page }) => {
+  const f = await fixture(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 360, height: 844 });
+  await page.goto("/");
+  await nav(page).getByRole("button", { name: "Друзья", exact: true }).click();
+  const tabs = page.getByRole("tablist", { name: "Разделы друзей" });
+  const overviewTab = tabs.getByRole("tab", { name: /^Друзья/ });
+  await overviewTab.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(tabs.getByRole("tab", { name: /Вместе/ })).toBeFocused();
+  await expect(page.getByRole("tabpanel", { name: /Вместе/ })).toBeVisible();
+  await page.keyboard.press("End");
+  await expect(page.getByRole("tabpanel", { name: /Программы/ })).toBeVisible();
+  await page.keyboard.press("Home");
+  await expect(overviewTab).toBeFocused();
+
+  const people = page.getByRole("region", { name: "Мои друзья", exact: true });
+  const feed = page.getByRole("region", { name: "Тренировки друзей", exact: true });
+  const add = page.getByRole("button", { name: "Добавить друга", exact: true });
+  const firstProfile = people.getByRole("heading", { name: "Дмитрий", exact: true });
+  await expect(firstProfile).toBeInViewport();
+  await expect(add).toHaveAttribute("aria-expanded", "false");
+  for (const width of [360, 390, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    const [roster, activity] = await Promise.all([people.boundingBox(), feed.boundingBox()]);
+    if (width < 960) {
+      expect(activity!.y).toBeGreaterThan(roster!.y + roster!.height);
+    } else {
+      expect(activity!.x).toBeGreaterThan(roster!.x + roster!.width);
+      expect(Math.abs(roster!.y - activity!.y)).toBeLessThan(3);
+    }
+    await noOverflow(page);
+  }
+  await page.setViewportSize({ width: 360, height: 844 });
+  await people.getByRole("button", { name: "К ленте", exact: true }).click();
+  await expect(feed.getByRole("heading", { name: "Тренировки друзей" })).toBeFocused();
+
+  await add.click();
+  await expect(page.getByLabel("Код или ссылка друга", { exact: true })).toBeFocused();
+  await add.click();
+  await expect(page.getByRole("region", { name: "Добавить друга", exact: true })).toHaveCount(0);
+  await people.getByRole("button", { name: "Поделиться программой: Дмитрий", exact: true }).click();
+  const program = page.getByRole("dialog", { name: "Общая программа", exact: true });
+  await expect(program.getByRole("button", { name: "Дмитрий", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await program.getByRole("button", { name: "Закрыть окно", exact: true }).click();
+  await people.getByRole("button", { name: "Вместе: Дмитрий", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Комната совместной тренировки" })).toBeVisible();
+  f.clean();
+});
+
+test("revoke clears a selected friend's cards even when the refresh fails", async ({ page }) => {
+  const f = await fixture(page);
+  await page.goto("/");
+  await nav(page).getByRole("button", { name: "Друзья", exact: true }).click();
+  const feed = page.getByRole("region", { name: "Тренировки друзей", exact: true });
+  const filters = feed.getByRole("group", { name: "Фильтр по другу" });
+  const filter = filters.getByRole("button", { name: "Дмитрий", exact: true });
+  await filter.click();
+  await expect(filter).toHaveAttribute("aria-pressed", "true");
+  await expect(feed.getByRole("heading", { name: "Спина и бицепс" })).toBeVisible();
+  await expect(feed.getByRole("heading", { name: "Ноги и корпус" })).toHaveCount(0);
+  f.failReads(true);
+  await page.getByRole("button", { name: "Удалить друга: Дмитрий", exact: true }).click();
+  const remove = page.getByRole("dialog", { name: "Удалить из друзей?", exact: true });
+  await remove.getByRole("button", { name: "Удалить", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Сохранено, но список не обновился");
+  await expect(page.locator(".friend-row-card").filter({ hasText: "Дмитрий" })).toHaveCount(0);
+  await expect(feed.getByRole("heading", { name: "Спина и бицепс" })).toHaveCount(0);
+  await expect(feed.getByRole("heading", { name: "Ноги и корпус" })).toBeVisible();
+  f.clean();
+});
+
+test("friends feed hiding is reversible on this device and does not change friendship", async ({ page }) => {
+  const f = await fixture(page);
+  const socialWrites: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/api/friends/") && request.method() !== "GET")
+      socialWrites.push(request.url());
+  });
+  await page.setViewportSize({ width: 360, height: 800 });
+
+  const showFriends = async () => {
+    await nav(page).getByRole("button", { name: "Друзья", exact: true }).click();
+    await expect(page.getByRole("region", { name: "Тренировки друзей", exact: true })).toBeVisible();
+  };
+  await page.goto("/");
+  await showFriends();
+  const feed = page.getByRole("region", { name: "Тренировки друзей", exact: true });
+  const settings = feed.locator(".friends-feed-settings > summary");
+  const dima = feed.getByRole("button", { name: "Скрывать в ленте: Дмитрий", exact: true });
+  const lena = feed.getByRole("button", { name: "Скрывать в ленте: Елена", exact: true });
+  const dimaWorkout = feed.getByRole("heading", { name: "Спина и бицепс" });
+  const lenaWorkout = feed.getByRole("heading", { name: "Ноги и корпус" });
+
+  const filters = feed.getByRole("group", { name: "Фильтр по другу" });
+  await filters.getByRole("button", { name: "Дмитрий", exact: true }).click();
+  await expect(lenaWorkout).toHaveCount(0);
+  await settings.focus();
+  await page.keyboard.press("Enter");
+  await expect(feed.getByText(/на этом устройстве, до выхода из аккаунта/)).toBeVisible();
+  await expect(dima).toHaveAttribute("aria-pressed", "false");
+  await dima.focus();
+  await page.keyboard.press("Space");
+  await expect(dima).toBeFocused();
+  await expect(dima).toHaveAttribute("aria-pressed", "true");
+  await expect(dimaWorkout).toHaveCount(0);
+  await expect(lenaWorkout).toBeVisible(); // formerly selected Дмитрий falls back to all visible friends
+
+  const card = page.locator(".friend-row-card").filter({ hasText: "Дмитрий" });
+  await expect(card.getByText("На тренировке", { exact: true })).toBeVisible();
+  await card.getByRole("button", { name: "Тренировки друга: Дмитрий" }).click();
+  const history = page.getByRole("dialog", { name: "Тренировки · Дмитрий" });
+  await expect(history.getByRole("heading", { name: "Спина и бицепс" })).toBeVisible();
+  await history.getByRole("button", { name: "Закрыть окно" }).click();
+
+  await page.reload();
+  await showFriends();
+  await expect(dimaWorkout).toHaveCount(0);
+  await expect(lenaWorkout).toBeVisible();
+  await settings.click();
+  await expect(dima).toHaveAttribute("aria-pressed", "true");
+  await lena.click();
+  await expect(feed.getByText("Лента скрыта. Вернуть тренировки можно в настройках ленты.")).toBeVisible();
+  await dima.click();
+  await expect(dimaWorkout).toBeVisible();
+  await expect(lenaWorkout).toHaveCount(0);
+  await lena.click();
+  await expect(filters.getByRole("button", { name: "Все", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(lenaWorkout).toBeVisible();
+  await noOverflow(page);
+  expect(socialWrites).toEqual([]);
+  f.clean();
+});
+
+test("friend feed preferences follow the viewer account rather than a shared browser", async ({ page, context }) => {
+  const one = await fixture(page, { accountId: "first" });
+  await page.goto("/");
+  await nav(page).getByRole("button", { name: "Друзья", exact: true }).click();
+  await page.locator(".friends-feed-settings > summary").click();
+  await page.getByRole("button", { name: "Скрывать в ленте: Дмитрий", exact: true }).click();
+  const key = "tyaga-muted-friend-feed:first:first";
+  await expect.poll(() => page.evaluate((k) => localStorage.getItem(k), key)).toBe('["dima"]');
+
+  const other = await context.newPage();
+  const two = await fixture(other, { accountId: "second" });
+  await other.goto("/");
+  await nav(other).getByRole("button", { name: "Друзья", exact: true }).click();
+  const feed = other.getByRole("region", { name: "Тренировки друзей", exact: true });
+  await expect(feed.getByRole("heading", { name: "Спина и бицепс" })).toBeVisible();
+  expect(await other.evaluate((k) => localStorage.getItem(k), key)).toBeNull();
+  one.clean();
+  two.clean();
+});
+
+test("the finish control discloses the cloud Friends audience before saving", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const f = await round01Fixture(page);
+  await startWith(page, "Жим штанги лёжа");
+  await mark(page, 1);
+  const finish = page.getByRole("button", { name: "Завершить тренировку", exact: true });
+  await expect(finish).toHaveAccessibleDescription(/Подтверждённые друзья.*название, дата и результаты/);
+  const disclosure = page.locator(".workout-visibility > summary");
+  await disclosure.focus();
+  await page.keyboard.press("Enter");
+  const rules = page.locator(".workout-visibility");
+  await expect(rules).toHaveAttribute("open", "");
+  await expect(rules).toContainText("Другим людям запись недоступна");
+  await expect(rules).toContainText("название тренировки, дата, длительность, число рабочих подходов, тоннаж и число респектов");
+  await expect(rules).toContainText("вес или помощь, повторы или время, RIR");
+  await expect(rules).toContainText("Заметки тренировки и вес тела.");
+  expect(f.savedBodies).toHaveLength(0);
+  await finish.click();
+  await expect.poll(() => f.savedBodies.length).toBe(1);
 });
 
 test("starting and finishing a workout publishes and clears status without leaking the draft title", async ({ page }) => {
@@ -439,6 +621,7 @@ test("профиль напарника: история браузера, рес
   await expect(page.getByText("Атлетика на Лесной · Спина и бицепс", { exact: true })).toBeVisible();
   await expect(page.locator(".ath-page")).not.toContainText(/@|Вес тела|Код приглашения|Сохранить профиль/);
   await expect(page.getByRole("button", { name: "Редактировать", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Ритм тренировок" })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   const respect = page.getByRole("button", { name: /Респект/ });
   await respect.click();
@@ -458,5 +641,68 @@ test("профиль напарника: история браузера, рес
   await page.goto("/p/not-a-friend");
   await expect(page.getByRole("heading", { name: "Профиль недоступен" })).toBeVisible();
   await expect(page.locator(".ath-page")).not.toContainText(/Дмитрий|Спина и бицепс|Лента тренировок/);
+  f.clean();
+});
+
+test("мой профиль: личный ритм, переход к выбранной неделе и возврат к полной ленте", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-03-19T13:00:00Z"));
+  const names = [
+    ["2026-03-18", "Ноги и корпус"],
+    ["2026-03-16", "Верх тела"],
+    ["2026-03-11", "Тяга и спина"],
+    ["2026-03-11", "Вечерний жим"],
+    ["2026-02-20", "Плечи"],
+    ["2026-02-09", "Контрольный жим"],
+    ["2026-02-03", "База"],
+    ["2026-01-21", "Техника"],
+    ["2025-11-18", "Старая запись"],
+  ];
+  const workouts = names.map(([date, name]) => {
+    const workout = makeWorkout(["bench"], [], "UTC");
+    Object.assign(workout, { date, name, createdAt: date + "T12:00:00Z", duration: 46 });
+    workout.exercises[0].sets[0] = { ...workout.exercises[0].sets[0], done: true, weight: 65, reps: 8 };
+    return workout;
+  });
+  const f = await fixture(page, { workouts });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Мой профиль", exact: true }).click();
+  const rhythm = page.getByRole("region", { name: "Ритм тренировок" });
+  await expect(rhythm).toBeVisible();
+  await expect(rhythm.getByText("Активных недель: 6 из 12", { exact: true })).toBeVisible();
+  const next = rhythm.getByRole("button", { name: "Следующая неделя" });
+  await expect(next).toBeDisabled();
+  await expect(rhythm.getByText("2 тренировки · эта неделя", { exact: true })).toBeVisible();
+  if (process.env.KEEP_PROFILE_SHOT) {
+    await page.screenshot({ path: process.env.KEEP_PROFILE_SHOT, fullPage: false, animations: "disabled" });
+  }
+  const previous = rhythm.getByRole("button", { name: "Предыдущая неделя" });
+  await previous.focus();
+  await previous.press("Enter");
+  await expect(next).toBeEnabled();
+  await expect(rhythm.getByText("2 тренировки", { exact: true })).toBeVisible();
+  await expect(rhythm.getByText("11 мар.", { exact: true })).toBeVisible();
+  await rhythm.getByRole("button", { name: "Показать в ленте" }).press("Enter");
+  const heading = page.getByRole("heading", { name: "Лента тренировок" });
+  await expect(heading).toBeFocused();
+  await expect(page.getByRole("button", { name: /Тяга и спина/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Ноги и корпус/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Все тренировки", exact: true }).press("Enter");
+  await expect(page.getByRole("button", { name: /Ноги и корпус/ })).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 680 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.getByRole("button", { name: "Редактировать", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Мой профиль" }).getByLabel("Имя", { exact: true })).toBeVisible();
+  f.clean();
+});
+
+test("мой профиль без тренировок не подставляет активность", async ({ page }) => {
+  const f = await fixture(page, { empty: true });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Мой профиль", exact: true }).click();
+  const rhythm = page.getByRole("region", { name: "Ритм тренировок" });
+  await expect(rhythm.getByText("Активных недель: 0 из 12", { exact: true })).toBeVisible();
+  await expect(rhythm.getByText(/Пока за этот период записей нет/)).toBeVisible();
+  await expect(rhythm.getByRole("button")).toHaveCount(0);
   f.clean();
 });

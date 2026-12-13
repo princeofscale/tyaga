@@ -372,7 +372,7 @@ test("R05-REQ06/REQ07: «Восстановление из копии» — «Н
   await expect(page.locator(".import-undo")).toHaveCount(0);
 });
 
-test("QA-R05-01/06/07/08: «Активных недель» = 53 − «Пустых недель», поиск по дню, цели ≥44, даты без ISO", async ({ page }) => {
+test("QA-R05-01/06/07/08: недель с тренировками = 53 − «Пустых недель», поиск по дню, цели ≥44, даты без ISO", async ({ page }) => {
   test.setTimeout(120_000);
   await round01Fixture(page, { workouts: yearJournal() });
   await nav(page, "Прогресс").click();
@@ -381,7 +381,7 @@ test("QA-R05-01/06/07/08: «Активных недель» = 53 − «Пуст�
   await period.getByRole("button", { name: "Год", exact: true }).click();
   const chart = page.getByRole("figure", { name: "Подходы по неделям" });
   const empty = Number(/Пустых недель: (\d+)/.exec(await chart.innerText())![1]);
-  const [, active, total] = /Активных недель: (\d+) из (\d+)/.exec(await page.getByText(/Активных недель: \d+ из \d+/).first().innerText())!.map(Number);
+  const [, active, total] = /С тренировками: (\d+) из (\d+) календарных недель/.exec(await page.getByText(/С тренировками: \d+ из \d+ календарных недель/).first().innerText())!.map(Number);
   expect(total).toBe(await chart.locator(".weekly-trend-bars i").count());
   expect(active).toBe(total - empty);
   // Цели нажатия ≥44 у кнопок периода, включая «Год» и «Всё».

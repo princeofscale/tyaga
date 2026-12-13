@@ -1,4 +1,4 @@
-import { BiomechanicalMuscleAgent } from "../src/domain/BiomechanicalMuscleAgent";
+import { BiomechanicalMuscleAgent, MIN_APPLY_CONFIDENCE } from "../src/domain/BiomechanicalMuscleAgent";
 import { BiomechanicalVerifier } from "../src/domain/BiomechanicalVerifier";
 import { KinematicMuscleSolver } from "../src/domain/KinematicMuscleSolver";
 import { InputError, object } from "./validation";
@@ -133,6 +133,8 @@ export class BiomechanicsAgentService {
       throw new Error("Опиши упражнение или тренажёр для анализа");
     }
 
+    const known = this.agent.resolveCatalog({ ...req, queryText });
+    if (known) return known;
     const alias = normalizeAlias(queryText, req.machineBrandHint);
 
     // 1. Tier 1: Проверка кэша D1 (если нет фото — текстовый поиск по алиасу/слагу)
@@ -277,9 +279,10 @@ export class BiomechanicsAgentService {
           `SELECT canonical_slug, display_name_ru, descriptor_json, solver_version, updated_at
            FROM exercise_canonical_cache
            WHERE status IN ('active','canonical') AND updated_at >= ?1
+             AND source <> 'vlm_v4' AND confidence >= ?2
            ORDER BY hit_count DESC LIMIT 200`,
         )
-        .bind(sinceMs)
+        .bind(sinceMs, MIN_APPLY_CONFIDENCE)
         .all<{
           canonical_slug: string;
           display_name_ru: string;
@@ -311,7 +314,7 @@ export class BiomechanicsAgentService {
     try {
       const row = await this.db
         .prepare(
-          `SELECT c.canonical_slug, c.display_name_ru, c.descriptor_json, c.confidence
+          `SELECT c.canonical_slug, c.display_name_ru, c.descriptor_json, c.confidence, c.source
            FROM exercise_aliases a
            JOIN exercise_canonical_cache c ON c.canonical_slug = a.canonical_slug
            WHERE a.alias_normalized = ?1 AND c.status IN ('active','canonical')
@@ -323,8 +326,9 @@ export class BiomechanicsAgentService {
           display_name_ru: string;
           descriptor_json: string;
           confidence: number;
+          source: string;
         }>();
-      if (!row) return null;
+      if (!row || row.source === "vlm_v4" || !(row.confidence >= MIN_APPLY_CONFIDENCE)) return null;
       await this.db
         .prepare(`UPDATE exercise_canonical_cache SET hit_count = hit_count + 1 WHERE canonical_slug = ?1`)
         .bind(row.canonical_slug)
@@ -347,6 +351,9 @@ export class BiomechanicsAgentService {
     baseDescriptor: KinematicDescriptor,
     baseSolved: SolverOutput,
   ) {
+    // A cached descriptor cannot restore the pending questions. A photo also
+    // describes a specific machine, not every future request with this text.
+    if (res.source === "vlm_v4" || !BiomechanicalMuscleAgent.exerciseMarking(res)) return;
     const now = Date.now();
     try {
       await this.db
@@ -367,7 +374,7 @@ export class BiomechanicsAgentService {
           JSON.stringify(baseDescriptor),
           JSON.stringify(baseSolved),
           SOLVER_VERSION_V4,
-          res.source === "vlm_v4" ? "vlm_v4" : "llm_v4",
+          "llm_v4",
           res.modelUsed ?? null,
           res.confidence,
           res.verification.status === "auto_corrected" ? "auto_corrected" : "valid",
@@ -481,10 +488,7 @@ export class BiomechanicsAgentService {
                 status: verified.status,
                 violations: verified.violations,
               },
-              clarifyingQuestions:
-                extracted.confidence < 0.8
-                  ? BiomechanicalMuscleAgent.buildClarifyingQuestions(extracted.missingParams)
-                  : [],
+              clarifyingQuestions: BiomechanicalMuscleAgent.buildClarifyingQuestions(extracted.missingParams ?? []),
               latencyMs: Date.now() - t0,
               solverVersion: SOLVER_VERSION_V4,
             },
@@ -591,10 +595,7 @@ export class BiomechanicsAgentService {
                 status: verified.status,
                 violations: verified.violations,
               },
-              clarifyingQuestions:
-                extracted.confidence < 0.8
-                  ? BiomechanicalMuscleAgent.buildClarifyingQuestions(extracted.missingParams)
-                  : [],
+              clarifyingQuestions: BiomechanicalMuscleAgent.buildClarifyingQuestions(extracted.missingParams ?? []),
               latencyMs: Date.now() - t0,
               solverVersion: SOLVER_VERSION_V4,
             },

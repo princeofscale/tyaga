@@ -2090,3 +2090,32 @@
     }
   }
 }
+
+@layer screens {
+  .programs-ledger .laid-actions-main { padding-block-start: 2px; }
+  .programs-ledger .laid-card .laid-v2-upgrade-bar {
+    border-color: var(--line);
+    background: var(--bg);
+  }
+  .programs-ledger .laid-days li.laid-day-tile.is-today {
+    border-color: var(--accent-line);
+    background: color-mix(in oklab, var(--accent) 7%, var(--bg));
+  }
+  .programs-ledger .laid-status.is-today {
+    color: var(--accent-hover, var(--accent));
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+  }
+  .programs-ledger .laid-day-tile.is-today .laid-tile-btn.is-start {
+    border-color: var(--accent-hover, var(--accent));
+    background: color-mix(in oklab, var(--accent) 19%, var(--surface));
+  }
+  .programs-ledger .laid-day-tile-actions { flex-wrap: wrap; }
+  .programs-ledger .laid-tile-btn.is-start { flex: 1 1 5.2rem; min-inline-size: 44px; white-space: normal; }
+  .programs-ledger .laid-tile-btn.is-start span { min-inline-size: 0; overflow-wrap: anywhere; }
+  .programs-ledger .laid-card .laid-phase-badge { white-space: normal; overflow-wrap: anywhere; max-inline-size: 100%; }
+  @container laid-card (min-width: 16rem) and (max-width: 25.99rem) {
+    .programs-ledger .laid-actions-main { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .programs-ledger .laid-actions-main .button { padding-inline: 6px; }
+  }
+}

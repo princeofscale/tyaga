@@ -289,6 +289,7 @@ test("ExerciseAlternativesFinder excludes unrelated primary zones when anatomica
     const draft = newDraft(makeWorkout(["bench"], [], "UTC"));
     const htmlWithAccount = renderToStaticMarkup(
       createElement(WorkoutView, {
+        canEdit: () => true,
         draft,
         update: () => {},
         settings: DEFAULT_SETTINGS,

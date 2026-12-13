@@ -86,7 +86,9 @@ import {
 } from "../lib/model";
 import {
   checkpointDraft,
+  draftEntry,
   type Draft,
+  type ExerciseNoteDraft,
   type PersistenceStatus,
 } from "../lib/draft";
 export type { Draft } from "../lib/draft";
@@ -128,6 +130,7 @@ type Props = {
   onLockSelection?: (setId: string | null) => void;
   draft: Draft | null;
   update: (draft: Draft) => void;
+  canEdit: () => boolean;
   settings: Settings;
   history: Workout[];
   readOnly?: boolean;
@@ -170,6 +173,7 @@ export default function WorkoutView({
   focusRequest, notificationError, notificationState, onOpenRestNotifications, onLockSelection, readOnly = false,
   draft,
   update,
+  canEdit,
   settings,
   history,
   saving,
@@ -204,7 +208,9 @@ export default function WorkoutView({
   const [needs, setNeeds] = useState<{ setId: string; field: MissingField } | null>(null);
   const [plateCalcTarget, setPlateCalcTarget] = useState<{ weight: number; ei: number } | null>(null);
   const [swapTarget, setSwapTarget] = useState<{ ei: number; exercise: Exercise } | null>(null);
-  const [activeSetKey, setActiveSetKey] = useState<string | null>(null);
+  const [initialSet] = useState(() => draft?.resumeSet && draftEntry(draft.workout.exercises, draft.resumeSet)
+    ? draft.resumeSet.setId : null);
+  const [activeSetKey, setActiveSetKey] = useState<string | null>(initialSet);
   const workoutId = draft?.workout.id;
   const [readinessChoice, setReadinessChoice] = useState<{
     workoutId: string;
@@ -217,22 +223,24 @@ export default function WorkoutView({
   } | null>(null);
   const appliedReadiness = readinessApplied && readinessApplied.workoutId === workoutId ? readinessApplied.level : null;
   const [preferGym, setPreferGym] = useState(savedGymMode);
-  const [gymSelection, setGymSelection] = useState<{ workoutId: string; setId: string | null } | null>(null);
-  // View state belongs to this tab, not to the shared workout draft.
+  const [gymSelection, setGymSelection] = useState<{ key: string; setId: string | null } | null>(null);
+  // An explicit choice in this tab takes precedence over the shared draft's last edit.
+  const gymKey = draft ? gymSelectionKey(accountId, draft.workout.id, draft.startedAt) : null;
   const restoredGymSet = useMemo(() => {
-    if (!workoutId) return null;
-    try { return sessionStorage.getItem(gymSelectionKey(workoutId)); }
+    if (!gymKey) return null;
+    try { return sessionStorage.getItem(gymKey); }
     catch { return null; }
-  }, [workoutId]);
-  const gymSetId = gymSelection && gymSelection.workoutId === workoutId ? gymSelection.setId : restoredGymSet;
+  }, [gymKey]);
+  const gymSetId = gymSelection && gymSelection.key === gymKey
+    ? gymSelection.setId : restoredGymSet ?? initialSet;
   const selectGymSet = useCallback((setId: string | null) => {
-    if (!workoutId) return;
-    setGymSelection({ workoutId, setId });
+    if (!gymKey) return;
+    setGymSelection({ key: gymKey, setId });
     try {
-      if (setId) sessionStorage.setItem(gymSelectionKey(workoutId), setId);
-      else sessionStorage.removeItem(gymSelectionKey(workoutId));
+      if (setId) sessionStorage.setItem(gymKey, setId);
+      else sessionStorage.removeItem(gymKey);
     } catch { /* The in-memory choice still works if storage is blocked. */ }
-  }, [workoutId]);
+  }, [gymKey]);
   const gymMode = preferGym && !draft?.editing;
   useEffect(() => {
     if (!readOnly) onLockSelection?.(gymMode ? gymSetId : null);
@@ -252,13 +260,22 @@ export default function WorkoutView({
   const [reviewWorkoutId, setReviewWorkoutId] = useState<string | null>(null);
   const [collapsedCards, setCollapsedCards] = useState<Record<string, boolean>>({});
   const [notesRevision, setNotesRevision] = useState(0);
-  const [editingNote, setEditingNote] = useState<{
-    key: string;
-    exerciseId: string;
-    machineInstanceId?: string;
-    name: string;
-    value: string;
-  } | null>(null);
+  const noteEntry = draft && !readOnly ? draftEntry(draft.workout.exercises, draft.exerciseNote) : undefined;
+  const editingNote = noteEntry && draft?.exerciseNote?.machineInstanceId === noteEntry.machineInstanceId
+    ? draft?.exerciseNote : undefined;
+  const setEditingNote = (note: ExerciseNoteDraft | null) => {
+    if (!draft || readOnly) return;
+    const prior = draft.resumeSet;
+    const exercise = draftEntry(draft.workout.exercises, note ?? undefined);
+    const selected = gymMode ? gymSetId : activeSetKey;
+    const setId = exercise?.sets.find((set) => set.id === selected)?.id ?? note?.setId;
+    update({
+      ...draft,
+      exerciseNote: note ?? undefined,
+      resumeSet: note && setId ? { exerciseId: note.exerciseId, setId, note: true }
+        : prior && { exerciseId: prior.exerciseId, setId: prior.setId },
+    });
+  };
   const [historyTarget, setHistoryTarget] = useState<{ ei: number; entry: WorkoutExercise } | null>(null);
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [dismissedAutoreg, setDismissedAutoreg] = useState<Record<string, boolean>>({});
@@ -271,13 +288,12 @@ export default function WorkoutView({
     setSwapTarget(null);
     setShowCancelConfirm(false);
     setReviewWorkoutId(null);
-    setEditingNote(null);
   }, [readOnly]);
   const cardIdentityKey = (entry: WorkoutExercise, ei: number) => entry.sets[0]?.id ?? `${entry.exerciseId}-${ei}`;
   const toggleCardCollapse = (key: string) =>
     setCollapsedCards((prev) => ({ ...prev, [key]: !prev[key] }));
   const savePinnedNote = () => {
-    if (!editingNote) return;
+    if (!editingNote || !canEdit()) return;
     const saved = ExerciseNotesStore.set(
       editingNote.exerciseId,
       editingNote.value,
@@ -366,6 +382,35 @@ export default function WorkoutView({
     }, 100);
     return () => window.clearTimeout(timer);
   }, [focusRequest, gymMode, readOnly, selectGymSet, workoutId]);
+  // Once per opening, not on every keystroke or clock tick. Never summon the
+  // phone keyboard or override a notification, validation error or idle review.
+  const openedDraft = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (!gymKey || !draft || readOnly || draft.idleReview || openedDraft.current === gymKey) return;
+    openedDraft.current = gymKey;
+    const target = draft.resumeSet;
+    if (!target || focusRequest || error || !draftEntry(draft.workout.exercises, target)) return;
+    const screen = screenRef.current;
+    const note = target.note && editingNote && screen?.querySelector(".pinned-note-editor input");
+    const row = screen?.querySelector(
+      `[data-exercise-id="${CSS.escape(target.exerciseId)}"][data-set-id="${CSS.escape(target.setId)}"]`,
+    );
+    const element = note || row;
+    if (!element || !screen) return;
+    const center = () => element.scrollIntoView({ block: "center", behavior: "instant" });
+    center();
+    // Cards outside the viewport use content-visibility:auto and initially
+    // reserve only 280px. Correct the jump as neighbouring cards acquire
+    // real heights, but never scroll over a new interaction.
+    const recheck = (remaining: number) => requestAnimationFrame(() => {
+      if (!element.isConnected || element.closest("[inert]") || screen.contains(document.activeElement)) return;
+      const rect = element.getBoundingClientRect();
+      if (rect.top < (pinRef.current?.getBoundingClientRect().bottom ?? 0) ||
+          rect.bottom > (dockRef.current?.getBoundingClientRect().top ?? innerHeight)) center();
+      if (remaining > 0) recheck(remaining - 1);
+    });
+    recheck(1);
+  }, [draft, gymKey, editingNote, error, focusRequest, readOnly]);
   const restSeconds = draft?.workout.restSeconds ?? settings.restSeconds;
   const exercises = draft?.workout.exercises;
   const flow = useMemo(() => new WorkoutFlow(exercises ?? []), [exercises]);
@@ -894,6 +939,7 @@ export default function WorkoutView({
     const laidV2 = LaidV2Log.begin(w, entry, set, Date.now());
     update({
       ...WorkoutRestTimer.stop(draft),
+      resumeSet: { exerciseId: entry.exerciseId, setId: set.id },
       workout: { ...w, exercises: w.exercises.map((e, i) => i === ei ? { ...e, sets: e.sets.map((s, j) => j === si ? { ...s, laidV2 } : s) } : e) },
     });
   };
@@ -951,6 +997,7 @@ export default function WorkoutView({
     ) : patch.done === false ? { ...draft, ...WorkoutInput.uncheckRest(draft, targetSet.id) } : draft;
     update({
       ...nextDraft,
+      resumeSet: patch.done ? nextDraft.restFocus : { exerciseId: targetEx.exerciseId, setId: targetSet.id },
       manualSetEdits: ManualSetEdits.record(draft.manualSetEdits, targetEx.exerciseId, targetSet, patch),
       ...(shouldAutoResume
         ? {
@@ -1031,7 +1078,7 @@ export default function WorkoutView({
     const spec = exerciseForEntry(w.exercises[ei])!.recording;
     if (spec.type === "duration") {
       const cur = s.durationSeconds ?? 0;
-      const next = Math.max(0, Math.min(86400, cur + delta));
+      const next = Math.max(0, Math.min(SetCompleteness.MAX_DURATION_SECONDS, cur + delta));
       changeSet(ei, si, { durationSeconds: next === 0 ? undefined : next, reps: 1 }, true);
     } else {
       const next = Math.max(0, Math.min(200, s.reps + delta));
@@ -1262,7 +1309,7 @@ export default function WorkoutView({
             key={`${set.id}-${timed ? "duration" : "reps"}`}
             aria-label={`${name}, ${timed ? "секунды" : "повторы"}${perSide ? " на сторону" : ""}`}
             min="1"
-            max={timed ? "86400" : "200"}
+            max={timed ? SetCompleteness.MAX_DURATION_SECONDS : 200}
             inputMode="numeric"
             value={timed ? set.durationSeconds : set.reps}
             emptyValue={timed ? undefined : 0}
@@ -1793,7 +1840,7 @@ export default function WorkoutView({
                 return ExerciseNotesStore.get(entry.exerciseId, accountId, entry.machineInstanceId);
               })();
               const gymNoteKey = cardIdentityKey(entry, exerciseIndex);
-              const isEditingGymNote = editingNote?.key === gymNoteKey;
+              const isEditingGymNote = !!editingNote && noteEntry === entry;
               const gymDdpLine = exDef ? renderDdpGoalLine(entry, exDef, gymBefore, isLaidTopLift) : null;
               const gymAutoregBar = exDef ? renderIntraAutoregBar(entry, exerciseIndex, exDef, gymBefore, isLaidTopLift) : null;
               return (
@@ -1815,10 +1862,9 @@ export default function WorkoutView({
                           isEditingGymNote
                             ? null
                             : {
-                                key: gymNoteKey,
+                                setId: gymNoteKey,
                                 exerciseId: entry.exerciseId,
                                 machineInstanceId: entry.machineInstanceId,
-                                name: entryName(entry),
                                 value: gymPinnedNote,
                               },
                         )
@@ -1837,7 +1883,7 @@ export default function WorkoutView({
                         aria-label={`Закреплённая заметка: ${entryName(entry)}`}
                         value={editingNote.value}
                         onChange={(ev) =>
-                          setEditingNote((cur) => (cur ? { ...cur, value: ev.target.value } : null))
+                          setEditingNote({ ...editingNote, value: ev.target.value })
                         }
                         onKeyDown={(ev) => {
                           if (ev.key === "Enter") {
@@ -1864,10 +1910,9 @@ export default function WorkoutView({
                       className="exercise-pinned-note"
                       onClick={() =>
                         setEditingNote({
-                          key: gymNoteKey,
+                          setId: gymNoteKey,
                           exerciseId: entry.exerciseId,
                           machineInstanceId: entry.machineInstanceId,
-                          name: entryName(entry),
                           value: gymPinnedNote,
                         })
                       }
@@ -2129,7 +2174,7 @@ export default function WorkoutView({
               : null;
           const cardKey = cardIdentityKey(we, ei);
           const isCollapsed = !!collapsedCards[cardKey];
-          const isEditingThisNote = editingNote?.key === cardKey;
+          const isEditingThisNote = !!editingNote && noteEntry === we;
           const pinnedNote = (() => {
             void notesRevision;
             return ExerciseNotesStore.get(we.exerciseId, accountId, we.machineInstanceId);
@@ -2219,10 +2264,9 @@ export default function WorkoutView({
                         isEditingThisNote
                           ? null
                           : {
-                              key: cardKey,
+                              setId: cardKey,
                               exerciseId: we.exerciseId,
                               machineInstanceId: we.machineInstanceId,
-                              name: entryName(we),
                               value: pinnedNote,
                             },
                       )
@@ -2311,7 +2355,7 @@ export default function WorkoutView({
                     aria-label={`Закреплённая заметка: ${entryName(we)}`}
                     value={editingNote.value}
                     onChange={(ev) =>
-                      setEditingNote((cur) => (cur ? { ...cur, value: ev.target.value } : null))
+                      setEditingNote({ ...editingNote, value: ev.target.value })
                     }
                     onKeyDown={(ev) => {
                       if (ev.key === "Enter") {
@@ -2338,10 +2382,9 @@ export default function WorkoutView({
                   className="exercise-pinned-note"
                   onClick={() =>
                     setEditingNote({
-                      key: cardKey,
+                      setId: cardKey,
                       exerciseId: we.exerciseId,
                       machineInstanceId: we.machineInstanceId,
-                      name: entryName(we),
                       value: pinnedNote,
                     })
                   }

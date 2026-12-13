@@ -1259,17 +1259,6 @@
       width: 100%;
       text-align: left;
     }
-  .week-summary-head {
-      justify-content: space-between;
-      gap: 12px;
-    }
-  .week-summary-head b {
-      font-size: 0.9375rem;
-    }
-  .week-summary-head span {
-      font-size: 0.875rem;
-      color: var(--muted);
-    }
   .meter {
       display: block;
       height: 8px;

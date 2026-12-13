@@ -40,12 +40,13 @@ export default function WeeklyTrendChart({ buckets }: { buckets: WeekBucket[] })
   }, [buckets]);
   if (!active) return null;
   const total = buckets.length;
+  const barGap = total > 80 ? "0px" : total > 24 ? "1px" : total > 10 ? "3px" : undefined;
 
   return (
     <figure className="weekly-trend" aria-label={meta.title}>
       <figcaption className="weekly-trend-head">
         <h2>{meta.title}</h2>
-        <span>Пустых недель: {empty} из {total}</span>
+        <span title="Календарные недели (пн–вс), включая неполные в начале и конце периода">Пустых недель: {empty} из {total}</span>
       </figcaption>
       <div className="tel-pill-row is-wrap weekly-trend-metrics" role="group" aria-label="Показатель по неделям">
         {METRICS.map((item) => (
@@ -62,7 +63,7 @@ export default function WeeklyTrendChart({ buckets }: { buckets: WeekBucket[] })
       </div>
       <div
         className="weekly-trend-bars"
-        style={total > 100 ? ({ "--trend-gap": "0px" } as CSSProperties) : undefined}
+        style={barGap ? ({ "--trend-gap": barGap } as CSSProperties) : undefined}
         aria-hidden="true"
         onClick={(event) => {
           const rect = event.currentTarget.getBoundingClientRect();

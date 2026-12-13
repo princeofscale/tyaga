@@ -261,266 +261,16 @@
   .starter-card:hover:not(:disabled) svg {
     color: var(--accent);
   }
-  .program-planner {
-    --plan-pad: clamp(12px, 2cqi, 24px);
-    padding: var(--plan-pad);
-    border: 1px solid var(--line);
-    border-top-color: var(--line-strong);
-    border-radius: var(--r-card);
-    background: var(--surface);
-  }
-  .program-week-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 12px 18px;
-    margin-bottom: 16px;
-  }
-  .program-week-range {
-    margin-top: 4px;
-    color: var(--muted);
-    font: 500 .8125rem/1.4 var(--font-mono);
-  }
-  .program-week-controls {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-  .program-week-controls button {
-    display: inline-grid;
-    place-items: center;
-    min-inline-size: 44px;
-    min-block-size: 44px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    color: var(--text-soft);
-    padding: 5px 11px;
-    background: var(--bg);
-    font-size: .8rem;
-    font-weight: 600;
-  }
-  .program-week-controls button:hover, .calendar-adjust:hover {
-    background: var(--surface-2);
-    color: var(--text);
-  }
-  .program-week-controls [aria-current] {
-    color: var(--accent);
-  }
-  .program-week {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    margin: 0;
-    padding: 0;
-    border-block: 1px solid var(--line);
-    list-style: none;
-    font-variant-numeric: tabular-nums;
-  }
-  .program-day {
-    position: relative;
-    display: grid;
-    grid-template-columns: minmax(2.5rem, 13%) minmax(0, 1fr);
-    gap: 10px;
-    align-items: center;
-    min-inline-size: 0;
-    padding: 6px;
-  }
-  .program-day + .program-day {
-    border-top: 1px solid var(--line);
-  }
-  .program-day.today {
-    background: var(--surface-2);
-  }
-  .program-day.today::before {
-    content: "";
-    position: absolute;
-    inset: 0 auto 0 0;
-    width: 2px;
-    background: var(--accent);
-  }
-  .program-day-label {
-    display: grid;
-    justify-items: center;
-    color: var(--muted);
-    font: 550 .75rem/1.1 var(--font-mono);
-  }
-  .program-day-label b {
-    color: var(--text);
-    font: 720 clamp(1.45rem, 1.15rem + 1.2cqi, 2rem)/1 var(--font-display);
-  }
-  .program-day.is-rest .program-day-label b {
-    color: var(--muted);
-  }
-  .program-day.today .program-day-label b {
-    color: var(--accent);
-  }
-  .program-day-sessions {
-    display: grid;
-    min-inline-size: 0;
-    gap: 4px;
-  }
-  .calendar-slot {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 4px;
-  }
-  .calendar-slot.adjustable {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .calendar-adjust {
-    display: inline-grid;
-    place-items: center;
-    min-inline-size: 44px;
-    min-block-size: 44px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    padding: 0;
-    align-self: center;
-    color: var(--muted);
-    border-color: transparent;
-  }
-  .day-session {
-    display: grid;
-    align-content: center;
-    gap: 4px;
-    min-inline-size: 0;
-    min-block-size: 44px;
-    padding: 6px 8px;
-    border: 1px solid transparent;
-    border-radius: 7px;
-    text-align: start;
-    line-height: 1.3;
-    overflow-wrap: anywhere;
-  }
-  .day-session b {
-    font-size: .84rem;
-    font-weight: 680;
-  }
-  .day-session b svg {
-    margin-inline-end: 4px;
-    vertical-align: -.1em;
-  }
-  .day-session small, .day-recorded {
-    display: flex;
-    align-items: baseline;
-    gap: 4px;
-    color: var(--muted);
-    font-size: .72rem;
-  }
-  .day-session small svg, .day-recorded svg {
-    align-self: center;
-  }
-  .day-session:hover {
-    background: var(--bg);
-    border-color: var(--line);
-  }
-  .day-session.is-start {
-    background: var(--accent-soft);
-    border-color: var(--accent-line);
-  }
-  .day-session.is-start svg, .day-session.completed svg, .day-recorded svg {
-    color: var(--accent);
-  }
-  .calendar-adjusted {
-    border-color: var(--line);
-    border-style: dashed;
-  }
-  .rest-day {
-    padding: 7px 8px;
-    color: var(--muted);
-    font-size: .76rem;
-  }
-  .day-recorded {
-    padding: 5px 8px;
-    overflow-wrap: anywhere;
-  }
-  .calendar-notice {
-    margin: 0;
-    color: var(--muted);
-    font-size: .8rem;
-  }
-  .calendar-notice:not(:empty) {
-    margin-top: 10px;
-  }
-  .program-week-upcoming {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px 12px;
-    margin-top: 12px;
-    padding: 8px 10px;
-    border: 1px solid var(--line);
-    border-radius: 9px;
-    background: var(--bg);
-    font-size: .82rem;
-    color: var(--text-soft);
-  }
-  .program-week-upcoming b {
-    color: var(--text);
-    font-variant-numeric: tabular-nums;
-  }
-  .program-week-jump {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-inline-size: 44px;
-    min-block-size: 44px;
-    padding: 6px 12px;
-    border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--line));
-    border-radius: 8px;
-    background: var(--surface);
-    color: var(--accent-hover, var(--accent));
-    font-size: .8rem;
-    font-weight: 650;
-    transition: background-color 140ms ease-out, scale 140ms ease-out;
-  }
-  .program-week-jump:hover {
-    background: var(--surface-2);
-  }
-  .program-week-jump:active {
-    scale: 0.97;
-  }
-  @container programs-ledger (min-width: 55rem) {
-    .program-day {
-      grid-template-columns: minmax(0, 1fr);
-      align-content: start;
-      gap: 10px;
-      padding: 10px 6px;
-      min-block-size: 8.5rem;
-    }
-    .program-week {
-      grid-template-columns: repeat(7, minmax(0, 1fr));
-    }
-    .program-day + .program-day {
-      border-top: 0;
-      border-inline-start: 1px solid var(--line);
-    }
-    .program-day.today::before {
-      inset: 0 0 auto;
-      width: auto;
-      height: 2px;
-    }
-    .program-day-label {
-      grid-template-columns: 1fr auto;
-      align-items: center;
-      justify-items: start;
-      padding-inline: 7px;
-    }
-    .day-session {
-      padding-inline: 6px;
-    }
-    .day-session b {
-      font-size: .8rem;
-    }
-    .calendar-adjust {
-      align-self: start;
-    }
-  }
   .schedule-week-quick {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(46px, 1fr));
+    grid-template-columns: repeat(4, minmax(44px, 1fr));
     gap: 6px;
+  }
+  @media (min-width: 375px) {
+    .schedule-week-quick {
+      grid-template-columns: repeat(7, minmax(44px, 1fr));
+      gap: 4px;
+    }
   }
   .schedule-week-chip {
     display: grid;
@@ -593,10 +343,142 @@
     font-weight: 600;
   }
   .program-library-footer {
-    display: flex;
-    justify-content: flex-end;
     margin-top: 12px;
-    padding-top: 12px;
     border-top: 1px solid var(--line-soft);
+    text-align: end;
+  }
+  .program-library-manage {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    min-height: 44px;
+    padding-inline: 8px;
+    color: var(--text-soft);
+    font-size: .85rem;
+    cursor: pointer;
+    list-style: none;
+  }
+  .program-library-manage::-webkit-details-marker { display: none; }
+  .program-library-footer[open] .program-library-manage svg { transform: rotate(180deg); }
+  .program-library-footer .bulk-delete-btn {
+    display: flex;
+    min-height: 44px;
+    max-width: 100%;
+    margin: 0 0 6px auto;
+  }
+}
+
+@layer screens {
+  .program-section-index {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.25rem), 1fr));
+    gap: 6px;
+    padding: 5px;
+    margin-block-end: -8px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+  }
+  .program-section-index button,
+  .program-section-jump {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-inline-size: 44px;
+    min-block-size: 44px;
+    padding: 5px 8px;
+    border-radius: 8px;
+    font-size: .82rem;
+    font-weight: 650;
+    line-height: 1.25;
+    text-align: center;
+    color: var(--text-soft);
+    overflow-wrap: anywhere;
+    transition: background-color 140ms ease-out, color 140ms ease-out;
+  }
+  .program-section-index button svg, .program-section-jump svg,
+  .program-group-title svg { flex: none; color: var(--accent-hover, var(--accent)); }
+  .program-section-index button:hover, .program-section-jump:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+  .program-section-anchor { scroll-margin-block-start: 78px; }
+  .program-library-meta {
+    margin-block-start: 5px;
+    color: var(--muted);
+    font-size: .82rem;
+    line-height: 1.35;
+  }
+  .routine-heading-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .routine-heading-actions .button { border-color: var(--line-strong); }
+  .program-empty { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 14px; }
+  .program-empty > p { margin: 0; }
+  .program-personal { display: grid; gap: 10px; min-inline-size: 0; }
+  .program-group-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-inline-size: 0;
+    margin: 0;
+    color: var(--text-soft);
+    font-size: .9rem;
+    font-weight: 700;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+  .starter-collections {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: 12px;
+  }
+  .starter-collection {
+    min-inline-size: 0;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-card);
+    background: var(--surface);
+  }
+  .starter-collection .program-group-title { margin: 2px 6px 8px; }
+  .starter-collection .starter-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .starter-collection .starter-card { padding-inline: 8px; min-block-size: 56px; }
+  .starter-collection .starter-card:hover:not(:disabled) { background: var(--surface-2); }
+  .routine-card.is-today {
+    border-color: var(--accent-line);
+    background: var(--surface-grad), var(--surface);
+  }
+  .routine-days { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 8px; }
+  .routine-days strong { color: var(--accent-hover, var(--accent)); font-weight: 700; }
+  .routine-card .routine-edit {
+    display: inline-flex;
+    gap: 5px;
+    padding-inline: 9px;
+    color: var(--text-soft);
+    font-size: .76rem;
+    font-weight: 650;
+  }
+  .routine-edit svg { flex: none; }
+  .routine-card.is-today .routine-start {
+    background: var(--accent-soft);
+    border-color: var(--accent-line);
+    color: var(--text);
+  }
+  .routine-card.is-today .routine-start svg { color: var(--accent-hover, var(--accent)); }
+  @container programs-ledger (min-width: 42rem) {
+    .program-section-index {
+      grid-template-columns: repeat(3, minmax(8rem, max-content));
+      justify-self: start;
+    }
+    .program-section-index button { padding-inline: 15px; }
+    .starter-collections { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @container programs-ledger (max-width: 23rem) {
+    .program-section-index button { padding-inline: 5px; font-size: .79rem; white-space: nowrap; }
+    .program-section-index button svg { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .program-section-index button, .program-section-jump { transition: none; }
   }
 }

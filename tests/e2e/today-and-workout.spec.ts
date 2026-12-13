@@ -18,6 +18,7 @@ test("Главная, чистые Инструменты и активная т
   await page.setViewportSize({ width: 1280, height: 900 });
   await round01Fixture(page, { workouts: history });
 
+  await expect(page.locator(".training-hero .button.primary")).toHaveCount(1);
   // 1. Главная «Сегодня»: индекс нагрузки вместо процентов готовности, силовой тотал, без дублей калькуляторов
   await expect(page.getByRole("heading", { name: "Недавняя нагрузка на мышцы", exact: true })).toBeVisible();
   await page.locator(".today-readiness-summary").click();
@@ -28,6 +29,13 @@ test("Главная, чистые Инструменты и активная т
   await expect(page.locator(".today-readiness-body")).not.toContainText("%");
   await expect(page.locator(".today-telemetry-card")).toContainText("Силовой тотал");
   await expect(page.locator(".today-quick-tools")).toHaveCount(0);
+  await page.getByRole("button", { name: /^Умный коуч/ }).click();
+  const readiness = page.getByRole("region", { name: "Недавняя нагрузка по мышцам" });
+  await expect(readiness.locator(".coach-readiness-chip")).toHaveCount(12);
+  await expect(readiness.locator(".coach-readiness-chip").filter({ hasText: "Грудь" })).toContainText("усл. ед.");
+  await expect(readiness.locator(".coach-readiness-chip").filter({ hasText: "Квадрицепс" })).toContainText("усл. ед.");
+  await expect(readiness.locator(".coach-readiness-chip").filter({ hasText: "Поясница" })).toContainText(/стабилиз|стаб\./i);
+  await nav(page, "Сегодня").click();
 
   if (process.env.SHOTS) {
     await page.screenshot({ path: `${process.env.SHOTS}/today-1280.png`, fullPage: true });
@@ -142,7 +150,7 @@ test("Сегодня: на телефоне старт и возврат пер�
   const start = hero.getByRole("button", { name: "Начать тренировку", exact: true });
   await expect(hero.getByRole("button").first()).toHaveAccessibleName("Начать тренировку");
   await expect(start).toBeInViewport({ ratio: 1 });
-  await expect(hero.getByRole("button", { name: "Пустая тренировка" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Другие действия" }).getByRole("button", { name: "Пустая тренировка" })).toBeVisible();
   const forecast = page.locator(".today-forecast > summary");
   await expect(page.locator(".wprev-card")).toBeHidden();
   const rows = page.locator(".plan-exercises li");
@@ -180,11 +188,12 @@ test("Сегодня: на телефоне старт и возврат пер�
 test("Сегодня: в день отдыха запуск свободной тренировки и один вход в следующую программу", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await round01Fixture(page, { routines: [todayRoutine(3)] });
-  const buttons = page.locator(".training-hero").getByRole("button");
-  await expect(buttons).toHaveCount(2);
-  await expect(buttons.first()).toHaveAccessibleName("Начать тренировку");
-  await expect(buttons.last()).toHaveAccessibleName(/^Следующая: Чт · Верх тела/);
-  await buttons.last().click();
+  const hero = page.locator(".training-hero");
+  await expect(hero.getByRole("button")).toHaveCount(1);
+  await expect(hero.locator(".plan-next")).toContainText("Следующая: Чт · Верх тела");
+  await expect(hero.locator(".plan-next time")).toHaveAttribute("datetime", "2026-11-12");
+  await expect(page.getByRole("group", { name: "Другие действия" }).getByRole("button", { name: "Начать тренировку" })).toBeVisible();
+  await hero.getByRole("button", { name: "Выбрать программу" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Программы" })).toBeVisible();
 });
 

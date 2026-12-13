@@ -10,7 +10,7 @@ export default defineConfig({
   timeout: visualMode ? 90000 : 45000,
   fullyParallel: false,
   reporter: process.env.CI
-    ? [["html", { open: "never" }], ["github"]]
+    ? [["html", { open: "never" }], ["github"], ["./scripts/e2e-artifact-reporter.mjs"]]
     : "list",
   use: {
     baseURL: visualMode ? "http://127.0.0.1:5686" : "http://localhost:5173",

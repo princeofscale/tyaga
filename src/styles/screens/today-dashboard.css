@@ -4,22 +4,6 @@
       min-width: 0;
       transition: border-color .18s, background-color .18s;
     }
-  .week-summary-head > b {
-      max-width: 110px;
-      line-height: 1.5;
-      font-size: .82rem;
-      font-weight: 650;
-    }
-  .week-summary-head > span {
-      font-size: .75rem;
-    }
-  .week-summary .meter {
-      background: var(--surface-3);
-    }
-  .week-summary .meter > span {
-      background: var(--accent);
-      transition: width .4s var(--ease-out);
-    }
   .recent-panel .section-head {
       margin-bottom: 14px;
     }
@@ -183,22 +167,16 @@
       text-align: left;
     }
   .plan-next {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      min-height: 44px;
-      padding: 0 14px;
-      border: 1px solid var(--line-strong);
-      border-radius: 10px;
-      background: var(--surface);
-      color: var(--text);
-      font-size: 0.9375rem;
-      font-weight: 650;
-      text-align: left;
+      margin: 3px 0 0;
+      max-width: 100%;
+      color: var(--muted);
+      font-size: .79rem;
+      line-height: 1.4;
+      overflow-wrap: anywhere;
     }
   .plan-next span {
-      color: var(--muted);
-      font-weight: 500;
+      color: var(--text-soft);
+      font-weight: 600;
     }
   .training-hero .plan-exercises b {
       display: inline-flex;
@@ -255,16 +233,6 @@
       font-size: .89rem;
       line-height: 1.55;
     }
-  .training-hero .plan-next {
-      min-width: 0;
-      max-width: 100%;
-      min-height: 44px;
-      gap: 5px;
-      padding: 8px 10px;
-      flex-wrap: wrap;
-      text-align: start;
-      overflow-wrap: anywhere;
-    }
   .plan-actions {
       display: flex;
       flex-wrap: wrap;
@@ -284,12 +252,23 @@
       white-space: normal;
       overflow-wrap: anywhere;
     }
-  .plan-actions .plan-option {
-      min-height: 44px;
-      color: var(--muted);
-      text-align: start;
+  .today-day-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 2px 16px;
+      padding: 3px clamp(17px, 2.8vw, 34px);
+      border-block-start: 1px solid var(--line);
+      background: color-mix(in oklab, var(--bg) 26%, var(--surface));
     }
-  .plan-actions .plan-option:hover {
+  .today-day-actions .plan-option {
+      min-width: 0;
+      min-height: 44px;
+      padding: 7px 0;
+      color: var(--text-soft);
+      text-align: start;
+      white-space: normal;
+    }
+  .today-day-actions .plan-option:hover {
       color: var(--text);
     }
   .plan-preview {
@@ -391,28 +370,11 @@
   .week-summary:hover .week-summary-title svg {
       color: var(--accent);
     }
-  .week-summary-head {
-      align-items: flex-start;
-      display: block;
-    }
-  .week-summary-head > span {
-      text-align: right;
-      white-space: normal;
+  .week-summary-caption {
+      color: var(--muted);
+      font-size: .78rem;
+      line-height: 1.35;
       overflow-wrap: anywhere;
-    }
-  .week-summary-head strong {
-      line-height: 1;
-      font-weight: 700;
-      margin-right: 3px;
-      color: var(--text);
-      font-size: 2rem;
-    }
-  .week-summary .meter {
-      height: 5px;
-    }
-  .week-summary .meter > .week-meter-fill {
-      width: 100%;
-      transition: none;
     }
   .recent-panel .today-section-head .text-button {
       min-height: 44px;
@@ -478,7 +440,7 @@
       letter-spacing: -0.032em;
       text-wrap: balance;
     }
-  .total-number, .telemetry-value-row strong, .weekly-stats-badges .stat-badge b, .week-summary-head strong, .total-lift-tile strong {
+  .total-number, .weekly-stats-badges .stat-badge b, .total-lift-tile strong {
       font-family: var(--font-display);
     }
   .today-date {
@@ -529,15 +491,6 @@
       background: color-mix(in oklab, var(--accent) 14%, transparent);
       color: var(--accent-hover);
     }
-  .today-readiness {
-      background: rgba(9, 10, 15, 0.35);
-    }
-  .readiness-tile {
-      transition: border-color 150ms ease-out;
-    }
-  .readiness-tile.is-ready {
-      border-color: color-mix(in oklab, var(--accent) 30%, var(--line));
-    }
   .today-rail {
       grid-area: rail;
       min-width: 0;
@@ -545,14 +498,14 @@
       flex-direction: column;
       gap: 14px;
     }
-  .today-dashboard .weekly-activity-bar, .today-rail .week-summary, .today-rail .today-telemetry-card {
+  .today-dashboard .weekly-activity-bar, .today-rail .week-summary {
       padding: 18px 20px;
       border-radius: 18px;
       border: 1px solid var(--line);
       background: var(--surface-grad), var(--surface);
       box-shadow: var(--shadow-card);
     }
-  .today-rail .week-summary:hover, .today-rail .today-telemetry-card:hover {
+  .today-rail .week-summary:hover {
       border-color: var(--line-strong);
       background: var(--surface-grad), var(--surface-2);
     }
@@ -851,6 +804,18 @@
       cursor: pointer;
       min-block-size: 68px;
       transition: border-color 0.2s ease, transform 0.2s ease;
+    }
+  .today-rail .week-summary {
+      gap: 4px;
+      padding: 11px 15px;
+      min-height: 54px;
+    }
+  .today-smart-card.is-coach-link {
+      min-block-size: 54px;
+      padding-block: 9px;
+    }
+  .today-smart-card.is-coach-link > svg {
+      color: var(--muted);
     }
   .today-smart-card:hover {
       border-color: color-mix(in oklab, var(--accent) 42%, var(--line));

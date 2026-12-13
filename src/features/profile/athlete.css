@@ -81,3 +81,75 @@
   @container (max-width:310px) { .ath-actions .button { flex:1 1 100%; justify-content:center; } }
   @media (max-width:720px) { .ath-page { gap:12px; } }
 }
+
+@layer screens {
+  .ath-own .ath-own-cover {
+    position: relative; isolation: isolate; overflow: hidden;
+    display: grid; align-content: end; gap: 20px; min-height: 205px;
+    padding: clamp(18px, 3.2cqi, 35px) var(--pad);
+    background:
+      linear-gradient(90deg, var(--surface) 0%, color-mix(in srgb, var(--surface) 90%, transparent) 48%, transparent 100%),
+      repeating-linear-gradient(120deg, transparent 0 29px, color-mix(in srgb, var(--accent) 10%, transparent) 30px, transparent 31px 43px),
+      radial-gradient(ellipse at 87% 35%, var(--accent-subtle), var(--surface) 70%);
+  }
+  .ath-own .ath-plate {
+    position: absolute; z-index: -1; width: clamp(215px, 44cqi, 490px); right: -2%; top: 50%;
+    transform: translateY(-45%) rotate(-12deg); opacity: .44; pointer-events: none;
+  }
+  .ath-own-person { display:flex; align-items:center; gap:clamp(12px, 2cqi, 22px); min-width:0; }
+  .ath-own .ath-own-person .ath-avatar {
+    width:clamp(51px,10cqi,83px); margin:0; border:1px solid var(--accent-line); border-radius:20px;
+    background:var(--accent-subtle); color:var(--accent-hover); font-size:clamp(24px,4cqi,40px);
+  }
+  .ath-own .ath-name { padding:0; }
+  .ath-kicker { color:var(--text-soft); font-size:12px; line-height:1.35; font-weight:650; letter-spacing:.075em; text-transform:uppercase; }
+  .ath-own .ath-name h1 { margin-top:5px; font-size:clamp(25px,5.2cqi,52px); }
+  .ath-own-meta { min-width:0; display:flex; align-items:center; flex-wrap:wrap; gap:12px 20px; }
+  .ath-own-meta .ath-actions { margin:0; max-width:100%; }
+  .ath-own-meta .ath-actions .button { flex:0 1 auto; }
+  .ath-private,.ath-stamp { display:inline-flex; align-items:center; gap:7px; color:var(--text-soft); font-size:12px; line-height:1.35; }
+  .ath-private svg,.ath-stamp svg { flex:none; }
+  .ath-own .ath-stats { margin:0; padding:16px var(--pad); background:var(--surface-2); }
+  .ath-own .ath-stats dd { font-size:clamp(22px,3.8cqi,35px); }
+  .ath-own .ath-toolbar > button { padding-inline:8px; }
+  .ath-rhythm-heading { display:flex; justify-content:space-between; align-items:center; gap:8px 14px; flex-wrap:wrap; margin-bottom:16px; }
+  .ath-rhythm-heading h2 { margin-top:4px; }
+  .ath-stamp { padding:5px 8px; border:1px solid var(--line); border-radius:9px; white-space:nowrap; }
+  .ath-rhythm-body { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(210px,1fr); align-items:center; gap:clamp(12px,3cqi,32px); }
+  .ath-rhythm-chart { display:grid; grid-template-columns:auto minmax(0,1fr); gap:5px; max-width:470px; }
+  .ath-rhythm-axis,.ath-rhythm-weeks > div { display:grid; grid-template-rows:repeat(7, minmax(0,1fr)); gap:3px; align-items:center; }
+  .ath-rhythm-axis { padding:4px 2px; color:var(--text-soft); font-size:10px; }
+  .ath-rhythm-weeks { display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); gap:2px; }
+  .ath-rhythm-weeks > div { padding:3px 1px; border:1px solid transparent; border-radius:5px; }
+  .ath-rhythm-weeks .is-selected { border-color:var(--accent-line); background:var(--accent-subtle); }
+  .ath-rhythm-weeks span { min-height:7px; height:clamp(7px,1.35cqi,13px); background:var(--surface-2); border-radius:3px; border:1px solid var(--line); }
+  .ath-rhythm-weeks .is-active { background:var(--accent); border-color:var(--accent); }
+  .ath-rhythm-weeks .is-many { background:var(--accent); box-shadow:inset 0 0 0 1px var(--on-accent); border-color:var(--accent); }
+  .ath-rhythm-weeks .is-future { border-style:dashed; background:transparent; }
+  .ath-rhythm-week { min-width:0; padding:8px; border:1px solid var(--line); border-radius:15px; background:var(--surface-2); text-align:center; }
+  .ath-rhythm-picker { display:grid; grid-template-columns:44px minmax(0,1fr) 44px; align-items:center; gap:3px; }
+  .ath-rhythm-picker button { min-width:44px; min-height:44px; display:grid; place-items:center; color:var(--text); background:transparent; border:1px solid var(--line); border-radius:10px; }
+  .ath-rhythm-picker button:hover:not(:disabled) { color:var(--accent-hover); border-color:var(--accent-line); }
+  .ath-rhythm-picker button:disabled { opacity:.4; }
+  .ath-rhythm-picker p { display:grid; margin:0; gap:2px; }
+  .ath-rhythm-picker strong { color:var(--text); font-size:15px; overflow-wrap:anywhere; }
+  .ath-rhythm-picker span,.ath-rhythm-week .ath-rhythm-days { font-size:12px; }
+  .ath-rhythm-week .ath-rhythm-days { margin:6px 0; }
+  .ath-rhythm-week .ath-rhythm-show { min-height:44px; display:inline-flex; align-items:center; justify-content:center; gap:7px; }
+  .ath-rhythm .ath-rhythm-empty { margin-bottom:0; }
+  .ath-rhythm .ath-rhythm-legend { display:flex; align-items:center; gap:6px; margin:4px 0 0; font-size:11px; }
+  .ath-rhythm-legend span { width:8px; height:8px; border-radius:2px; background:var(--accent); }
+  .ath-feed-filter { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:2px 9px; color:var(--text-soft); }
+  .ath-feed-filter button { min-height:44px; }
+  .ath-own .ath-feed h2 { scroll-margin-block:22px; }
+  @container (max-width:525px) {
+    .ath-own .ath-own-cover { min-height:0; gap:12px; padding-block:16px; }
+    .ath-own .ath-plate { right:-24%; opacity:.32; }
+    .ath-own-meta { gap:8px; }
+    .ath-own-meta .ath-actions { flex:1 1 100%; }
+    .ath-own-meta .ath-actions .primary { flex:1 1 auto; }
+    .ath-rhythm-heading { margin-bottom:11px; }
+    .ath-rhythm-body { grid-template-columns:1fr; gap:12px; }
+    .ath-rhythm-chart { width:100%; }
+  }
+}

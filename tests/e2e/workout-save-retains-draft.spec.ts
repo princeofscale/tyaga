@@ -1,6 +1,7 @@
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { PersonalExerciseFactory } from "../../server/PersonalExerciseFactory";
-import { mark, nav, round01Fixture, startWith } from "./fixtures/round01";
+import { validWorkout } from "../../server/validation";
+import { mark, nav, NOW, round01Fixture, startWith } from "./fixtures/round01";
 
 const BENCH = "Жим штанги лёжа";
 const SQUAT = "Приседания со штангой";
@@ -167,4 +168,95 @@ test("в редакторе программы можно очистить чи�
   await expect(sets).toHaveValue("");
   await sets.pressSequentially("3");
   await expect(sets).toHaveValue("3");
+});
+
+const TIMED = "Ходьба на время";
+
+async function startTimedWorkout(page: Page) {
+  const definition = await new PersonalExerciseFactory().create({
+    familyId: "timed-save-test",
+    name: TIMED,
+    equipment: "bodyweight",
+    aliases: [],
+    notes: "",
+    recording: { type: "duration", loadMode: "bodyweight", implementCount: 1, laterality: "bilateral" },
+  });
+  const fixture = await round01Fixture(page, { customExercises: [definition] });
+  let saveRequests = 0;
+  await page.route("**/api/workouts", (route) => {
+    const request = route.request();
+    if (request.method() !== "PUT") return route.fallback();
+    saveRequests++;
+    try {
+      validWorkout(request.postDataJSON(), { now: NOW, importedExercises: new Map([[definition.id, definition]]) });
+    } catch (error) {
+      return route.fulfill({ status: 400, json: { error: (error as Error).message } });
+    }
+    return route.fallback();
+  });
+  await page.getByRole("button", { name: "Начать тренировку", exact: true }).first().click();
+  await page.getByRole("button", { name: "Добавить упражнение", exact: true }).click();
+  await page.getByRole("button", { name: /^Мои / }).click();
+  await page.getByRole("button", { name: `Добавить ${TIMED}`, exact: true }).click();
+  await page.getByRole("button", { name: "Готово", exact: true }).click();
+  return { ...fixture, saveRequests: () => saveRequests };
+}
+
+const timedSeconds = (page: Page, row: number) => page.getByLabel(`${TIMED}, подход ${row}, секунды`, { exact: true });
+const finishTimed = (page: Page) => page.getByRole("button", { name: "Завершить тренировку", exact: true });
+
+test("без секунд подход на время не отмечается, а пустая соседняя строка не мешает сохранению", async ({ page }) => {
+  const fixture = await startTimedWorkout(page);
+  const markTimed = page.getByRole("button", { name: `Отметить выполненным: ${TIMED}, подход 1`, exact: true });
+  const seconds = timedSeconds(page, 1);
+  await seconds.fill("");
+  await markTimed.click();
+  await expect(seconds).toBeFocused();
+  await expect(seconds).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByRole("alert").filter({ hasText: /Введи длительность/ })).toBeVisible();
+  await expect(markTimed).toHaveAttribute("aria-pressed", "false");
+  await expect(finishTimed(page)).toBeDisabled();
+
+  await seconds.fill("40");
+  await markTimed.click();
+  await timedSeconds(page, 2).fill("");
+  await timedSeconds(page, 3).fill("65");
+  await finishTimed(page).click();
+  await page.getByRole("dialog", { name: "Есть неотмеченные подходы" }).getByRole("button", { name: "Завершить без отметки" }).click();
+  await expect(page.getByRole("heading", { name: "История тренировок", exact: true })).toBeVisible();
+  expect(fixture.saveRequests()).toBe(1);
+  expect(fixture.savedBodies).toHaveLength(1);
+  const sets = fixture.savedBodies[0].exercises[0].sets;
+  expect(sets.map((s) => [s.durationSeconds, s.distanceKm, s.done])).toEqual([[40, undefined, true], [65, undefined, false]]);
+});
+
+test("черновик со старой отметкой без секунд можно починить, не теряя другой выполненный подход", async ({ page }) => {
+  const fixture = await startTimedWorkout(page);
+  // A draft created before duration checks could mark an empty timed row as done.
+  await page.evaluate(() => {
+    const key = "tyaga-draft-account:round01-user";
+    const draft = JSON.parse(localStorage.getItem(key)!);
+    const [invalid, valid] = draft.workout.exercises[0].sets;
+    invalid.done = true;
+    delete invalid.durationSeconds;
+    valid.done = true;
+    valid.durationSeconds = 40;
+    localStorage.setItem(key, JSON.stringify(draft));
+  });
+  await page.reload();
+  await page.getByRole("button", { name: "Продолжить тренировку", exact: true }).first().click();
+  await finishTimed(page).click();
+  await expect(timedSeconds(page, 1)).toHaveAttribute("aria-invalid", "true");
+  await expect(timedSeconds(page, 1)).toHaveAccessibleDescription(/Введи длительность/);
+  expect(fixture.saveRequests()).toBe(0);
+  await expect(page.getByRole("button", { name: `Снять отметку: ${TIMED}, подход 1`, exact: true })).toBeVisible();
+  await expect(timedSeconds(page, 2)).toHaveValue("40");
+
+  await timedSeconds(page, 1).fill("30");
+  await finishTimed(page).click();
+  await expect(page.getByRole("heading", { name: "История тренировок", exact: true })).toBeVisible();
+  expect(fixture.saveRequests()).toBe(1);
+  expect(fixture.savedBodies).toHaveLength(1);
+  const checked = fixture.savedBodies[0].exercises[0].sets.filter((s) => s.done);
+  expect(checked.map((s) => s.durationSeconds)).toEqual([30, 40]);
 });

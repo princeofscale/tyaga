@@ -188,8 +188,13 @@ test("Друзья без ИИ-слопа: заявки, Вместе, поде�
   await page.getByRole("button", { name: "Принять", exact: true }).click();
   await expect(page.locator(".friend-row-card").filter({ hasText: "Артём" })).toBeVisible();
 
-  await page.getByLabel("Код или ссылка друга", { exact: true }).fill("112233445566");
-  await page.getByRole("button", { name: "Отправить заявку", exact: true }).click();
+  const addFriend = page.getByRole("button", { name: "Добавить друга", exact: true });
+  await expect(addFriend).toHaveAttribute("aria-expanded", "false");
+  await addFriend.click();
+  const invitation = page.getByRole("region", { name: "Добавить друга", exact: true });
+  await expect(addFriend).toHaveAttribute("aria-expanded", "true");
+  await invitation.getByLabel("Код или ссылка друга", { exact: true }).fill("112233445566");
+  await invitation.getByRole("button", { name: "Отправить заявку", exact: true }).click();
   await expect(page.locator(".friend-request-row").filter({ hasText: "Иван" })).toBeVisible();
 
   if (process.env.SHOTS) {

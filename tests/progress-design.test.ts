@@ -22,7 +22,7 @@ function render(workouts: Workout[]) {
   return renderToStaticMarkup(createElement(ProgressOverview, {
     workouts, today, accountId: "overview", settings: { ...DEFAULT_SETTINGS, timeZone: zone },
     routines: [], bodyMassKg: null, onStrength: () => {}, onOpenExerciseDetail: () => {},
-    openAnalysis: false, coach: null,
+    onOpenWorkoutSource: () => {}, openAnalysis: false, coach: null,
   }));
 }
 

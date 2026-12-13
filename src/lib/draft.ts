@@ -9,6 +9,8 @@ import {
   type Workout,
   type WorkoutExercise,
 } from "./model";
+type SetLocation = { exerciseId: string; setId: string };
+export type ExerciseNoteDraft = SetLocation & { machineInstanceId?: string; value: string };
 export type Draft = {
   removals?: WorkoutRemoval[];
   manualSetEdits?: import("../domain/ManualSetEdits").ManualSetEdit[];
@@ -24,7 +26,11 @@ export type Draft = {
   repeatRir?: boolean;
   effortFloor?: number;
   restSourceSetId?: string;
-  restFocus?: { exerciseId: string; setId: string };
+  restFocus?: SetLocation;
+  /** Last edit in this draft; independent of a notification's next-set destination. */
+  resumeSet?: SetLocation & { note?: true };
+  /** Not a saved exercise preference and never part of a submitted workout. */
+  exerciseNote?: ExerciseNoteDraft;
   restUntil: number | null;
   pausedRest: number | null;
   manualDuration: boolean;
@@ -85,6 +91,13 @@ export function checkpointDraft(
     },
   };
 }
+/** Ignore removed/replaced rows and malformed optional metadata without losing the workout. */
+export function draftEntry(exercises: WorkoutExercise[], location?: SetLocation) {
+  if (!location || typeof location.setId !== "string" || typeof location.exerciseId !== "string") return;
+  return exercises.find((entry) => entry.exerciseId === location.exerciseId &&
+    entry.sets.some((set) => set.id === location.setId));
+}
+
 export function parseDraft(text: string | null, mode: "restore" | "handoff" = "restore", now = Date.now()): Draft | null {
   try {
     const d = JSON.parse(text ?? "null");
@@ -136,8 +149,16 @@ export function parseDraft(text: string | null, mode: "restore" | "handoff" = "r
     const exercisesChanged = normalizedExercises.some((e, i) => e !== d.workout.exercises[i]);
     const rest = WorkoutRestTimer.normalize(d.restUntil, d.pausedRest);
     const hasRest = rest.restUntil !== null || rest.pausedRest !== null;
+    const note = d.exerciseNote;
+    const noteEntry = draftEntry(normalizedExercises, note);
     const parsed: Draft = {
       ...d,
+      resumeSet: draftEntry(normalizedExercises, d.resumeSet)
+        ? { exerciseId: d.resumeSet.exerciseId, setId: d.resumeSet.setId, ...(d.resumeSet.note === true ? { note: true } : {}) }
+        : undefined,
+      exerciseNote: noteEntry && note.machineInstanceId === noteEntry.machineInstanceId && typeof note.value === "string"
+        ? { exerciseId: note.exerciseId, machineInstanceId: note.machineInstanceId, setId: note.setId, value: note.value.slice(0, 300) }
+        : undefined,
       ...(exercisesChanged ? { workout: { ...d.workout, exercises: normalizedExercises } } : {}),
       activity: WorkoutIdleClock.valid(d.activity) ? { at: d.activity.at, elapsedMs: d.activity.elapsedMs } : undefined,
       idleReview: d.idleReview === true && WorkoutIdleClock.valid(d.activity) && !d.editing && !d.manualDuration && !d.retro,

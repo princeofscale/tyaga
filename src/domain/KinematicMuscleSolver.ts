@@ -113,22 +113,7 @@ export class KinematicMuscleSolver {
         next.geometry.shoulderPlaneDeg = 15;
       }
 
-      // Если это горизонтальная тяга, синхронизируем веса действий при смене угла локтей
-      const isRow =
-        (next.actions.shoulder_extension_sagittal ?? 0) >= 0.5 ||
-        (next.actions.scapular_retraction ?? 0) >= 0.5 ||
-        (next.actions.shoulder_horizontal_abduction ?? 0) >= 0.5;
-      if (isRow && !(next.actions.shoulder_adduction_frontal ?? 0)) {
-        if (next.geometry.shoulderPlaneDeg >= 60) {
-          next.actions.shoulder_horizontal_abduction = 0.9;
-          next.actions.scapular_retraction = 0.95;
-          next.actions.shoulder_extension_sagittal = 0.3;
-        } else if (next.geometry.shoulderPlaneDeg <= 30) {
-          next.actions.shoulder_extension_sagittal = 0.95;
-          next.actions.scapular_retraction = 0.72;
-          next.actions.shoulder_horizontal_abduction = 0.25;
-        }
-      }
+      next.actions = this.rowActionsAtAngle(next.actions, next.geometry.shoulderPlaneDeg);
     }
 
     const stanceText = (exec.stance ?? "").toLowerCase();
@@ -143,6 +128,25 @@ export class KinematicMuscleSolver {
     }
 
     return next;
+  }
+
+  /** Один и тот же пересчёт для указанного угла локтей и для уточнённого вектора тяги. */
+  static rowActionsAtAngle(
+    actions: KinematicDescriptor["actions"],
+    plane: number,
+  ): KinematicDescriptor["actions"] {
+    const isRow =
+      (actions.shoulder_extension_sagittal ?? 0) >= 0.5 ||
+      (actions.scapular_retraction ?? 0) >= 0.5 ||
+      (actions.shoulder_horizontal_abduction ?? 0) >= 0.5;
+    if (!isRow || actions.shoulder_adduction_frontal) return actions;
+    if (plane >= 60) {
+      return { ...actions, shoulder_horizontal_abduction: 0.9, scapular_retraction: 0.95, shoulder_extension_sagittal: 0.3 };
+    }
+    if (plane <= 30) {
+      return { ...actions, shoulder_extension_sagittal: 0.95, scapular_retraction: 0.72, shoulder_horizontal_abduction: 0.25 };
+    }
+    return actions;
   }
 
   /** Главная чистая физико-анатомическая функция расчёта O(1). */

@@ -11,6 +11,8 @@ import {
   type ClarifyingQuestion,
   type KinematicDescriptor,
 } from "./KinematicTypesV4";
+import { EXERCISES } from "../lib/catalog";
+import { normalizeExerciseSearch } from "../lib/search";
 import type { Muscle, MuscleRole } from "../lib/types";
 
 export type AgentExerciseMarking = {
@@ -18,7 +20,42 @@ export type AgentExerciseMarking = {
   muscleRoles: Pick<MuscleRole, "muscleId" | "role">[];
 };
 
-const MIN_APPLY_CONFIDENCE = 0.8;
+export const MIN_APPLY_CONFIDENCE = 0.8;
+
+// Only full, unambiguous catalog labels identify a variant. Search aliases can
+// point to different movements, e.g. «Бабочка» for both chest and rear delts.
+const labels = new Map<string, string | null>();
+function labelKey(text: string): string {
+  // The search normalizer normally strips hyphens, including a negative angle.
+  return normalizeExerciseSearch(text.replace(/[-−–—]\s*(?=\d)/g, " минус "));
+}
+for (const { id, name, nameEn } of EXERCISES) {
+  if (!Object.hasOwn(SEED_KINEMATICS_74, id)) continue;
+  for (const label of [name, nameEn]) {
+    const key = labelKey(label);
+    if (key) labels.set(key, labels.has(key) && labels.get(key) !== id ? null : id);
+  }
+}
+
+function catalogId(text: string): string | null {
+  const id = text.trim().toLowerCase();
+  return Object.hasOwn(SEED_KINEMATICS_74, id) ? id : labels.get(labelKey(text)) ?? null;
+}
+
+// No unit means no angle. A conflicting or out-of-range value needs clarification.
+function readAngle(text: string, field: "bench" | "elbows"): number | null | undefined {
+  const values: number[] = [];
+  const degrees = /(?:^|[\s(:=])([+−-]?\d{1,3}(?:\.\d+)?)\s*(?:°|град(?:ус(?:а|ов)?)?(?!\p{L})|-?deg(?:rees?)?\b)/gu;
+  const normalized = text.toLowerCase().replace(/(\d),(?=\d)/g, "$1.");
+  for (const clause of normalized.split(/[,;]+/)) {
+    if (field === "bench" ? /локт|elbow|корпус|torso/.test(clause) : /корпус|торс|спинк|скамь|torso|bench/.test(clause)) continue;
+    if (/\d\s*°?\s*[-–—−]\s*\d+\s*(?:°|град|deg)/.test(clause)) return null;
+    for (const match of clause.matchAll(degrees)) values.push(Number(match[1].replace("−", "-")));
+  }
+  if (!values.length) return undefined;
+  const [angle] = values;
+  return values.length === 1 && angle >= (field === "bench" ? -30 : 0) && angle <= 90 ? angle : null;
+}
 
 interface ParsedOfflineResult {
   canonicalSlug: string;
@@ -41,7 +78,7 @@ function slugify(text: string): string {
 /**
  * Гибридный ИИ-агент биомеханической разметки мышц «Тяга v4».
  * - Онлайн: вызывает POST /api/v4/biomechanics/resolve (Cloudflare Worker + D1 кэш + LLM/VLM).
- * - Оффлайн / фолбэк: Tier 0 (74 seed) + Tier 4 (RU/EN биомеханический NLP-парсер) ->
+ * - Оффлайн / фолбэк: Tier 0 (каталог) + Tier 4 (RU/EN биомеханический NLP-парсер) ->
  *   KinematicMuscleSolver (<0.1 мс) -> BiomechanicalVerifier (15 инвариантов).
  */
 export class BiomechanicalMuscleAgent {
@@ -66,6 +103,10 @@ export class BiomechanicalMuscleAgent {
       geometry: { ...descriptor.geometry, ...(chip.descriptorPatch?.geometry ?? {}) },
       profile: { ...descriptor.profile, ...(chip.descriptorPatch?.profile ?? {}) },
     };
+    if (chip.descriptorPatch?.actions?.scapular_retraction !== undefined ||
+        chip.descriptorPatch?.geometry?.shoulderPlaneDeg !== undefined) {
+      next.actions = KinematicMuscleSolver.rowActionsAtAngle(next.actions, next.geometry.shoulderPlaneDeg);
+    }
     if (chip.executionPatch) {
       next = KinematicMuscleSolver.applyExecutionProfile(next, chip.executionPatch);
     }
@@ -82,6 +123,21 @@ export class BiomechanicalMuscleAgent {
     };
   }
 
+  /** Уточнение выбирает предложенный вариант, не повышая уверенность исходного распознавания. */
+  answerQuestion(result: AgentResolveResponse, chip: ClarifyingChip): AgentResolveResponse {
+    const question = result.clarifyingQuestions.find((q) => q.chips.some((c) => c.id === chip.id));
+    const option = question?.chips.find((c) => c.id === chip.id);
+    if (!option || !result.verification.passed) return result;
+    const refined = this.applyClarifyingChip(result.descriptor, option);
+    const remaining = result.clarifyingQuestions.filter((q) => q !== question);
+    return {
+      ...result,
+      ...refined,
+      clarifyingQuestions: remaining,
+      clarifiedLocally: !remaining.length && refined.verification.passed,
+    };
+  }
+
   /** Строит не более 2 кнопочных уточняющих вопросов (Active 1-Tap Clarification). */
   static buildClarifyingQuestions(missingParams: readonly ClarifyingParam[]): ClarifyingQuestion[] {
     const out: ClarifyingQuestion[] = [];
@@ -95,24 +151,21 @@ export class BiomechanicalMuscleAgent {
               id: "pull-high",
               label: "Сверху вниз (широчайшие)",
               descriptorPatch: {
-                actions: { shoulder_adduction_frontal: 0.95, shoulder_extension_sagittal: 0.8, scapular_retraction: 0.55, elbow_flexion: 0.55 },
-                geometry: { shoulderPlaneDeg: 25 },
+                actions: { shoulder_adduction_frontal: 0.95, shoulder_extension_sagittal: 0.8, shoulder_horizontal_abduction: 0, scapular_retraction: 0.55, elbow_flexion: 0.55 },
               },
             },
             {
               id: "pull-horiz",
               label: "Горизонтально к корпусу",
               descriptorPatch: {
-                actions: { shoulder_extension_sagittal: 0.9, scapular_retraction: 0.8, elbow_flexion: 0.55 },
-                geometry: { shoulderPlaneDeg: 35 },
+                actions: { shoulder_adduction_frontal: 0, shoulder_extension_sagittal: 0.9, shoulder_horizontal_abduction: 0, scapular_retraction: 0.8, elbow_flexion: 0.55 },
               },
             },
             {
               id: "pull-low",
               label: "Снизу вверх к груди",
               descriptorPatch: {
-                actions: { scapular_retraction: 0.95, shoulder_horizontal_abduction: 0.85, elbow_flexion: 0.55 },
-                geometry: { shoulderPlaneDeg: 70 },
+                actions: { shoulder_adduction_frontal: 0, shoulder_extension_sagittal: 0.9, scapular_retraction: 0.95, shoulder_horizontal_abduction: 0.85, elbow_flexion: 0.55 },
               },
             },
           ],
@@ -125,12 +178,12 @@ export class BiomechanicalMuscleAgent {
             {
               id: "elbows-tucked",
               label: "Прижаты 15–30° (широчайшие)",
-              executionPatch: { grip: "narrow neutral tucked 20°" },
+              descriptorPatch: { geometry: { shoulderPlaneDeg: 20 } },
             },
             {
               id: "elbows-flared",
               label: "Разведены 60–75° (верх спины)",
-              executionPatch: { grip: "wide pronated flared 70°" },
+              descriptorPatch: { geometry: { shoulderPlaneDeg: 70 } },
             },
           ],
         });
@@ -172,7 +225,7 @@ export class BiomechanicalMuscleAgent {
   /** Only a sufficiently resolved, structurally valid estimate is applicable. */
   static exerciseMarking(result: AgentResolveResponse): AgentExerciseMarking | null {
     const { primaryMuscles, assistantMuscles, stabilizerMuscles } = result.solved;
-    if (!result.verification.passed || !(result.confidence >= MIN_APPLY_CONFIDENCE) ||
+    if (!result.verification.passed || !(result.clarifiedLocally || result.confidence >= MIN_APPLY_CONFIDENCE) ||
         result.clarifyingQuestions.length || !primaryMuscles.length) return null;
     return {
       zones: [...new Set(primaryMuscles.map((id) => MUSCLE_TO_ZONE10[id]))],
@@ -182,6 +235,12 @@ export class BiomechanicalMuscleAgent {
         ...stabilizerMuscles.map((muscleId) => ({ muscleId, role: "stabilizer" as const })),
       ],
     };
+  }
+
+  /** A known movement needs no server guess unless the request includes extra machine context. */
+  resolveCatalog(req: AgentResolveRequest): AgentResolveResponse | null {
+    if (req.imageBase64 || req.machineBrandHint?.trim() || !catalogId(req.queryText)) return null;
+    return this.resolveOffline(req);
   }
 
   /** Оффлайн-резолвер (Tier 0 + Tier 4 RU/EN NLP -> Solver -> Verifier). */
@@ -218,6 +277,8 @@ export class BiomechanicalMuscleAgent {
 
   /** Онлайн-вызов Cloudflare Worker с бесшовным откатом на оффлайн-солвер при отсутствии сети. */
   async resolve(req: AgentResolveRequest): Promise<AgentResolveResponse> {
+    const known = this.resolveCatalog(req);
+    if (known) return known;
     if (typeof fetch === "undefined") {
       return this.resolveOffline(req);
     }
@@ -249,14 +310,12 @@ export class BiomechanicalMuscleAgent {
     const trimmed = queryText.trim();
     const full = `${trimmed} ${brandHint ?? ""}`.toLowerCase().replace(/\s+/g, " ");
 
-    // Tier 0: точное совпадение с 74 ID
-    const exactId = trimmed.toLowerCase();
-    if (Object.hasOwn(SEED_KINEMATICS_74, exactId)) {
-      const id = exactId;
+    const id = brandHint?.trim() ? null : catalogId(trimmed);
+    if (id) {
       return {
         canonicalSlug: id,
         displayName: trimmed,
-        rationale: "Канонический кинематический профиль из базового каталога Тяга v4.",
+        rationale: "За основу взят стандартный вариант движения из каталога «Тяги».",
         confidence: 0.98,
         missingParams: [],
         descriptor: SEED_KINEMATICS_74[id],
@@ -264,7 +323,7 @@ export class BiomechanicalMuscleAgent {
       };
     }
 
-    // === Специализированные и брендовые тренажёры вне каталога 74 ID ===
+    // === Специализированные и брендовые тренажёры вне каталога ===
 
     // 1. Pendulum Squat (TC5)
     if (/(pendulum|маятников)/.test(full) && /(squat|присед)/.test(full)) {
@@ -401,24 +460,23 @@ export class BiomechanicalMuscleAgent {
       !/(станов|deadlift|румын|rdl|жим|press|присед|squat|\bcurls?\b|сгибан.*рук|молот)/.test(full);
     if (isRowQuery) {
       const hasVector = /(верхн|сверх|high|low|сниз|горизонт|к поясу|к груди|pulldown|подтяг)/.test(full);
-      const hasPlane = /(узк|narrow|прижат|tuck|широк|wide|развед|flared|нейтр|neutral|\d{2}\s*°)/.test(full);
+      const angle = readAngle(trimmed, "elbows");
+      const hasPlane = angle === undefined ? /(узк|narrow|прижат|tuck|широк|wide|развед|flared|нейтр|neutral)/.test(full) : angle !== null;
       const isSupported = /(упор|груд|хаммер|hammer|тренаж|machine|chest)/.test(full);
-      const isFlared = /(широк|wide|развед|flared|к груди)/.test(full);
-      const isTucked = /(узк|narrow|прижат|tuck|к поясу|нейтр|neutral)/.test(full);
+      const isFlared = angle == null ? /(широк|wide|развед|flared|к груди)/.test(full) : angle >= 60;
+      const isTucked = angle == null ? /(узк|narrow|прижат|tuck|к поясу|нейтр|neutral)/.test(full) : angle <= 30;
       const missing: ClarifyingParam[] = [];
       if (!hasVector) missing.push("pullVector");
       if (!hasPlane) missing.push("shoulderPlaneDeg");
 
-      const planeDeg = isFlared ? 75 : isTucked ? 20 : 45;
+      const planeDeg = angle ?? (isFlared ? 75 : isTucked ? 20 : 45);
       return {
         canonicalSlug: slugify(trimmed),
         displayName: trimmed || "Тяга в тренажёре",
         rationale:
           missing.length > 0
-            ? "Предварительная оценка тягового движения: уточни вектор рукоятей и угол локтей в 1 клик для точного баланса широчайших и верха спины."
-            : isTucked
-              ? "Сагиттальная тяга с прижатыми локтями акцентирует широчайшие и большую круглую мышцу."
-              : "Тяга с отведёнными локтями и ретракцией лопаток смещает фокус на верх спины и заднюю дельту.",
+            ? "Предварительный разбор тяги. Уточни недостающие параметры движения."
+            : `В модели тяги угол между плечом и корпусом принят за ${planeDeg}°.`,
         confidence: missing.length === 2 ? 0.58 : missing.length === 1 ? 0.72 : 0.88,
         missingParams: missing,
         descriptor: makeDescriptor(
@@ -457,23 +515,24 @@ export class BiomechanicalMuscleAgent {
     }
 
     // 9. Обобщённые жимы (грудь / плечи)
-    if (/(жим|press|брус|dip|сведен|развод|fly|pec)/.test(full) && !/(ног|leg|икр|calf)/.test(full)) {
+    if (/(жим|press|брус|dip|сведен|развод|fly|pec)/.test(full) && !/(ног|leg|икр|calf|француз|skull)/.test(full)) {
       const isFly = /(сведен|развод|fly|pec|бабочк|кроссовер)/.test(full);
       const isOverhead = /(стоя|сидя.*плеч|дельт|армей|overhead|ohp|shoulder)/.test(full);
-      const isIncline = /(наклон|верх|incline|30|45)/.test(full);
+      const angle = readAngle(trimmed, "bench");
+      const isIncline = /(наклон|верх|incline)/.test(full);
       const isDecline = /(вниз|обратн.*наклон|decline|брус|dip)/.test(full);
-      const benchAngle = isOverhead ? 80 : isIncline ? 30 : isDecline ? -15 : 0;
-      const hasAngleHint = isOverhead || isIncline || isDecline || /(горизонт|flat|лёжа|лежа)/.test(full);
+      const benchAngle = angle ?? (isOverhead ? 80 : isDecline ? -15 : isIncline ? 30 : 0);
+      const hasAngleHint = angle === undefined
+        ? isOverhead || isIncline || isDecline || /(горизонт|flat|лёжа|лежа)/.test(full)
+        : angle !== null;
       const isMachine = /(тренаж|хаммер|hammer|смит|smith|machine|рычаг|technogym|matrix)/.test(full);
 
       return {
         canonicalSlug: slugify(trimmed),
         displayName: trimmed || "Жимовое упражнение",
-        rationale: isOverhead
-          ? "Вертикальный жим (угол 80°): первичный стимул на переднюю дельту с ассистенцией средней дельты и трицепса."
-          : isIncline
-            ? "Жим на наклонной 30° смещает первичный акцент на ключичный пучок (верх груди)."
-            : "Горизонтальное приведение плеча акцентирует грудинный отдел большой грудной мышцы.",
+        rationale: hasAngleHint
+          ? `Расчёт для наклона ${benchAngle}°. При смене угла модель пересчитывает роли мышц.`
+          : "Для разбора нужно уточнить угол наклона.",
         confidence: hasAngleHint ? 0.88 : 0.72,
         missingParams: hasAngleHint ? [] : ["benchAngleDeg"],
         descriptor: makeDescriptor(

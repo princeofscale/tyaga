@@ -4,7 +4,8 @@ export const GYM_MODE_KEY = "tyaga_workout_view_mode";
 export const WAKE_LOCK_KEY = "tyaga_wake_lock";
 const LEGACY_WAKE_LOCK_KEY = "tyaga-wake-lock";
 
-export const gymSelectionKey = (workoutId: string) => `${GYM_MODE_KEY}:set:${workoutId}`;
+export const gymSelectionKey = (accountId: string, workoutId: string, startedAt: number) =>
+  `${GYM_MODE_KEY}:set:${JSON.stringify([accountId, workoutId, startedAt])}`;
 
 export function workoutViewMode(saved: string | null, touchPhone: boolean): boolean {
   return saved === "gym" || (saved !== "list" && touchPhone);

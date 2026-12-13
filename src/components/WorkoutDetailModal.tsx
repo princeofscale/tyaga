@@ -54,11 +54,20 @@ function entryNote(e: WorkoutExercise) {
 }
 
 /** Подход: сторона, амплитуда, вес/время и RIR. */
-function SetLine({ entry, set, n, best }: { entry: WorkoutExercise; set: WorkoutExercise["sets"][number]; n: number; best: boolean }) {
+function SetLine({ entry, set, n, best, isSource }: {
+  entry: WorkoutExercise;
+  set: WorkoutExercise["sets"][number];
+  n: number;
+  best: boolean;
+  isSource: boolean;
+}) {
   const spec = exerciseForEntry(entry)?.recording;
   return (
     <span
-      className={`detail-set${set.warmup ? " is-warmup" : ""}${best ? " is-best" : ""}`}
+      className={`detail-set${set.warmup ? " is-warmup" : ""}${best ? " is-best" : ""}${isSource ? " is-detector-source" : ""}`}
+      {...(isSource ? {
+        role: "group", "aria-label": `Исходный подход: ${entryName(entry)}`, tabIndex: -1, "data-autofocus": true,
+      } : {})}
       title={best ? "Лучший подход по расчётному 1ПМ" : undefined}
     >
       <i className="detail-set-n" aria-hidden="true">{set.warmup ? "Р" : n}</i>
@@ -113,6 +122,7 @@ function ExerciseScore({ insight }: { insight: ExerciseInsight }) {
 
 type Props = {
   detail: Workout;
+  sourceSetId?: string;
   /** Весь журнал: прошлая такая же тренировка, рекорды и разница по упражнениям. */
   history: Workout[];
   settings: Settings;
@@ -128,7 +138,7 @@ type Props = {
 
 /** Окно сохранённой тренировки: подходы, итоги, сравнение с прошлым разом, показатели часов и действия. */
 export default function WorkoutDetailModal({
-  detail, history, settings, account, demo,
+  detail, sourceSetId, history, settings, account, demo,
   onClose, onDelete, onCreateProgram, onRepeat, onEdit, onHealthSaved,
 }: Props) {
   const currentYear = localDate(new Date(), settings.timeZone).slice(0, 4);
@@ -197,7 +207,10 @@ export default function WorkoutDetailModal({
             <div className="detail-sets">
               {sets.length ? (
                 sets.map((s) => (
-                  <SetLine key={s.id} entry={e} set={s} n={s.warmup ? 0 : ++n} best={insight?.best?.setId === s.id} />
+                  <SetLine
+                    key={s.id} entry={e} set={s} n={s.warmup ? 0 : ++n}
+                    best={insight?.best?.setId === s.id} isSource={sourceSetId !== undefined && sourceSetId === s.id}
+                  />
                 ))
               ) : (
                 <span className="detail-sets-empty">Подходы не отмечены</span>

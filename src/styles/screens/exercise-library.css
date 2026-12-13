@@ -1,220 +1,463 @@
-
 @layer screens {
   .exlib-screen {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr);
-      gap: 14px;
-      min-width: 0;
-    }
-  .exlib-toolbar {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: 10px;
-      align-items: center;
-    }
+    container: exercise-library / inline-size;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    min-width: 0;
+  }
+  .exlib-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--bg-card);
+  }
   .exlib-search {
-      display: flex;
-      min-width: 0;
-      align-items: center;
-      gap: 10px;
-      min-block-size: 46px;
-      padding: 0 14px;
-      border-radius: 14px;
-      background: var(--bg-card);
-      border: 1px solid var(--line);
-      transition: border-color 150ms ease;
-    }
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 10px;
+    min-block-size: 52px;
+    padding: 0 5px 0 13px;
+    border-radius: 12px;
+    background: var(--bg);
+    border: 1px solid var(--line-strong);
+    color: var(--ink-soft);
+    transition: border-color 140ms ease;
+  }
   .exlib-search:focus-within {
-      border-color: var(--accent);
-    }
-  .exlib-search svg {
-      color: var(--ink-soft);
-      flex-shrink: 0;
-    }
+    border-color: var(--accent);
+  }
+  .exlib-search > svg {
+    flex: none;
+  }
   .exlib-search input {
-      min-block-size: 44px;
-      flex: 1;
-      min-width: 0;
-      border: 0;
-      background: transparent;
-      color: var(--ink);
-      font-size: 0.92rem;
-      outline: none;
-    }
+    min-block-size: 44px;
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    font-size: 1rem;
+    outline: none;
+    box-shadow: none;
+  }
+  .exlib-search input::-webkit-search-cancel-button {
+    display: none;
+  }
   .exlib-search-clear {
-      display: inline-grid;
-      place-items: center;
-      width: 44px;
-      height: 44px;
-      flex: none;
-      border-radius: 999px;
-      border: 0;
-      background: var(--bg-soft);
-      color: var(--ink-soft);
-      cursor: pointer;
-    }
-  .exlib-grid, .exlib-picker-list {
-      container-type: inline-size;
-      min-width: 0;
-    }
-  .exlib-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
-      gap: 10px;
-    }
+    display: inline-grid;
+    place-items: center;
+    inline-size: 44px;
+    block-size: 44px;
+    flex: none;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--ink-soft);
+    cursor: pointer;
+  }
+  .exlib-search-clear:hover {
+    background: var(--bg-soft);
+    color: var(--ink);
+  }
+  .exlib-sources {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 3px;
+    padding: 3px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--bg);
+  }
+  .exlib-source {
+    display: inline-flex;
+    min-width: 0;
+    min-block-size: 46px;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-content: center;
+    align-items: center;
+    gap: 1px 6px;
+    padding: 4px 3px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--ink-soft);
+    font: 680 0.84rem/1.15 var(--font-body);
+    cursor: pointer;
+    transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  }
+  .exlib-source .pill-count {
+    color: var(--ink-soft);
+    font: 550 0.72rem/1.2 var(--font-mono);
+  }
+  .exlib-source[aria-pressed="true"] {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+    color: var(--ink);
+  }
+  .exlib-source:hover:not([aria-pressed="true"]) {
+    background: var(--bg-soft);
+    color: var(--ink);
+  }
+  .exlib-muscles {
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+    padding: 0 0 3px;
+  }
+  .exlib-muscles::-webkit-scrollbar {
+    display: block;
+    height: 3px;
+  }
+  .exlib-muscles::-webkit-scrollbar-thumb {
+    background: var(--line-strong);
+    border-radius: 9px;
+  }
+  .exlib-muscles .tel-pill-btn {
+    flex: none;
+    padding-inline: 12px;
+    background: transparent;
+  }
+  .exlib-muscles .tel-pill-btn[aria-pressed="true"] {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+    color: var(--ink);
+  }
+  .exlib-subheads {
+    padding-top: 2px;
+    border-top: 1px solid var(--line);
+  }
+  .exlib-utilities,
+  .exlib-extra-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    align-items: stretch;
+  }
+  .exlib-extra-filters {
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+  }
+  .exlib-extra-filters[hidden] {
+    display: none;
+  }
+  .exlib-extra-filters .select-trigger {
+    min-width: 0;
+  }
+  .exlib-utility {
+    display: inline-flex;
+    min-width: 0;
+    min-block-size: 44px;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 5px 8px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: transparent;
+    color: var(--ink-soft);
+    font: 650 0.85rem/1.2 var(--font-body);
+    text-wrap: balance;
+    cursor: pointer;
+    transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  }
+  .exlib-utility > svg,
+  .exlib-create-inline > svg {
+    flex: none;
+  }
+  .exlib-utility:is(:hover, [aria-expanded="true"], [aria-pressed="true"]) {
+    border-color: var(--line-strong);
+    background: var(--bg-soft);
+    color: var(--ink);
+  }
+  .exlib-utility[aria-pressed="true"] {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+  }
+  .exlib-filter-count {
+    display: inline-grid;
+    min-inline-size: 18px;
+    min-block-size: 18px;
+    place-items: center;
+    border: 1px solid var(--accent-line);
+    border-radius: 5px;
+    background: var(--accent-soft);
+    color: var(--ink);
+    font: 700 0.7rem/1 var(--font-mono);
+  }
+  .exlib-filter-chevron {
+    transition: rotate 140ms ease;
+  }
+  .exlib-utility[aria-expanded="true"] .exlib-filter-chevron {
+    rotate: 180deg;
+  }
+  .exlib-grid,
   .exlib-picker-list {
-      display: grid;
-      gap: 8px;
-    }
+    container: exercise-results / inline-size;
+    display: grid;
+    min-width: 0;
+    gap: 8px;
+  }
+  .exlib-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 350px), 1fr));
+  }
   .exlib-card {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: 10px 12px;
-      align-items: center;
-      padding: 14px 16px;
-      border-radius: 16px;
-      background: var(--bg-card);
-      border: 1px solid var(--line);
-      transition: border-color 150ms ease, background-color 150ms ease;
-    }
-  .exlib-card:hover {
-      border-color: color-mix(in oklab, var(--accent) 42%, var(--line));
-    }
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 12px;
+    align-items: center;
+    padding: 10px 12px;
+    border-radius: 13px;
+    background: var(--bg-card);
+    border: 1px solid var(--line);
+    transition: border-color 140ms ease;
+  }
+  .exlib-card:focus-within {
+    border-color: var(--line-strong);
+  }
   .exlib-card-main {
-      overflow-wrap: anywhere;
-      display: grid;
-      gap: 6px;
-      min-width: 0;
-    }
+    overflow-wrap: anywhere;
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+  }
   .exlib-card-title-btn {
-      min-block-size: 44px;
-      overflow-wrap: anywhere;
-      padding: 0;
-      border: 0;
-      background: transparent;
-      text-align: left;
-      color: var(--ink);
-      font-size: 0.96rem;
-      font-weight: 720;
-      line-height: 1.28;
-      cursor: pointer;
-    }
+    min-block-size: 44px;
+    overflow-wrap: anywhere;
+    padding: 2px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    text-align: left;
+    color: var(--ink);
+    font-size: 0.97rem;
+    font-weight: 720;
+    line-height: 1.24;
+    cursor: pointer;
+  }
   .exlib-card-title-btn:hover {
-      color: var(--accent);
-    }
+    color: var(--accent);
+  }
   .exlib-tags {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 6px;
-    }
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
   .exlib-tag {
-      max-width: 100%;
-      overflow-wrap: anywhere;
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 2px 8px;
-      border-radius: 999px;
-      background: var(--bg-soft);
-      border: 1px solid var(--line);
-      font-size: 0.72rem;
-      font-weight: 600;
-      color: var(--ink-soft);
-    }
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 6px;
+    border-radius: 5px;
+    background: var(--bg-soft);
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--ink-soft);
+  }
   .exlib-tag.is-accent {
-      border-color: color-mix(in oklab, var(--accent) 34%, var(--line));
-      background: color-mix(in oklab, var(--accent) 12%, var(--bg-soft));
-      color: var(--ink);
-    }
+    background: color-mix(in oklab, var(--accent) 10%, var(--bg-soft));
+    color: var(--ink);
+  }
   .exlib-actions {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      flex-shrink: 0;
-    }
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
   .exlib-icon-btn {
-      display: inline-grid;
-      place-items: center;
-      width: 44px;
-      height: 44px;
-      border-radius: 12px;
-      border: 1px solid var(--line);
-      background: var(--bg-soft);
-      color: var(--ink-soft);
-      cursor: pointer;
-      transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
-    }
+    display: inline-grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    flex: none;
+    border-radius: 9px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--ink-soft);
+    cursor: pointer;
+    transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+  }
   .exlib-icon-btn:hover:not(:disabled) {
-      border-color: var(--accent);
-      color: var(--ink);
-    }
+    background: var(--bg-soft);
+    border-color: var(--line);
+    color: var(--ink);
+  }
   .exlib-icon-btn.is-primary {
-      background: color-mix(in oklab, var(--accent) 16%, var(--bg-soft));
-      border-color: color-mix(in oklab, var(--accent) 42%, var(--line));
-      color: var(--ink);
-    }
+    background: var(--accent-soft);
+    border-color: var(--accent-line);
+    color: var(--ink);
+  }
   .exlib-icon-btn.is-primary:hover:not(:disabled) {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: var(--on-accent, #ffffff);
-    }
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-accent, #ffffff);
+  }
   .exlib-icon-btn.is-fav {
-      color: #f59e0b;
-      border-color: color-mix(in oklab, #f59e0b 45%, var(--line));
-      background: color-mix(in oklab, #f59e0b 12%, var(--bg-soft));
-    }
+    color: #f59e0b;
+    background: color-mix(in oklab, #f59e0b 10%, var(--bg-card));
+  }
   .exlib-icon-btn:disabled {
-      opacity: 0.5;
-      cursor: default;
-    }
+    opacity: 0.58;
+    cursor: default;
+  }
+  .exlib-meta-row,
+  .exlib-meta-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px 8px;
+    min-width: 0;
+  }
   .exlib-meta-row {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      font-size: 0.8rem;
-      color: var(--ink-soft);
-      font-family: var(--font-mono);
-    }
-  .exlib-create-inline {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      min-block-size: 44px;
-      overflow-wrap: anywhere;
-      padding: 4px 12px;
-      border-radius: 999px;
-      border: 1px solid color-mix(in oklab, var(--accent) 45%, var(--line));
-      background: color-mix(in oklab, var(--accent) 12%, var(--bg-card));
-      color: var(--accent);
-      font: 650 0.8rem/1.2 var(--font-body);
-      cursor: pointer;
-    }
+    justify-content: space-between;
+    padding-inline: 2px;
+    color: var(--ink-soft);
+    font: 600 0.85rem/1.4 var(--font-body);
+  }
+  .exlib-meta-row p {
+    margin: 0;
+  }
+  .exlib-create-inline,
+  .exlib-reset {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-block-size: 44px;
+    overflow-wrap: anywhere;
+    padding: 4px 9px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--ink-soft);
+    font: 650 0.8rem/1.2 var(--font-body);
+    cursor: pointer;
+  }
+  .exlib-create-inline,
+  .exlib-reset:hover {
+    border-color: var(--line);
+    background: var(--bg-soft);
+    color: var(--ink);
+  }
   .exlib-create-inline:hover {
-      background: color-mix(in oklab, var(--accent) 20%, var(--bg-card));
+    border-color: var(--accent-line);
+  }
+  .exlib-empty,
+  .exlib-feedback {
+    grid-column: 1 / -1;
+    display: grid;
+    justify-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 28px 14px;
+    border: 1px dashed var(--line-strong);
+    border-radius: 13px;
+    color: var(--ink-soft);
+    text-align: center;
+  }
+  .exlib-empty :is(h3, p) {
+    margin: 0;
+  }
+  .exlib-empty h3 {
+    color: var(--ink);
+    font-size: 1rem;
+  }
+  .exlib-empty p {
+    font-size: 0.875rem;
+  }
+  .exlib-feedback {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .exlib-loading-icon {
+    animation: exlib-loading 850ms linear infinite;
+  }
+  @keyframes exlib-loading {
+    to { transform: rotate(1turn); }
+  }
+  .exlib-empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+  }
+  .exlib-empty-actions .button {
+    min-block-size: 44px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .exlib-empty .no-results-create {
+    margin-top: 4px;
+    gap: 6px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .exlib-screen :is(button, select):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .exlib-muscles .tel-pill-btn:focus-visible {
+    outline-offset: -2px;
+  }
+  @container exercise-library (max-width: 480px) {
+    .exlib-controls {
+      padding: 9px;
     }
-  .no-results-create {
-      margin-top: 10px;
-      gap: 6px;
+    .exlib-source {
+      flex-direction: column;
+      font-size: 0.74rem;
+      white-space: nowrap;
     }
-  @container (max-width: 340px) {
-    .exlib-card {
+    .exlib-source > svg {
+      display: none;
+    }
+    .exlib-utility {
+      font-size: 0.78rem;
+    }
+    .exlib-extra-filters {
       grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @container exercise-library (max-width: 305px) {
+    .exlib-sources {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .exlib-source {
+      flex-direction: row;
+      font-size: 0.79rem;
+    }
+  }
+  @container exercise-results (max-width: 425px) {
+    .exlib-card-main {
+      display: contents;
+    }
+    .exlib-card-main > :is(.exlib-card-title-btn, .bulk-check) {
+      grid-column: 1 / -1;
+    }
+    .exlib-card-title-btn {
+      align-self: stretch;
     }
     .exlib-actions {
       justify-content: flex-end;
-      flex-wrap: wrap;
     }
   }
-  @media (max-width: 640px) {
-    .exlib-toolbar {
-      grid-template-columns: minmax(0, 1fr);
+  @media (prefers-reduced-motion: reduce) {
+    .exlib-screen :is(.exlib-search, .exlib-source, .exlib-utility, .exlib-filter-chevron, .exlib-card, .exlib-icon-btn, .tel-pill-btn) {
+      transition: none;
     }
-    .exlib-toolbar button {
-      white-space: normal;
-      overflow-wrap: anywhere;
+    .exlib-loading-icon {
+      animation: none;
     }
   }
 }

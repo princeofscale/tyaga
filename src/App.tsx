@@ -208,7 +208,9 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
   const setToast = (text: string) => setNotice({ text, tone: "ok" });
   const warn = (text: string) => setNotice({ text, tone: "warn" });
   const [modal, setModal] = useState<AppModalId>(null);
-  const [detail, setDetail] = useState<Workout | null>(null);
+  const [detailSelection, setDetailSelection] = useState<{ workout: Workout; sourceSetId?: string } | null>(null);
+  const detail = detailSelection?.workout ?? null;
+  const setDetail = useCallback((workout: Workout | null) => setDetailSelection(workout ? { workout } : null), []);
   const [justSaved, setJustSaved] = useState<Workout | null>(null);
 
   const pending = usePendingWorkouts(
@@ -837,6 +839,11 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
       else if (deleteId) setDeleteId(null);
       else if (detail) setDetail(null);
       else if (modal && !((modal === "import" || modal === "restore") && importBusy)) setModal(null);
+      else if (view === "programs" && document.querySelector(".programs-screen > dialog[open] > .routine-editor")) {
+        // The program editor owns its close confirmation, including local child sheets.
+        const dialogs = document.querySelectorAll<HTMLDialogElement>(".programs-screen > dialog[open]");
+        dialogs.item(dialogs.length - 1)?.dispatchEvent(new Event("cancel", { cancelable: true }));
+      }
       else if (view !== "overview") go("overview");
     },
   });
@@ -906,13 +913,13 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     }
   };
 
-  const saveRoutine = async (routine: Routine) => {
+  const saveRoutine = async (routine: Routine, options?: { notify?: boolean }) => {
     const result = await productService.saveRoutine(routine);
     setProduct((p) => ({
       ...p,
       routines: [result.routine, ...p.routines.filter((r) => r.id !== result.routine.id)],
     }));
-    setToast("Программа сохранена");
+    if (options?.notify !== false) setToast("Программа сохранена");
     return result.routine;
   };
 
@@ -1060,25 +1067,21 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     if (!stillEditing) return;
     setSaving(true);
     setSaveError("");
-    if (!new WorkoutSession(draft.workout).completedWorkingSets) {
-      setSaveError("Отметь хотя бы один выполненный рабочий подход.");
-      setSaving(false);
-      return;
-    }
-    const { workout: performed, removed } = new WorkoutSession(draft.workout).withoutUnperformed();
     const manual = BackdatedWorkout.manualDuration(draft, settings.timeZone);
     const minutes = manual
-      ? draft.editing || performed.duration
-        ? performed.duration
-        : BackdatedWorkout.estimateMinutes(performed)
+      ? draft.editing || draft.workout.duration
+        ? draft.workout.duration
+        : BackdatedWorkout.estimateMinutes(draft.workout)
       : Math.max(1, Math.round(elapsedMs(draft) / 60000));
     if (manual && !draft.editing && (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440)) {
       setSaveError("Укажи длительность от 1 до 1440 минут или оставь поле пустым.");
       setSaving(false);
       return;
     }
-    const workout = new WorkoutSession(performed).completedWithDuration(minutes);
     try {
+      // Validate before trimming so a repair message uses the editor's visible row number.
+      const completed = new WorkoutSession(draft.workout).completedWithDuration(minutes);
+      const { workout, removed } = new WorkoutSession(completed).withoutUnperformed();
       let result: { workout: Workout };
       try {
         result = await api<{ workout: Workout }>("/api/workouts", "PUT", workout);
@@ -1584,7 +1587,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                       hasPrograms={product.routines.length > 0}
                       nextProgram={
                         nextSlot
-                          ? `${DAY_NAMES[calendarWeekday(nextSlot.date)]} · ${nextSlot.routine.name}`
+                          ? { label: `${DAY_NAMES[calendarWeekday(nextSlot.date)]} · ${nextSlot.routine.name}`, date: nextSlot.date }
                           : undefined
                       }
                       deloadLine={DeloadHint.line(deload, today)}
@@ -1611,7 +1614,6 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                       onOpenCoach={() => go("progress", "coach")}
                       onOpenSupplements={() => go("supplements")}
                       onHistory={() => go("history")}
-                      onQuickTool={(tool) => setModal(tool)}
                     />
                   </>
                 ) : null}
@@ -1686,6 +1688,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                         draft={draft}
                         readOnly={workoutReadOnly}
                         update={editTimedDraft}
+                        canEdit={canEditWorkout}
                         settings={settings}
                         history={workouts}
                         saving={saving}
@@ -1834,6 +1837,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                       onOpenRollingVolume={() => setModal("rp_volume")}
                       onOpenSettings={openSettings}
                       onOpenExerciseDetail={setExerciseDetail}
+                      onOpenWorkoutSource={({ workout, setId }) => setDetailSelection({ workout, sourceSetId: setId })}
                       onOpenLibraryWithMuscle={(zone, marking) => {
                         setMuscleFilter(zone);
                         setStartMarking(Boolean(marking));
@@ -1873,6 +1877,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                 {view === "friends" && (
                   <Suspense fallback={<p role="status">Открываем друзей…</p>}>
                     <FriendsScreen
+                      accountId={account.id}
                       onProfile={() => openAthlete("me")}
                       onAthlete={openAthlete}
                       workouts={workouts}
@@ -1994,6 +1999,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
               setDeload(null);
             }}
             detail={detail}
+            detailSourceSetId={detailSelection?.sourceSetId}
             setDetail={setDetail}
             setJustSaved={setJustSaved}
             deleteId={deleteId}

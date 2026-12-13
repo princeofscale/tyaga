@@ -1,4 +1,4 @@
-import { Suspense, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { Suspense, useId, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { Download, Dumbbell, RotateCcw, Shield, Sparkles } from "lucide-react";
 import { AVOID_REASON_LABELS, ExerciseAvoidStore } from "../../domain/SubstitutionPolicy";
 import {
@@ -163,23 +163,31 @@ function GymInventorySettings() {
 }
 
 function BiomechanicsProfileSettings({ accountId }: { accountId: string }) {
+  const shoulderHintId = useId();
+  const shoulderErrorId = useId();
   const [profile, setProfile] = useState<BiomechanicsProfile>(() => BiomechanicsProfileStore.read(undefined, accountId));
-  const [shoulderInput, setShoulderInput] = useState(() =>
-    profile.biacromialCm !== null ? String(profile.biacromialCm) : "",
-  );
-  const grip = BiomechanicsProfileStore.optimalBenchGripCm(profile.biacromialCm);
+  const savedInput = profile.biacromialCm === null ? "" : String(profile.biacromialCm).replace(".", ",");
+  const [shoulderInput, setShoulderInput] = useState(savedInput);
+  const [shoulderError, setShoulderError] = useState(false);
+  const [shoulderStatus, setShoulderStatus] = useState("");
+  const grip = BiomechanicsProfileStore.flatBenchGripReferenceCm(profile.biacromialCm);
 
   const toggleLongLevers = (checked: boolean) => {
-    setProfile((prev) => BiomechanicsProfileStore.save({ ...prev, longLevers: checked }, undefined, accountId));
+    setProfile(BiomechanicsProfileStore.save({ ...profile, longLevers: checked }, undefined, accountId));
   };
 
-  const updateShoulder = (raw: string) => {
-    setShoulderInput(raw);
-    const cleaned = raw.trim().replace(",", ".");
-    const parsed = cleaned === "" ? null : Number(cleaned);
-    if (parsed === null || (Number.isFinite(parsed) && parsed >= 30 && parsed <= 60)) {
-      setProfile((prev) => BiomechanicsProfileStore.save({ ...prev, biacromialCm: parsed }, undefined, accountId));
+  const saveShoulder = () => {
+    const raw = shoulderInput.trim();
+    const parsed = raw === "" ? null : Number(raw.replace(",", "."));
+    if (parsed !== null && (!/^\d{2}(?:[.,]\d)?$/.test(raw) || parsed < 30 || parsed > 60)) {
+      setShoulderError(true);
+      return;
     }
+    const next = BiomechanicsProfileStore.save({ ...profile, biacromialCm: parsed }, undefined, accountId);
+    setProfile(next);
+    setShoulderInput(next.biacromialCm === null ? "" : String(next.biacromialCm).replace(".", ","));
+    setShoulderError(false);
+    setShoulderStatus(parsed === null ? "Ширина плеч удалена." : "Ширина плеч сохранена.");
   };
 
   return (
@@ -191,32 +199,46 @@ function BiomechanicsProfileSettings({ accountId }: { accountId: string }) {
           onChange={(e) => toggleLongLevers(e.target.checked)}
         />
         <span>
-          <b>Длинные рычаги (высокий рост / эктоморф)</b>
+          <b>Учитывать длинные конечности</b>
           <small>
-            Показывает короткую 1-строчную подсказку по технике в базовых упражнениях (хват, углы, пауза в растяжении).
+            Меняет подсказки по технике и некоторые оценки в приложении. По одному росту этот режим не определяется.
           </small>
         </span>
       </label>
       {profile.longLevers ? (
         <div className="settings-inventory-row">
           <label>
-            Ширина плеч по акромионам, см (опционально)
+            Ширина плеч между костными выступами, см (необязательно)
             <input
-              type="number"
-              min="30"
-              max="60"
-              step="0.5"
+              type="text"
               inputMode="decimal"
-              placeholder="Например, 40"
+              placeholder="Например, 40,5"
               value={shoulderInput}
-              onChange={(e) => updateShoulder(e.target.value)}
+              aria-invalid={shoulderError || undefined}
+              aria-describedby={shoulderError ? `${shoulderErrorId} ${shoulderHintId}` : shoulderHintId}
+              onChange={(e) => {
+                setShoulderInput(e.target.value);
+                setShoulderError(false);
+                setShoulderStatus("");
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+                e.preventDefault();
+                if (shoulderInput !== savedInput) saveShoulder();
+              }}
             />
           </label>
-          <small className="tiny">
-            {grip
-              ? `Оптимальный хват в жиме лёжа (1,4–1,5×): ${grip.min}–${grip.max} см между указательными пальцами.`
-              : "Если указать ширину плеч (30–60 см), рассчитаю безопасный хват для жима лёжа в см."}
+          <small className="tiny" id={shoulderHintId}>
+            Допустимо 30–60 см, до одной цифры после запятой. Чтобы удалить замер, сохрани пустое поле.
           </small>
+          {shoulderError && <p className="tiny" id={shoulderErrorId} role="alert">Укажи число от 30 до 60, например 40,5.</p>}
+          <button type="button" className="button secondary" onClick={saveShoulder} disabled={shoulderInput === savedInput}>
+            Сохранить ширину плеч
+          </button>
+          {shoulderStatus && <p className="tiny" role="status">{shoulderStatus}</p>}
+          {grip !== null && <small className="tiny">
+            По сохранённому замеру: ориентир для жима лёжа на горизонтальной скамье около {grip} см между руками (1,5× ширины плеч). Это не персональная норма и не гарантия безопасности.
+          </small>}
         </div>
       ) : null}
     </section>
@@ -289,7 +311,8 @@ export interface AppModalsProps {
   onCancelDeload: () => void;
   pendingCount: number;
   detail: Workout | null;
-  setDetail: Dispatch<SetStateAction<Workout | null>>;
+  detailSourceSetId?: string;
+  setDetail: (workout: Workout | null) => void;
   setJustSaved: Dispatch<SetStateAction<Workout | null>>;
   deleteId: string | null;
   setDeleteId: Dispatch<SetStateAction<string | null>>;
@@ -349,6 +372,7 @@ export function AppModals({
   onCancelDeload,
   pendingCount,
   detail,
+  detailSourceSetId,
   setDetail,
   setJustSaved,
   deleteId,
@@ -621,6 +645,7 @@ export function AppModals({
         <Suspense fallback={<ModalFallback />}>
           <WorkoutDetailModal
             detail={detail}
+            sourceSetId={detailSourceSetId}
             history={displayed}
             settings={settings}
             account={account}

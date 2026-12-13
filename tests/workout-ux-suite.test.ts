@@ -276,6 +276,7 @@ test("WorkoutView renders card history, pinned note, collapse toggle, collapse-d
       MotionConfig,
       { reducedMotion: "user" },
       createElement(WorkoutView, {
+        canEdit: () => true,
         draft,
         update: () => {},
         settings: DEFAULT_SETTINGS,

@@ -87,6 +87,18 @@
     gap: 12px;
     min-inline-size: 0;
   }
+  .schedule-occurrence-scope {
+    display: grid;
+    gap: 10px;
+    min-inline-size: 0;
+    border-block-start: 1px solid var(--line);
+    padding-block-start: 10px;
+  }
+  .schedule-occurrence-scope h3 {
+    margin: 0;
+    color: var(--text);
+    font-size: .95rem;
+  }
   .schedule-occurrence-form p {
     margin: 0;
     overflow-wrap: anywhere;
@@ -110,9 +122,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-  }
-  .schedule-occurrence-actions:empty {
-    display: none;
   }
   .laid-subcaption {
     margin: 0;

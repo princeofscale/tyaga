@@ -11,6 +11,7 @@ import {
   CalendarDays,
   Check,
   CheckCheck,
+  ChevronDown,
   Copy,
   Download,
   Dumbbell,
@@ -46,14 +47,17 @@ import { friendsApi } from "../services/FriendsApi";
 import { CLOUD_URL, cloudState } from "../device/cloudSync";
 import { fmt } from "../lib/model";
 import { localDate } from "../lib/calendar";
-import { workingSets } from "../lib/quantity";
+import { quantity, workingSets } from "../lib/quantity";
 import { useNow } from "../lib/useNow";
 import type { Routine, Workout } from "../lib/types";
 import { useLiveRoom } from "../lib/liveRoomContext";
+import { FriendFeedSettings } from "../features/friends/FriendFeedSettings";
+import { useHiddenFriendFeed } from "../features/friends/useHiddenFriendFeed";
 import Modal from "./Modal";
 import RoomInvite from "./RoomInvite";
 import TogetherCard from "./TogetherCard";
 import "../styles/friends.css";
+import "../styles/friends-overview.css";
 
 type FriendsTab = "friends" | "together" | "programs";
 type CreateMode = "template" | "mine";
@@ -110,6 +114,7 @@ function Avatar({
 }
 
 export default function FriendsScreen({
+  accountId,
   onProfile,
   onAthlete,
   workouts = [],
@@ -124,6 +129,7 @@ export default function FriendsScreen({
   onStartRoutine,
   onOpenPrograms,
 }: {
+  accountId: string;
   onProfile: () => void;
   onAthlete: (id: string) => void;
   workouts?: Workout[];
@@ -148,6 +154,10 @@ export default function FriendsScreen({
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [code, setCode] = useState(initialCode);
+  const [inviteOpen, setInviteOpen] = useState(() => Boolean(initialCode()));
+  const inviteInput = useRef<HTMLInputElement>(null);
+  const focusInvitation = useRef(false);
+  const feedHeading = useRef<HTMLHeadingElement>(null);
   const [removing, setRemoving] = useState<Athlete | null>(null);
   const [feedFilterId, setFeedFilterId] = useState<string>("all");
   const [athleteModal, setAthleteModal] = useState<{
@@ -197,6 +207,12 @@ export default function FriendsScreen({
   useEffect(() => {
     if (roomInvite) setTab("together");
   }, [roomInvite]);
+
+  useEffect(() => {
+    if (!inviteOpen || !focusInvitation.current) return;
+    focusInvitation.current = false;
+    inviteInput.current?.focus();
+  }, [inviteOpen]);
 
   useEffect(() => {
     if (import.meta.env.MODE !== "device") return;
@@ -621,18 +637,53 @@ export default function FriendsScreen({
       return onlineDiff || a.displayName.localeCompare(b.displayName, "ru");
     });
   }, [data, presenceTime]);
+  const { hidden, setHidden } = useHiddenFriendFeed(accountId, data?.me.id);
+  const friendIds = useMemo(() => new Set(data?.friends.map((friend) => friend.id)), [data?.friends]);
+  const feedFriends = sortedFriends.filter((friend) => !hidden.has(friend.id));
+  const activeFeedFilter = friendIds.has(feedFilterId) && !hidden.has(feedFilterId) ? feedFilterId : "all";
+  const setFeedHidden = (friend: Athlete, hide: boolean) => {
+    if (!setHidden(friend.id, hide)) {
+      setError("Не удалось сохранить настройку ленты на этом устройстве");
+      return;
+    }
+    setNotice(hide ? "Тренировки друга скрыты в ленте" : "Тренировки друга снова видны в ленте");
+  };
+  useEffect(() => {
+    if (data && feedFilterId !== activeFeedFilter) setFeedFilterId(activeFeedFilter);
+  }, [data, feedFilterId, activeFeedFilter]);
   const friendWorkoutsFeed = useMemo(() => {
-    if (!data) return [];
-    const items = data.feed.filter((item) => item.athleteId !== data.me.id);
-    if (feedFilterId === "all") return items.slice(0, 15);
-    return items.filter((item) => item.athleteId === feedFilterId).slice(0, 15);
-  }, [data, feedFilterId]);
+    const items = data?.feed.filter((item) => friendIds.has(item.athleteId) && !hidden.has(item.athleteId)) ?? [];
+    if (activeFeedFilter === "all") return items.slice(0, 15);
+    return items.filter((item) => item.athleteId === activeFeedFilter).slice(0, 15);
+  }, [data?.feed, friendIds, hidden, activeFeedFilter]);
+  const trainingNow = sortedFriends.filter((friend) => FriendsService.isOnline(friend, presenceTime)).length;
+  const showInvitation = inviteOpen || data?.friends.length === 0;
+  const jumpToFeed = () => {
+    const target = feedHeading.current;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ behavior: reduced ? "instant" : "smooth", block: "start" });
+  };
 
   return (
     <div className="friends-screen friends-v2">
       <header className="screen-head friends-heading">
         <h1>Друзья</h1>
         <div className="friends-heading-actions">
+          {data && tab === "friends" && data.friends.length > 0 && (
+            <button
+              type="button"
+              className="button secondary friends-invite-toggle"
+              aria-expanded={inviteOpen}
+              aria-controls="friends-invitation"
+              onClick={() => {
+                focusInvitation.current = !inviteOpen;
+                setInviteOpen(!inviteOpen);
+              }}
+            >
+              <UserPlus size={16} aria-hidden="true" />
+              Добавить друга
+            </button>
+          )}
           <button
             type="button"
             className="icon-button"
@@ -656,7 +707,7 @@ export default function FriendsScreen({
         </div>
       </header>
 
-      <div aria-live="polite">
+      <div className={notice ? "friends-feedback" : "sr-only"} aria-live="polite">
         {notice && (
           <p className="friends-notice">
             <CheckCheck size={17} aria-hidden="true" />
@@ -711,6 +762,7 @@ export default function FriendsScreen({
               role="tab"
               tabIndex={tab === "friends" ? 0 : -1}
               aria-selected={tab === "friends"}
+              aria-controls="friends-panel-friends"
               onClick={() => setTab("friends")}
             >
               <span>Друзья</span>
@@ -722,6 +774,7 @@ export default function FriendsScreen({
               role="tab"
               tabIndex={tab === "together" ? 0 : -1}
               aria-selected={tab === "together"}
+              aria-controls="friends-panel-together"
               onClick={() => setTab("together")}
             >
               <span>Вместе</span>
@@ -733,6 +786,7 @@ export default function FriendsScreen({
               role="tab"
               tabIndex={tab === "programs" ? 0 : -1}
               aria-selected={tab === "programs"}
+              aria-controls="friends-panel-programs"
               onClick={() => setTab("programs")}
             >
               <span>Программы</span>
@@ -742,7 +796,7 @@ export default function FriendsScreen({
             </button>
           </div>
 
-          {data.requests.length > 0 && (
+          {tab === "friends" && data.requests.length > 0 && (
             <section className="friend-requests-v2" aria-label="Заявки в друзья">
               <div className="friends-block-head">
                 <h2>Заявки</h2>
@@ -809,239 +863,279 @@ export default function FriendsScreen({
             </section>
           )}
 
-          {tab === "friends" && (
-            <div className="friends-tab-body" role="tabpanel" aria-labelledby="friends-tab-friends">
-              <section className="friends-add-card" aria-label="Добавить друга">
-                <form className="friends-add-form" onSubmit={sendFriendRequest}>
-                  <label className="sr-only" htmlFor="friend-code-input">
-                    Код или ссылка друга
-                  </label>
-                  <input
-                    id="friend-code-input"
-                    value={code}
-                    onChange={(e) => setCode(e.target.value)}
-                    placeholder="Код друга (12 символов) или ссылка"
-                    autoCapitalize="characters"
-                    autoComplete="off"
-                  />
-                  <button
-                    type="submit"
-                    className="button primary"
-                    disabled={busy || !code.trim()}
-                  >
-                    <UserPlus size={16} aria-hidden="true" />
-                    Отправить заявку
-                  </button>
-                </form>
-                <div className="friends-my-code-row">
-                  <span className="my-code-label">Мой код:</span>
-                  <code className="my-code-value">
-                    {data.me.inviteCode.match(/.{1,4}/g)?.join("–")}
-                  </code>
-                  <div className="my-code-actions">
-                    <button
-                      type="button"
-                      className="icon-button"
-                      aria-label="Скопировать мой код"
-                      title="Скопировать код"
-                      onClick={() => void copyMyCode()}
-                    >
-                      <Copy size={16} aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      className="button secondary my-code-share"
-                      onClick={() => void shareInvite()}
-                    >
-                      <Share2 size={15} aria-hidden="true" />
-                      Поделиться
-                    </button>
-                  </div>
-                </div>
-                <p className="tiny">После подтверждения друзья видят, когда ты тренируешься, и выполненные упражнения в сохранённых тренировках. Заметки остаются личными.</p>
-              </section>
-
-              {!data.friends.length ? (
-                <div className="friends-empty-clean">
-                  <Users size={26} aria-hidden="true" />
-                  <p>Пока нет друзей — отправь заявку по коду выше.</p>
-                </div>
-              ) : (
-                <>
-                  <div className="friends-list-v2">
-                    {sortedFriends.map((friend) => {
-                      const online = FriendsService.isOnline(friend, presenceTime);
-                      return (
-                        <article
-                          key={friend.id}
-                          className={`friend-row-card ${online ? "is-online" : ""}`}
-                        >
-                          <div className="friend-row-main">
-                            <Avatar athlete={friend} online={online} />
-                            <div className="friend-row-info">
-                              <div className="friend-name-row">
-                                <h3>
-                                  <button className="friend-profile-link" onClick={() => onAthlete(friend.id)} type="button">
-                                    {friend.displayName}
-                                  </button>
-                                </h3>
-                                {online ? (
-                                  <span className="friend-online-pill">
-                                    <i className="friend-online-dot" aria-hidden="true" />
-                                    На тренировке
-                                  </span>
-                                ) : null}
-                              </div>
-                              {online && friend.focus && friend.focus !== "Тренируется сейчас" ? (
-                                <span className="friend-online-focus">
-                                  <Zap size={13} aria-hidden="true" />
-                                  {friend.focus}
-                                </span>
-                              ) : null}
-                              <span>
-                                <Dumbbell size={13} aria-hidden="true" />
-                                {friend.weekWorkouts} тр. за неделю
-                              </span>
-                            </div>
-                          </div>
-                          <div className="friend-card-actions">
-                            <button
-                              type="button"
-                              className="button secondary"
-                              aria-label={`Тренировки друга: ${friend.displayName}`}
-                              onClick={() => void openAthleteWorkouts(friend)}
-                            >
-                              <Eye size={14} aria-hidden="true" />
-                              Тренировки
-                            </button>
-                            <button
-                              type="button"
-                              className="button secondary"
-                              onClick={() => {
-                                setTab("together");
-                                if (!room) void createRoom();
-                              }}
-                            >
-                              <Play size={14} aria-hidden="true" />
-                              Вместе
-                            </button>
-                            <button
-                              type="button"
-                              className="button secondary"
-                              onClick={() =>
-                                openProgramModal(
-                                  shareableMine.length ? "mine" : "template",
-                                  friend.id,
-                                )
-                              }
-                            >
-                              <Share2 size={14} aria-hidden="true" />
-                              Программа
-                            </button>
-                            <button
-                              type="button"
-                              className="icon-button friend-remove-btn"
-                              aria-label={`Удалить друга: ${friend.displayName}`}
-                              title="Удалить из друзей"
-                              disabled={busy}
-                              onClick={() => setRemoving(friend)}
-                            >
-                              <Trash2 size={16} aria-hidden="true" />
-                            </button>
-                          </div>
-                        </article>
-                      );
-                    })}
-                  </div>
-
-                  <section className="friends-feed-section" aria-label="Тренировки друзей">
-                    <div className="friends-block-head">
-                      <h2>Тренировки друзей</h2>
-                      {friendWorkoutsFeed.length > 0 ? (
-                        <span className="friends-tab-count">{friendWorkoutsFeed.length}</span>
-                      ) : null}
+          <div id="friends-panel-friends" className="friends-tab-body" role="tabpanel" aria-labelledby="friends-tab-friends" hidden={tab !== "friends"}>
+            {tab === "friends" && (
+              <>
+                <section id="friends-invitation" className="friends-add-card" aria-labelledby="friends-invite-heading" hidden={!showInvitation}>
+                  <h2 id="friends-invite-heading">Добавить друга</h2>
+                  <form className="friends-add-form" onSubmit={sendFriendRequest}>
+                    <div className="friends-add-field">
+                      <label htmlFor="friend-code-input">Код или ссылка друга</label>
+                      <input
+                        id="friend-code-input"
+                        ref={inviteInput}
+                        aria-describedby="friends-invite-privacy"
+                        value={code}
+                        onChange={(e) => setCode(e.target.value)}
+                        placeholder="Например, A1B2-C3D4-E5F6"
+                        autoCapitalize="characters"
+                        autoComplete="off"
+                      />
                     </div>
-                    {sortedFriends.length > 1 && (
-                      <div className="friends-feed-filters" role="group" aria-label="Фильтр по другу">
-                        <button
-                          type="button"
-                          className={`friend-filter-chip ${feedFilterId === "all" ? "is-active" : ""}`}
-                          onClick={() => setFeedFilterId("all")}
-                        >
-                          Все
+                    <button
+                      type="submit"
+                      className="button primary"
+                      disabled={busy || !code.trim()}
+                    >
+                      <UserPlus size={16} aria-hidden="true" />
+                      Отправить заявку
+                    </button>
+                  </form>
+                  <div className="friends-my-code-row">
+                    <span className="my-code-label">Мой код:</span>
+                    <code className="my-code-value">
+                      {data.me.inviteCode.match(/.{1,4}/g)?.join("–")}
+                    </code>
+                    <div className="my-code-actions">
+                      <button
+                        type="button"
+                        className="icon-button"
+                        aria-label="Скопировать мой код"
+                        title="Скопировать код"
+                        onClick={() => void copyMyCode()}
+                      >
+                        <Copy size={16} aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        className="button secondary my-code-share"
+                        onClick={() => void shareInvite()}
+                      >
+                        <Share2 size={15} aria-hidden="true" />
+                        Поделиться
+                      </button>
+                    </div>
+                  </div>
+                  <p className="friends-invite-privacy" id="friends-invite-privacy">Друзьям видны твой статус тренировки и выполненные упражнения. Заметки остаются личными.</p>
+                </section>
+
+                {!data.friends.length ? (
+                  <div className="friends-empty-clean">
+                    <Users size={26} aria-hidden="true" />
+                    <p>Пока нет друзей — отправь заявку по коду выше.</p>
+                  </div>
+                ) : (
+                  <div className="friends-overview">
+                    <section className="friends-people" aria-labelledby="friends-people-heading">
+                      <div className="friends-overview-heading">
+                        <div>
+                          <h2 id="friends-people-heading">Мои друзья</h2>
+                          <p>Всего: {sortedFriends.length}{trainingNow > 0 ? ` · На тренировке: ${trainingNow}` : ""}</p>
+                        </div>
+                        <button className="button secondary friends-feed-jump" type="button" onClick={jumpToFeed}>
+                          К ленте <ChevronDown size={16} aria-hidden="true" />
                         </button>
-                        {sortedFriends.map((friend) => (
-                          <button
-                            key={friend.id}
-                            type="button"
-                            className={`friend-filter-chip ${feedFilterId === friend.id ? "is-active" : ""}`}
-                            onClick={() => setFeedFilterId(friend.id)}
-                          >
-                            {friend.displayName}
-                          </button>
-                        ))}
                       </div>
-                    )}
-                    {!friendWorkoutsFeed.length ? (
-                      <p className="friends-feed-empty">
-                        За последние 30 дней завершённых тренировок пока нет.
-                      </p>
-                    ) : (
-                      <div className="friends-feed-list">
-                        {friendWorkoutsFeed.map((item) => (
-                          <article key={item.id} className="friend-feed-card">
-                            <div className="friend-feed-top">
-                              <div className="friend-feed-author">
-                                <Avatar athlete={item} small />
-                                <button type="button" className="friend-profile-link friend-feed-author-name" onClick={() => onAthlete(item.athleteId)}>
-                                  {item.displayName}
+                      <div className="friends-list-v2">
+                        {sortedFriends.map((friend) => {
+                          const online = FriendsService.isOnline(friend, presenceTime);
+                          return (
+                            <article
+                              key={friend.id}
+                              className={`friend-row-card ${online ? "is-online" : ""}`}
+                            >
+                              <div className="friend-row-main">
+                                <Avatar athlete={friend} online={online} />
+                                <div className="friend-row-info">
+                                  <div className="friend-name-row">
+                                    <h3>
+                                      <button className="friend-profile-link" onClick={() => onAthlete(friend.id)} type="button">
+                                        {friend.displayName}
+                                      </button>
+                                    </h3>
+                                    {online ? (
+                                      <m.span
+                                        className="friend-online-pill"
+                                        initial={reduced ? false : { opacity: 0 }}
+                                        animate={{ opacity: 1 }}
+                                        transition={{ duration: reduced ? 0 : 0.18 }}
+                                      >
+                                        <i className="friend-online-dot" aria-hidden="true" />
+                                        На тренировке
+                                      </m.span>
+                                    ) : null}
+                                  </div>
+                                  {online && friend.focus && friend.focus !== "Тренируется сейчас" ? (
+                                    <span className="friend-online-focus">
+                                      <Zap size={13} aria-hidden="true" />
+                                      {friend.focus}
+                                    </span>
+                                  ) : null}
+                                  <span>
+                                    <Dumbbell size={13} aria-hidden="true" />
+                                    {quantity(friend.weekWorkouts, "тренировка", "тренировки", "тренировок")} за неделю
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="friend-card-actions">
+                                <button
+                                  type="button"
+                                  className="button secondary friend-card-primary"
+                                  aria-label={`Тренировки друга: ${friend.displayName}`}
+                                  onClick={() => void openAthleteWorkouts(friend)}
+                                >
+                                  <Eye size={14} aria-hidden="true" />
+                                  Тренировки
+                                </button>
+                                <button
+                                  type="button"
+                                  className="button secondary friend-card-primary"
+                                  aria-label={`Вместе: ${friend.displayName}`}
+                                  onClick={() => {
+                                    setTab("together");
+                                    if (!room) void createRoom();
+                                  }}
+                                >
+                                  <Play size={14} aria-hidden="true" />
+                                  Вместе
+                                </button>
+                                <button
+                                  type="button"
+                                  className="icon-button friend-card-utility"
+                                  aria-label={`Поделиться программой: ${friend.displayName}`}
+                                  title="Поделиться программой"
+                                  onClick={() =>
+                                    openProgramModal(
+                                      shareableMine.length ? "mine" : "template",
+                                      friend.id,
+                                    )
+                                  }
+                                >
+                                  <Share2 size={16} aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="icon-button friend-remove-btn"
+                                  aria-label={`Удалить друга: ${friend.displayName}`}
+                                  title="Удалить из друзей"
+                                  disabled={busy}
+                                  onClick={() => setRemoving(friend)}
+                                >
+                                  <Trash2 size={16} aria-hidden="true" />
                                 </button>
                               </div>
-                              <span className="friend-feed-date">
-                                {DateText.dayInYear(item.date, currentYear)}
-                              </span>
-                            </div>
-                            <h3 className="friend-feed-title">{item.name || "Тренировка"}</h3>
-                            <p className="friend-feed-stats">
-                              <span>{workingSets(item.setsCount)}</span>
-                              <span>·</span>
-                              <span>{item.duration} мин</span>
-                              <span>·</span>
-                              <span>{formatFeedVolume(item.volumeKg)}</span>
-                            </p>
-                            <div className="friend-feed-actions">
-                              <button
-                                type="button"
-                                className="button secondary"
-                                aria-label={`Упражнения: ${item.name || "Тренировка"}`}
-                                onClick={() => void openBreakdown(item)}
-                              >
-                                <Eye size={14} aria-hidden="true" />
-                                Упражнения
-                              </button>
-                              <button
-                                type="button"
-                                className={`button secondary friend-kudos-btn ${item.hasGivenKudos ? "is-given" : ""}`}
-                                aria-label={`Респект: ${item.displayName}, ${item.name || "Тренировка"}`}
-                                aria-pressed={item.hasGivenKudos}
-                                onClick={() => void toggleKudos(item)}
-                              >
-                                <Flame size={14} aria-hidden="true" />
-                                <span>Респект{item.kudosCount > 0 ? ` · ${item.kudosCount}` : ""}</span>
-                              </button>
-                            </div>
-                          </article>
-                        ))}
+                            </article>
+                          );
+                        })}
                       </div>
-                    )}
-                  </section>
-                </>
-              )}
-            </div>
-          )}
+                    </section>
 
-          {tab === "together" && (
-            <div className="friends-tab-body" role="tabpanel" aria-labelledby="friends-tab-together">
+                    <section className="friends-feed-section" aria-labelledby="friends-feed-heading">
+                      <div className="friends-overview-heading">
+                        <div>
+                          <h2 id="friends-feed-heading" ref={feedHeading} tabIndex={-1}>Тренировки друзей</h2>
+                          <p>Завершённые за последние 30 дней</p>
+                        </div>
+                        {friendWorkoutsFeed.length > 0 ? (
+                          <span className="friends-tab-count">{friendWorkoutsFeed.length}</span>
+                        ) : null}
+                      </div>
+                      <FriendFeedSettings friends={sortedFriends} hidden={hidden} onChange={setFeedHidden} />
+                      {feedFriends.length > 1 && (
+                        <div className="friends-feed-filters" role="group" aria-label="Фильтр по другу">
+                          <button
+                            type="button"
+                            className="friend-filter-chip"
+                            aria-pressed={activeFeedFilter === "all"}
+                            onClick={() => setFeedFilterId("all")}
+                          >
+                            Все
+                          </button>
+                          {feedFriends.map((friend) => (
+                            <button
+                              key={friend.id}
+                              type="button"
+                              className="friend-filter-chip"
+                              aria-pressed={activeFeedFilter === friend.id}
+                              onClick={() => setFeedFilterId(friend.id)}
+                            >
+                              {friend.displayName}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {!friendWorkoutsFeed.length ? (
+                        <p className="friends-feed-empty">
+                          {feedFriends.length === 0
+                            ? "Лента скрыта. Вернуть тренировки можно в настройках ленты."
+                            : activeFeedFilter === "all"
+                              ? "Пока нет завершённых тренировок."
+                              : "У этого друга пока нет завершённых тренировок за 30 дней."}
+                        </p>
+                      ) : (
+                        <m.div
+                          key={activeFeedFilter}
+                          className="friends-feed-list"
+                          initial={reduced ? false : { opacity: 0.65, y: 4 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: reduced ? 0 : 0.18, ease: "easeOut" }}
+                        >
+                          {friendWorkoutsFeed.map((item) => (
+                            <article key={item.id} className="friend-feed-card">
+                              <div className="friend-feed-top">
+                                <div className="friend-feed-author">
+                                  <Avatar athlete={item} small />
+                                  <button type="button" className="friend-profile-link friend-feed-author-name" onClick={() => onAthlete(item.athleteId)}>
+                                    {item.displayName}
+                                  </button>
+                                </div>
+                                <time className="friend-feed-date" dateTime={item.date}>
+                                  {DateText.dayInYear(item.date, currentYear)}
+                                </time>
+                              </div>
+                              <h3 className="friend-feed-title">{item.name || "Тренировка"}</h3>
+                              <p className="friend-feed-stats">
+                                <span>{workingSets(item.setsCount)}</span>
+                                <span>·</span>
+                                <span>{item.duration} мин</span>
+                                <span>·</span>
+                                <span>{formatFeedVolume(item.volumeKg)}</span>
+                              </p>
+                              <div className="friend-feed-actions">
+                                <button
+                                  type="button"
+                                  className="button secondary"
+                                  aria-label={`Упражнения: ${item.name || "Тренировка"}`}
+                                  onClick={() => void openBreakdown(item)}
+                                >
+                                  <Eye size={14} aria-hidden="true" />
+                                  Упражнения
+                                </button>
+                                <button
+                                  type="button"
+                                  className={`button secondary friend-kudos-btn ${item.hasGivenKudos ? "is-given" : ""}`}
+                                  aria-label={`Респект: ${item.displayName}, ${item.name || "Тренировка"}`}
+                                  aria-pressed={item.hasGivenKudos}
+                                  onClick={() => void toggleKudos(item)}
+                                >
+                                  <Flame size={14} aria-hidden="true" />
+                                  <span>Респект{item.kudosCount > 0 ? ` · ${item.kudosCount}` : ""}</span>
+                                </button>
+                              </div>
+                            </article>
+                          ))}
+                        </m.div>
+                      )}
+                    </section>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          <div id="friends-panel-together" className="friends-tab-body" role="tabpanel" aria-labelledby="friends-tab-together" hidden={tab !== "together"}>
+            {tab === "together" && (
+              <>
               {roomInvite && (
                 <RoomInvite
                   code={roomInvite}
@@ -1055,11 +1149,13 @@ export default function FriendsScreen({
                 onToast={onToast}
                 quietErrors={!!roomInvite}
               />
-            </div>
-          )}
+              </>
+            )}
+          </div>
 
-          {tab === "programs" && (
-            <div className="friends-tab-body" role="tabpanel" aria-labelledby="friends-tab-programs">
+          <div id="friends-panel-programs" className="friends-tab-body" role="tabpanel" aria-labelledby="friends-tab-programs" hidden={tab !== "programs"}>
+            {tab === "programs" && (
+              <>
               <div className="shared-programs-toolbar">
                 <button
                   type="button"
@@ -1171,8 +1267,9 @@ export default function FriendsScreen({
                   ))}
                 </div>
               )}
-            </div>
-          )}
+              </>
+            )}
+          </div>
         </>
       )}
 
@@ -1521,11 +1618,19 @@ export default function FriendsScreen({
                 disabled={busy}
                 onClick={() =>
                   void perform(
-                    `/api/friends/connections/${removing.id}`,
+                    `/api/friends/connections/${encodeURIComponent(removing.id)}`,
                     "DELETE",
                     {},
                     "Удалён из друзей",
-                    () => setRemoving(null),
+                    () => {
+                      // Скрываем отозванные данные сразу, даже если следующий GET не удаётся.
+                      setData((current) => current && ({
+                        ...current,
+                        friends: current.friends.filter((friend) => friend.id !== removing.id),
+                        feed: current.feed.filter((item) => item.athleteId !== removing.id),
+                      }));
+                      setRemoving(null);
+                    },
                   )
                 }
               >

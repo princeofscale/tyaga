@@ -593,11 +593,23 @@
     color: var(--text);
   }
 
-  .bma-panel {
+
+  .bma-panel,
+  .bma-input-box,
+  .bma-result,
+  .bma-clarify-box,
+  .bma-live-exec,
+  .bma-muscles-grid,
+  .bma-muscle-group {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    min-width: 0;
+  }
+  .bma-panel {
+    overflow-wrap: anywhere;
     gap: 14px;
   }
-
   .bma-panel.is-compact {
     padding: 12px;
     margin-bottom: 12px;
@@ -605,292 +617,164 @@
     background: var(--surface-2);
     border: 1px solid var(--accent-line);
   }
-
-  .bma-header {
-    display: grid;
-    gap: 6px;
-  }
-
-  .bma-sub {
-    margin: 0;
-    font-size: 0.8rem;
-    color: var(--muted);
-    line-height: 1.4;
-  }
-
-  .bma-input-box {
-    display: grid;
-    gap: 8px;
-  }
-
-  .bma-row {
-    display: flex;
-    gap: 8px;
-    align-items: stretch;
-  }
-
-  .bma-row input {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-
-  .bma-run-btn {
-    flex: none;
-    white-space: nowrap;
-  }
-
-  .bma-extras {
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-    align-items: center;
-  }
-
-  .bma-brand-input {
-    flex: 1 1 200px;
-    min-width: 0;
-  }
-
-  .bma-photo-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 8px 12px;
-    border-radius: var(--r-btn);
-    border: 1px dashed var(--line-strong);
-    background: var(--surface-2);
-    color: var(--text-soft);
-    font-size: 0.78rem;
-    font-weight: 600;
-    cursor: pointer;
-    min-height: 40px;
-  }
-
-  .bma-photo-btn.has-photo {
-    border-style: solid;
-    border-color: color-mix(in oklab, #22c55e 50%, var(--line));
-    color: #4ade80;
-  }
-
-  .bma-examples {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .bma-example-chip {
-    padding: 5px 10px;
-    border-radius: var(--r-pill);
-    border: 1px solid var(--line);
-    background: var(--surface-2);
-    color: var(--text-soft);
-    font-size: 0.74rem;
-    cursor: pointer;
-    text-align: left;
-  }
-
-  .bma-example-chip:hover {
-    border-color: var(--accent-line);
-    color: var(--text);
-  }
-
-  .bma-result {
-    display: grid;
-    gap: 12px;
-    padding: 13px;
-    border-radius: 14px;
-    background: var(--bg-elevated);
-    border: 1px solid var(--line);
-  }
-
-  .bma-result-head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 10px;
-    flex-wrap: wrap;
-  }
-
-  .bma-rationale {
-    margin: 4px 0 0;
-    font-size: 0.8rem;
-    color: var(--muted);
-    line-height: 1.4;
-  }
-
-  .bma-badges {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
-  }
-
-  .bma-meta-pill {
-    padding: 3px 9px;
-    border-radius: var(--r-pill);
-    background: var(--surface-2);
-    border: 1px solid var(--line);
-    font-size: 0.72rem;
-    font-weight: 700;
-    color: var(--text-soft);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .bma-meta-pill.is-source {
-    border-color: var(--accent-line);
-    color: var(--accent);
-    background: var(--accent-soft);
-  }
-
-  .bma-clarify-box {
-    display: grid;
-    gap: 8px;
-    padding: 10px 12px;
-    border-radius: 11px;
-    background: color-mix(in oklab, var(--warn) 10%, var(--surface-2));
-    border: 1px solid color-mix(in oklab, var(--warn) 40%, var(--line));
-  }
-
-  .bma-clarify-item {
-    display: grid;
-    gap: 6px;
-    font-size: 0.8rem;
-    font-weight: 600;
-  }
-
-  .bma-clarify-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .bma-clarify-chip,
-  .bma-exec-chip {
-    padding: 5px 10px;
-    border-radius: var(--r-pill);
-    border: 1px solid var(--line);
-    background: var(--surface);
-    color: var(--text);
-    font-size: 0.75rem;
-    font-weight: 600;
-    cursor: pointer;
-    min-height: 32px;
-  }
-
-  .bma-clarify-chip:hover,
-  .bma-exec-chip.is-active {
-    border-color: var(--accent-line);
-    background: var(--accent-soft);
-    color: var(--text);
-  }
-
-  .bma-live-exec {
-    display: grid;
-    gap: 6px;
-  }
-
+  .bma-header strong,
   .bma-live-label {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    font-size: 0.75rem;
-    color: var(--muted);
-    font-weight: 600;
-  }
-
-  .bma-muscles-grid {
-    display: grid;
-    gap: 9px;
-  }
-
-  .bma-muscle-group {
-    display: grid;
-    gap: 5px;
-  }
-
-  .bma-group-title {
-    font-size: 0.72rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--muted);
-  }
-
-  .bma-group-title.is-primary {
-    color: var(--accent);
-  }
-
-  .bma-group-title.is-assistant {
-    color: var(--stabilize);
-  }
-
-  .bma-tag-wrap {
-    display: flex;
-    flex-wrap: wrap;
+    font-weight: 680;
     gap: 6px;
   }
-
-  .bma-muscle-tag {
-    padding: 4px 10px;
+  .bma-header strong { margin-bottom: 6px; }
+  .bma-sub,
+  .bma-live-exec [role="status"],
+  .bma-details p,
+  .bma-diff dd {
+    margin: 0;
+    font: 450 0.84rem/1.45 var(--font-body);
+    color: var(--text-soft);
+  }
+  .bma-row,
+  .bma-extras,
+  .bma-examples,
+  .bma-result-head,
+  .bma-clarify-chips,
+  .bma-tag-wrap,
+  .bma-regions-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px;
+  }
+  .bma-row input,
+  .bma-brand-input {
+    flex: 1 1 200px;
+    min-width: 0;
+    min-height: 44px;
+  }
+  .bma-run-btn { flex: 1 0 auto; }
+  .bma-extras p { flex: 1 1 100%; }
+  .bma-example-chip,
+  .bma-photo-btn,
+  .bma-exec-chip,
+  .bma-clarify-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 44px;
+    min-width: 44px;
+    max-width: 100%;
+    padding: 7px 12px;
+    border-radius: var(--r-btn);
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
+    color: var(--text);
+    font: 620 0.83rem/1.3 var(--font-body);
+    cursor: pointer;
+  }
+  .bma-photo-btn,
+  .bma-example-chip {
+    flex: 1 1 auto;
+    font-weight: 530;
+    color: var(--text-soft);
+  }
+  .bma-photo-btn { border-style: dashed; }
+  .bma-clarify-chip { flex: 1 1 160px; }
+  .bma-exec-chip { flex: 1 1 auto; }
+  .bma-panel button:hover { border-color: var(--accent-line); }
+  .bma-exec-chip[aria-pressed="true"] {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    font-weight: 760;
+    box-shadow: inset 0 -2px var(--accent);
+  }
+  .bma-panel :is(button, summary):focus-visible {
+    outline: 2px solid var(--text);
+    outline-offset: 2px;
+  }
+  .bma-result {
+    gap: 14px;
+    padding: 14px;
+    border-radius: 16px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--line);
+  }
+  .bma-result-head { justify-content: space-between; }
+  .bma-result h3 {
+    margin: 0;
+    scroll-margin-top: 120px;
+    font: 730 1.05rem/1.28 var(--font-body);
+  }
+  .bma-meta-pill {
+    padding: 4px 9px;
     border-radius: var(--r-pill);
-    font-size: 0.78rem;
-    font-weight: 600;
+    background: var(--surface-2);
+    font-size: 0.76rem;
+    color: var(--text-soft);
+  }
+  .bma-clarify-box > span {
+    font: 580 0.76rem/1.3 var(--font-mono);
+    color: var(--text-soft);
+  }
+  .bma-live-label { font-size: 0.88rem; }
+  .bma-live-exec,
+  .bma-method {
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+  }
+  .bma-details summary {
+    cursor: pointer;
+    min-height: 44px;
+    padding-block: 12px;
+    font: 650 0.88rem/1.35 var(--font-body);
+  }
+  .bma-details p + p,
+  .bma-regions-line {
+    margin-block: 8px;
+  }
+  .bma-details strong { color: var(--text); }
+  .bma-diff { margin: 0; }
+  .bma-diff > div {
+    padding-block: 6px;
+    border-top: 1px solid var(--line-soft);
+  }
+  .bma-diff dt {
+    font-size: 0.86rem;
+    font-weight: 640;
+  }
+  .bma-diff dd { font-variant-numeric: tabular-nums; }
+  .bma-muscles-grid { gap: 12px; }
+  .bma-muscle-group { gap: 6px; }
+  .bma-group-title {
+    font-weight: 650;
+    font-size: 0.85rem;
+    color: var(--text-soft);
+  }
+  .bma-group-title.is-primary { color: var(--text); }
+  .bma-muscle-tag,
+  .bma-reg-chip {
+    padding: 5px 9px;
+    border-radius: 9px;
+    font: 540 0.81rem/1.35 var(--font-body);
     border: 1px solid var(--line);
     background: var(--surface-2);
+    color: var(--text-soft);
   }
-
   .bma-muscle-tag.is-primary {
     background: var(--accent-soft);
     border-color: var(--accent-line);
     color: var(--text);
+    font-weight: 670;
   }
-
-  .bma-muscle-tag.is-assistant {
-    background: color-mix(in oklab, var(--stabilize) 13%, var(--surface-2));
-    border-color: color-mix(in oklab, var(--stabilize) 40%, var(--line));
-    color: var(--text-soft);
-  }
-
-  .bma-muscle-tag.is-stab {
-    color: var(--muted);
-  }
-
-  .bma-foot-meta {
-    display: grid;
-    gap: 6px;
-    padding-top: 8px;
-    border-top: 1px solid var(--line-soft);
-  }
-
-  .bma-regions-line {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 5px;
-  }
-
-  .bma-reg-chip {
-    padding: 3px 8px;
-    border-radius: 8px;
-    background: var(--surface-2);
-    font-size: 0.72rem;
-    color: var(--muted);
-  }
-
-  .bma-reg-chip.is-primary {
-    color: var(--text-soft);
-    font-weight: 600;
-  }
-
-  .bma-risk-line {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 0.75rem;
-    color: var(--warn);
-  }
-
+  .bma-muscle-tag.is-stab { background: transparent; }
+  .bma-reg-chip { font-size: 0.75rem; }
+  .bma-reg-chip.is-primary { color: var(--text); }
+  .bma-apply-btn { white-space: normal; }
   @media (max-width: 520px) {
-    .bma-row {
-      flex-direction: column;
-    }
+    .bma-row input,
+    .bma-brand-input,
+    .bma-run-btn,
+    .bma-photo-btn { flex-basis: 100%; }
+    .bma-result { padding: 11px; }
   }
 }

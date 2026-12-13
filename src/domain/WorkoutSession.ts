@@ -1,5 +1,6 @@
-import { exerciseForEntry, normalizeWorkoutEntry } from "../lib/catalog";
+import { entryName, exerciseForEntry, normalizeWorkoutEntry } from "../lib/catalog";
 import { AnalyticsFacts } from "./AnalyticsFacts";
+import { SetCompleteness } from "./SetCompleteness";
 import type { Workout, WorkoutExercise } from "../lib/types";
 export class WorkoutSession {
   constructor(private workout: Workout) {}
@@ -29,8 +30,7 @@ export class WorkoutSession {
       const definition = exerciseForEntry(entry);
       const recording = definition?.recording;
       const kept = entry.sets.filter((set) => set.done || (
-        set.reps >= 1 &&
-        (recording?.type !== "duration" || set.durationSeconds !== undefined) &&
+        (recording?.type === "duration" ? SetCompleteness.validDuration(set.durationSeconds) : set.reps >= 1) &&
         (recording?.loadMode !== "assisted_bodyweight" || set.assistanceKg !== undefined)
       ));
       const trimmed = kept.length === entry.sets.length ? entry : { ...entry, sets: kept };
@@ -45,6 +45,13 @@ export class WorkoutSession {
     };
   }
   completedWithDuration(minutes: number): Workout {
+    // Don't discard a checked legacy row or send it to the offline queue; let the user repair it.
+    for (const entry of this.workout.exercises) {
+      if (exerciseForEntry(entry)?.recording.type !== "duration") continue;
+      const invalid = entry.sets.findIndex((s) => s.done && !SetCompleteness.validDuration(s.durationSeconds));
+      if (invalid !== -1)
+        throw new Error(`${entryName(entry)}, подход ${invalid + 1}: ${SetCompleteness.message("duration")}`);
+    }
     if (!this.completedWorkingSets)
       throw new Error("Отметь хотя бы один выполненный рабочий подход.");
     if (!Number.isFinite(minutes))

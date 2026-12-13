@@ -2,12 +2,12 @@ import { useDeferredValue, useEffect, useMemo, useState, type ReactNode } from "
 import {
   ArrowRight,
   ArrowUpRight,
-  Brain,
   ChevronDown,
-  ChevronRight,
+  Brain,
   Play,
-  ClipboardCheck,
   Plus,
+  ClipboardCheck,
+  LayoutList,
   Layers3,
   Dumbbell,
   CalendarDays,
@@ -17,15 +17,16 @@ import {
   Clock,
 } from "lucide-react";
 import { m, useReducedMotion } from "motion/react";
-import { MuscleReadiness } from "../domain/MuscleReadiness";
-import { PlanLine } from "../domain/PlanLine";
+import { SmartCoach } from "../domain/SmartCoach";
 import { StrengthTotal } from "../domain/StrengthTotal";
 import { PersonalRecordsCalculator } from "../domain/PersonalRecords";
+import type { DeloadPlanRecord } from "../domain/DeloadPlan";
+import { MuscleReadiness } from "../domain/MuscleReadiness";
+import { PlanLine } from "../domain/PlanLine";
+import { DateText } from "../domain/DateText";
 import { BackdatedWorkout } from "../domain/BackdatedWorkout";
 import { WorkoutFlow } from "../domain/WorkoutFlow";
-import { SmartCoach } from "../domain/SmartCoach";
 import { LaidDupPlan } from "../domain/LaidDupPlan";
-import type { DeloadPlanRecord } from "../domain/DeloadPlan";
 import { SupplementsStore, type SupplementsState } from "../domain/Supplements";
 import { elapsedMs, type Draft } from "../lib/draft";
 import { calendarWeek, dateWindowLabel, entryName, exerciseForEntry, fmt, localDate, workingSets, type Muscle, type Routine, type Settings, type Workout } from "../lib/model";
@@ -79,8 +80,6 @@ function LiveDraftChip({ draft, timeZone }: { draft: Draft; timeZone?: string })
   );
 }
 
-type QuickTool = "plate" | "orm" | "warmup";
-
 type Props = {
   timeZone?: string;
   accountId?: string;
@@ -99,7 +98,7 @@ type Props = {
   completed?: Workout;
   sources: Array<"history" | "plan">;
   hasPrograms: boolean;
-  nextProgram?: string;
+  nextProgram?: { label: string; date: string };
   deloadLine?: string | null;
   deload?: DeloadPlanRecord | null;
   load: { done: number; goal: number; totalZones?: number };
@@ -112,7 +111,6 @@ type Props = {
   onOpenCoach?: () => void;
   onOpenSupplements?: () => void;
   onHistory: () => void;
-  onQuickTool?: (tool: QuickTool) => void;
 };
 
 export default function TodayDashboard({
@@ -157,7 +155,8 @@ export default function TodayDashboard({
   const active = draft ?? plan;
   const finished = active ? undefined : completed;
   const status = draft ? "В работе" : plan ? "По программе" : finished ? "Выполнено" : hasPrograms ? "День отдыха" : "Без программы";
-  const title = active?.name ?? finished?.name ?? (hasRecent ? "Свободная тренировка" : "Первая тренировка");
+  const title = active?.name ?? finished?.name ?? (hasPrograms ? "Сегодня нет плана" : "Тренировка без плана");
+  const primaryLabel = draft ? "Продолжить тренировку" : plan ? "Начать тренировку" : finished ? "Посмотреть запись" : "Выбрать программу";
   const plannedSets = plan?.exercises.reduce(
     (sum, exercise) => sum + exercise.sets.filter((set) => !set.warmup).length,
     0,
@@ -170,6 +169,7 @@ export default function TodayDashboard({
 
   const preview = !draft && plan && plan.exercises.length > 0 ? plan.exercises : null;
   const limit = 4;
+
   const progress = load.goal ? Math.min(1, load.done / load.goal) : 0;
 
   const liveNow = useLiveClock(60_000, !nowProp);
@@ -262,7 +262,9 @@ export default function TodayDashboard({
                   </>
                   : finished
                     ? `${finished.exercises.length} упр. · ${workingSets([finished])} раб. подх.`
-                    : "Выбери упражнения и запиши подходы."}
+                    : hasPrograms
+                      ? "Расписание и следующая тренировка в программах."
+                      : "Выбери программу или добавь упражнения вручную."}
             </p>
             {draft && draftTotalSets > 0 ? (
               <div className="hero-draft-progress" aria-hidden="true">
@@ -279,31 +281,12 @@ export default function TodayDashboard({
                 className="button primary plan-start"
                 whileTap={reduceMotion ? undefined : { scale: 0.975 }}
                 transition={{ type: "spring", stiffness: 500, damping: 36 }}
-                onClick={() => (finished ? onOpenWorkout(finished) : onStart())}
+                onClick={() => finished ? onOpenWorkout(finished) : active ? onStart() : onPrograms()}
               >
-                {finished ? (
-                  <ClipboardCheck size={18} aria-hidden="true" />
-                ) : (
-                  <Play size={17} fill="currentColor" aria-hidden="true" />
-                )}
-                {draft ? "Продолжить тренировку" : finished ? "Посмотреть запись" : "Начать тренировку"}
+                {active ? <Play size={17} fill="currentColor" aria-hidden="true" /> : finished ? <ClipboardCheck size={17} aria-hidden="true" /> : <LayoutList size={17} aria-hidden="true" />}
+                {primaryLabel}
               </m.button>
-              {!draft && (plan || finished) ? (
-                <button type="button" className="text-button plan-option" onClick={onEmpty}>
-                  <Plus size={17} aria-hidden="true" /> Пустая тренировка
-                </button>
-              ) : !active && !nextProgram ? (
-                <button type="button" className="text-button plan-option" onClick={onPrograms}>
-                  К программам <ArrowUpRight size={15} aria-hidden="true" />
-                </button>
-              ) : null}
             </div>
-            {!active && nextProgram ? (
-              <button type="button" className="plan-next" onClick={onPrograms}>
-                <span><span>Следующая:</span> {nextProgram}</span>
-                <span className="plan-next-action">К программам <ChevronRight size={16} aria-hidden="true" /></span>
-              </button>
-            ) : null}
             {todayLaid ? (
               <div className={`hero-laid-strip${todayLaid.state.isCurrentDeload ? " is-deload" : ""}`}>
                 <span className="hero-laid-pill">
@@ -313,9 +296,27 @@ export default function TodayDashboard({
                 <small className="hero-laid-rir">{todayLaid.state.weekGuide.baseRir}</small>
               </div>
             ) : null}
+            {!active && nextProgram ? (
+              <p className="plan-next">
+                Следующая: {nextProgram.label} · <time dateTime={nextProgram.date}>{DateText.dayInYear(nextProgram.date, todayKey.slice(0, 4))}</time>
+              </p>
+            ) : null}
             {!draft && !finished && deloadLine ? <p className="deload-line">{deloadLine}</p> : null}
           </div>
         </section>
+
+        {!draft && (
+          <div className="today-day-actions" role="group" aria-label="Другие действия">
+            {finished && (
+              <button type="button" className="text-button plan-option" onClick={onPrograms}>
+                <LayoutList size={17} aria-hidden="true" /> К программам
+              </button>
+            )}
+            <button type="button" className="text-button plan-option" onClick={onEmpty}>
+              <Plus size={17} aria-hidden="true" /> {plan || finished ? "Пустая тренировка" : "Начать тренировку"}
+            </button>
+          </div>
+        )}
 
         {active && active.exercises.length > 0 ? (
           <section className="plan-preview" aria-labelledby="preview-title">
@@ -468,9 +469,8 @@ export default function TodayDashboard({
             {onOpenCoach ? (
               <m.button
                 type="button"
-                className="today-smart-card"
-                whileHover={reduceMotion ? undefined : { y: -2 }}
-                whileTap={reduceMotion ? undefined : { scale: 0.985 }}
+                className="today-smart-card is-coach-link"
+                whileTap={reduceMotion ? undefined : { scale: 0.99 }}
                 onClick={onOpenCoach}
               >
                 <div className="today-smart-copy">
@@ -486,6 +486,7 @@ export default function TodayDashboard({
                     ? "RIR 3–4"
                     : "К разбору"}
                 </span>
+                <ArrowUpRight size={17} aria-hidden="true" />
               </m.button>
             ) : null}
             {showSupplementsCard && supSummary && onOpenSupplements ? (

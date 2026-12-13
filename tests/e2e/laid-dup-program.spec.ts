@@ -97,6 +97,7 @@ async function fillMaxes(page: Page, m: LaidMaxes = MAXES) {
 async function startAndRead(page: Page, routineName: string, exercise: string, count = 5) {
   await openLaidPrograms(page);
   await card(page, routineName).getByRole("button", { name: "Начать", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Редактор тренировки" })).toBeVisible({ timeout: 15_000 });
   await expect(page.getByLabel(`${exercise}, подход 1, вес`, { exact: true })).toBeVisible();
   const out: string[] = [];
   for (let n = 1; n <= count; n++)
@@ -177,6 +178,8 @@ test("R10-REQ02: «Создать программу» — шесть прогр
   // карточка Лейда: до старта — старт и «Впереди»
   const lead = page.getByLabel("Программа Дэвида Лейда");
   await expect(lead).toContainText("Старт 16 нояб. · неделя 1 из 9 · волна 1");
+  await expect(lead.locator(".laid-seg.active")).toHaveCount(0);
+  await expect(lead.getByRole("group", { name: "Тренировки текущей недели" })).toHaveCount(0);
   await expect(lead.getByText("Пропущена")).toHaveCount(0);
   // состав без выдуманных чисел: у Ноги 1 подписи упражнений как у Лейда
   await expect(card(page, "Лейд · Ноги 1")).toContainText("Приседания со штангой");
@@ -380,7 +383,7 @@ test("R10-REQ03: пропущенный день не ломает следую�
   await expect(row("Ноги 1")).toContainText("Сделана 10 нояб.");
   await expect(row("Жим 1")).toContainText("Пропущена");
   await expect(row("Тяга 1")).toContainText("Пропущена");
-  await expect(row("Ноги 2")).toContainText("Впереди");
+  await expect(row("Ноги 2").locator(".laid-status")).toHaveText("Сегодня");
   await expect(row("Жим 2")).toContainText("Впереди");
   await expect(card(page, "Лейд · Жим 1")).toContainText("Пропущена");
   await expect(card(page, "Лейд · Ноги 1")).toContainText("Сделана 10 нояб.");
@@ -462,7 +465,8 @@ test("R10-REQ04: на неделе 10 расписание говорит «ци
   await setToday(page, "2027-01-11");
   await openLaidPrograms(page);
   const lead = page.getByLabel("Программа Дэвида Лейда");
-  await expect(lead).toContainText("Неделя 10 · схема недели 9 · цикл закончен — обнови максимумы");
+  await expect(lead.locator(".laid-overview-block")).toContainText("Цикл завершён");
+  await expect(lead.locator(".laid-overview-block")).toContainText("В карточках дней — схема последней недели.");
   await lead.getByRole("button", { name: "Расписание (9 нед.)", exact: true }).click();
   await expect(dialog(page)).toContainText("цикл закончен — обнови максимумы");
   await dialog(page).getByRole("button", { name: "Начать новый цикл", exact: true }).first().click();

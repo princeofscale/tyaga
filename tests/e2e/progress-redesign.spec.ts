@@ -26,6 +26,7 @@ test("Прогресс без ИИ-слопа: силовой тотал, сим
 
   // Силовой тотал: 120 + 100 + 160 = 380 кг, до вехи 400 кг ещё 20 кг
   const totalCard = page.getByRole("region", { name: "Силовой тотал" });
+  await expect(totalCard).toBeInViewport({ ratio: 0.9 });
   await expect(totalCard).toContainText("380");
   await expect(totalCard).toContainText("Веха 400 кг");
   await expect(totalCard).toContainText("ещё 20 кг");
@@ -247,4 +248,56 @@ test.describe("Часовой пояс журнала", () => {
     await expect(page.getByRole("img", { name: /Динамика:.*жим/i })).toBeVisible();
     await expect(page.getByLabel("Выбрать запись")).toContainText("10 нояб. 2026");
   });
+});
+
+for (const width of [360, 390]) {
+  test(`Прогресс на ${width}px: все разделы и начало графика видны до прокрутки`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const history = [
+      doneWorkout("Присед", "2026-11-02", [["squat", 120, 1, 1]]),
+      doneWorkout("Жим", "2026-11-09", [["bench", 100, 1, 1]]),
+    ];
+    await round01Fixture(page, { workouts: history });
+    await nav(page, "Прогресс").click();
+    const tabs = page.getByRole("tablist", { name: "Раздел прогресса" });
+    const overview = tabs.getByRole("tab", { name: "Обзор" });
+    await expect(tabs.getByRole("tab")).toHaveCount(5);
+    for (const tab of await tabs.getByRole("tab").all()) {
+      await expect(tab).toBeInViewport({ ratio: 1 });
+      const target = await tab.boundingBox();
+      expect(target!.width).toBeGreaterThanOrEqual(44);
+      expect(target!.height).toBeGreaterThanOrEqual(44);
+    }
+    const graph = page.locator(".weekly-trend-bars");
+    const [bar, navigation] = await Promise.all([graph.boundingBox(), page.getByRole("navigation", { name: "Основная навигация" }).boundingBox()]);
+    expect(navigation!.y - bar!.y, "видимый участок графика над навигацией").toBeGreaterThanOrEqual(24);
+    await expect(page.getByRole("tabpanel", { name: "Обзор" })).toBeVisible();
+    expect(await overflow(page)).toBeLessThanOrEqual(1);
+
+    await overview.focus();
+    await page.keyboard.press("End");
+    await expect(tabs.getByRole("tab", { name: "Вес тела" })).toBeFocused();
+    await expect(page.getByRole("tabpanel", { name: "Вес тела" })).toBeVisible();
+    await page.keyboard.press("ArrowLeft");
+    const zones = page.getByRole("tab", { name: "Нагрузка по зонам" });
+    await zones.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByRole("tab", { name: "Карта мышц" })).toBeFocused();
+    await expect(page.getByRole("tabpanel", { name: "Карта мышц" })).toBeVisible();
+  });
+}
+
+test("Силовой тотал открывает динамику выбранного упражнения и переводит фокус к графику", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await round01Fixture(page, { workouts: [
+    doneWorkout("Старый жим", "2026-11-02", [["bench", 90, 1, 1]]),
+    doneWorkout("Новый жим", "2026-11-09", [["bench", 100, 1, 1]]),
+    doneWorkout("Последняя тяга", "2026-11-10", [["deadlift-bar", 160, 1, 1]]),
+  ] });
+  await nav(page, "Прогресс").click();
+  await page.getByRole("button", { name: "Динамика: Жим лёжа", exact: true }).click();
+  const panel = page.getByRole("tabpanel", { name: "Сила" });
+  await expect(panel).toBeFocused();
+  await expect(panel.getByRole("heading", { name: "Динамика упражнения" })).toBeInViewport({ ratio: 1 });
+  await expect(panel.getByRole("img", { name: /Динамика:.*жим/i })).toBeVisible();
 });

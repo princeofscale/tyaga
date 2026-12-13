@@ -1,0 +1,213 @@
+@layer tokens, base, layout, components, screens, utilities;
+@layer screens {
+  dialog.modal:has(> .routine-editor) {
+    --editor-gutter: 26px;
+    --editor-pad-bottom: 26px;
+    scroll-padding-block: 68px 156px;
+  }
+  .routine-editor {
+    container: routine-editor / inline-size;
+    min-inline-size: 0;
+  }
+  .routine-editor > .routine-editor-fields {
+    gap: 14px;
+    padding-block-end: 14px;
+  }
+  .routine-editor-section-title {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 4px 8px;
+  }
+  .routine-editor-section-title :is(h3, p) {
+    margin: 0;
+    color: var(--ink);
+    font-size: .94rem;
+    font-weight: 720;
+  }
+  .routine-editor-section-title > span {
+    color: var(--muted);
+    font: 550 .74rem/1.35 var(--font-mono);
+  }
+  .routine-editor-schedule {
+    display: grid;
+    gap: 8px;
+  }
+  .routine-editor .day-picker {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(44px, 1fr));
+    gap: 6px;
+  }
+  .routine-editor .day-picker button {
+    min-block-size: 44px;
+    padding-inline: 4px;
+    text-align: center;
+  }
+  .routine-editor .routine-editor-preferences {
+    grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
+    gap: 8px;
+    align-items: end;
+  }
+  .routine-editor-preferences .select-trigger > span {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.24;
+  }
+  .routine-editor-exercises {
+    min-inline-size: 0;
+  }
+  .routine-editor .routine-editor-help {
+    margin: -7px 0 -3px;
+  }
+  .routine-editor .routine-editor-empty {
+    padding: 10px 12px;
+    border: 1px dashed var(--line-strong);
+    border-radius: 10px;
+    margin: 0;
+  }
+  .routine-editor .routine-editor-head {
+    min-inline-size: 0;
+  }
+  .routine-editor .routine-editor-head > div:first-child {
+    display: flex;
+    gap: 6px 8px;
+    align-items: baseline;
+  }
+  .routine-editor .routine-editor-head .eyebrow {
+    flex: none;
+  }
+  .routine-editor .routine-editor-head h3 {
+    margin: 0;
+  }
+  .routine-editor .routine-order-controls > button {
+    display: inline-grid;
+    place-items: center;
+    inline-size: 44px;
+    block-size: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+  }
+  .routine-editor .routine-editor-footer {
+    display: grid;
+    position: sticky;
+    z-index: 3;
+    inset-block-end: calc(-1 * var(--editor-pad-bottom));
+    margin: 0 calc(-1 * var(--editor-gutter)) calc(-1 * var(--editor-pad-bottom));
+    padding: 8px var(--editor-gutter) max(10px, var(--sab));
+    gap: 7px;
+    border-block-start: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .routine-editor-footer > p {
+    margin: 0;
+    font-size: .8rem;
+    color: var(--muted);
+  }
+  .routine-editor-footer > p.is-dirty {
+    color: var(--ink);
+  }
+  .routine-editor-footer > p.is-dirty::before {
+    content: "";
+    background: var(--accent);
+    width: 7px;
+    height: 7px;
+    display: inline-block;
+    border-radius: 50%;
+    margin-inline-end: 7px;
+  }
+  .routine-editor-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .routine-editor-actions > .button {
+    min-inline-size: 0;
+    min-block-size: 44px;
+    padding: 6px 8px;
+    gap: 5px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: center;
+    font-size: .875rem;
+    line-height: 1.25;
+  }
+  .routine-editor-actions > .button svg {
+    flex: none;
+  }
+  .routine-editor-undo {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    min-inline-size: 0;
+    padding: 4px 6px 4px 9px;
+    border: 1px solid var(--accent-line);
+    border-radius: 8px;
+    background: var(--accent-soft);
+    color: var(--ink);
+    overflow-wrap: anywhere;
+    font-size: .8rem;
+  }
+  .routine-editor-undo > button {
+    flex: none;
+    min-block-size: 44px;
+    padding-inline: 8px;
+    border-radius: 6px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .routine-editor-undo > button:not(:disabled):hover {
+    background: var(--line-soft);
+  }
+  .routine-editor :is(button, input, textarea, h3):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  @container routine-editor (max-width: 520px) {
+    .routine-editor .routine-editor-head {
+      align-items: stretch;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .routine-editor .routine-order-controls {
+      justify-content: flex-end;
+    }
+  }
+  @container routine-editor (max-width: 344px) {
+    .routine-editor .day-picker {
+      grid-template-columns: repeat(4, minmax(44px, 1fr));
+    }
+    .routine-editor-preferences label {
+      font-size: .79rem;
+      gap: 5px;
+    }
+    .routine-editor-preferences .select-trigger {
+      font-size: .83rem;
+      padding-inline: 8px;
+      gap: 4px;
+    }
+  }
+  @media (max-width: 760px) {
+    dialog.modal:has(> .routine-editor) {
+      --editor-gutter: 16px;
+      --editor-pad-bottom: calc(16px + var(--sab));
+      scroll-padding-block: 62px calc(164px + var(--sab));
+    }
+    dialog.modal:has(> .routine-editor) > .modal-head h2 {
+      font-size: clamp(1.16rem, 4.7vw, 1.62rem);
+      line-height: 1.2;
+    }
+  }
+  @media (max-width: 640px) {
+    dialog.modal:has(> .routine-editor) {
+      --editor-gutter: 18px;
+      --editor-pad-bottom: calc(22px + var(--sab));
+    }
+    dialog.modal:has(> .routine-editor) > .modal-head {
+      padding-block-end: 8px;
+      margin-block-end: 12px;
+    }
+  }
+}

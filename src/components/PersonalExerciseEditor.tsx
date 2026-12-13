@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { Exercise, Equipment, MuscleRole, RecordingSpec } from "../lib/types";
 import { MUSCLES, EXERCISES, exerciseById } from "../lib/model";
 import { productService } from "../services/ProductService";
@@ -23,6 +23,7 @@ export default function PersonalExerciseEditor({
   const [name, setName] = useState(exercise?.name ?? initialName ?? "");
   const [aliases, setAliases] = useState(exercise?.aliases?.join("; ") ?? "");
   const [notes, setNotes] = useState(exercise?.tip ?? "");
+  const generatedNotes = useRef<string | null>(null);
   const [equipment, setEquipment] = useState<Equipment>(
     exercise?.equipment ?? "gym",
   );
@@ -204,14 +205,14 @@ export default function PersonalExerciseEditor({
             accountId={accountId}
             compact
             initialQuery={name}
-            onApplyToExercise={({ zones: inferredZones, muscleRoles: inferredRoles, rationale, unilateral: isUni, equipment: eq, loadMode: lm }) => {
+            onApplyToExercise={({ zones: inferredZones, muscleRoles: inferredRoles, rationale }) => {
               setZones(inferredZones);
               setMuscleRoles(inferredRoles);
               setBasedOn("");
-              setUnilateral(isUni);
-              setEquipment(eq);
-              setLoadMode(lm);
-              if (!notes.trim()) setNotes(rationale);
+              if (!notes.trim() || notes === generatedNotes.current) {
+                generatedNotes.current = rationale;
+                setNotes(rationale);
+              }
             }}
           />
           {type === "reps" && (
@@ -256,7 +257,7 @@ export default function PersonalExerciseEditor({
             rows={3}
             maxLength={6000}
             value={notes}
-            onChange={(e) => setNotes(e.target.value)}
+            onChange={(e) => { generatedNotes.current = null; setNotes(e.target.value); }}
             placeholder="Хват, положение сиденья, амплитуда, как считаешь повторы…"
           />
         </label>

@@ -1,6 +1,8 @@
-import { Copy, Eye, Pencil, Play, Trash2 } from "lucide-react";
+import { CalendarDays, Copy, Eye, Pencil, Play, Trash2 } from "lucide-react";
 import { m, useReducedMotion } from "motion/react";
 import { LaidDupPlan } from "../domain/LaidDupPlan";
+import { type ScheduledTraining } from "../domain/TrainingCalendar";
+import { programDateLabel } from "../features/programs/programDates";
 import { PlanLine } from "../domain/PlanLine";
 import { DAY_NAMES, TrainingProgram, weightSourceSummary } from "../domain/TrainingProgram";
 import { entryName, exerciseForEntry, fmt } from "../lib/model";
@@ -14,6 +16,8 @@ type Props = {
   timeZone: string;
   today: string;
   deload: boolean;
+  dueToday?: boolean;
+  nextSlot?: ScheduledTraining;
   onStart: () => void;
   onPreview?: () => void;
   onEdit: () => void;
@@ -21,7 +25,7 @@ type Props = {
   onDelete: () => void;
 };
 
-export default function ProgramRoutineCard({ routine, workouts, timeZone, today, deload, onStart, onPreview, onEdit, onCopy, onDelete }: Props) {
+export default function ProgramRoutineCard({ routine, workouts, timeZone, today, deload, dueToday, nextSlot, onStart, onPreview, onEdit, onCopy, onDelete }: Props) {
   const reduceMotion = useReducedMotion();
   const program = new TrainingProgram(routine);
   const periodization = LaidDupPlan.periodizationOf(routine);
@@ -33,31 +37,46 @@ export default function ProgramRoutineCard({ routine, workouts, timeZone, today,
       periodization.version,
     );
   const days = routine.days.length ? routine.days.map((day) => DAY_NAMES[day]).join(" · ") : "Без расписания";
-  const remaining = routine.exercises.length - 4;
+  const visibleExercises = 3;
+  const remaining = routine.exercises.length - visibleExercises;
   return (
     <m.article
-      className="routine-card"
+      className={`routine-card${dueToday ? " is-today" : ""}`}
       layout={reduceMotion ? false : "position"}
       transition={{ layout: { type: "spring", stiffness: 420, damping: 38 } }}
     >
       <header className="routine-card-top">
         <div>
-          <p className="routine-days">{days}</p>
           <h3>{routine.name}</h3>
         </div>
-        <button type="button" className="icon-button" aria-label={`Редактировать программу ${routine.name}`} onClick={onEdit}>
-          <Pencil size={17} aria-hidden="true" />
+        <button type="button" className="icon-button routine-edit" aria-label={`Редактировать программу ${routine.name}`} onClick={onEdit}>
+          <Pencil size={16} aria-hidden="true" />
+          <span aria-hidden="true">Править</span>
         </button>
       </header>
+      <div className="routine-schedule">
+        {nextSlot ? (
+          <p className="routine-next">
+            <CalendarDays size={14} aria-hidden="true" />
+            <strong>{dueToday ? "Сегодня" : "По плану"}</strong>
+            <time dateTime={nextSlot.date}>{programDateLabel(nextSlot.date, today)}</time>
+            {nextSlot.originalDate !== nextSlot.date ? <span>· перенос с <time dateTime={nextSlot.originalDate}>{programDateLabel(nextSlot.originalDate, today)}</time></span> : null}
+          </p>
+        ) : null}
+        <p className="routine-days">
+          <span>{nextSlot && routine.days.length ? `Обычно: ${days}` : days}</span>
+          {dueToday && !nextSlot ? <strong>Сегодня</strong> : null}
+        </p>
+      </div>
       <p className="routine-summary">
         {quantity(routine.exercises.length, "упражнение", "упражнения", "упражнений")}
         {" · "}{quantity(program.workingSets, "рабочий подход", "рабочих подхода", "рабочих подходов")}
       </p>
-      {periodization ? <LaidRoutineLine routine={routine} workouts={workouts} today={today} /> : null}
+      {periodization ? <LaidRoutineLine routine={routine} workouts={workouts} today={today} dueToday={dueToday} /> : null}
       {deload ? <p className="routine-deload">Разгрузочная неделя · половина подходов, 70% веса</p> : null}
       {routine.exercises.length ? (
         <ul className="routine-exercise-names" role="list" aria-label="Упражнения программы">
-          {routine.exercises.slice(0, 4).map((entry, index) => (
+          {routine.exercises.slice(0, visibleExercises).map((entry, index) => (
             <li key={`${entry.exerciseId}:${index}`}>
               <span>{entryName(entry)}</span>
               {entry.exerciseId !== laidLift && exerciseForEntry(entry)?.recording.type !== "duration" ? <b>{PlanLine.sets(entry)}</b> : null}

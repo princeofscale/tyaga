@@ -1,0 +1,165 @@
+@layer screens {
+  .laid-active-cycle {
+    gap: clamp(11px, 2cqi, 16px);
+  }
+
+  .laid-active-cycle .laid-overview-block {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px 18px;
+    padding: clamp(10px, 1.8cqi, 15px);
+  }
+
+  .laid-active-cycle .laid-cycle-main,
+  .laid-active-cycle .laid-cycle-track {
+    display: grid;
+    min-inline-size: 0;
+    gap: 7px;
+  }
+
+  .laid-active-cycle .laid-cycle-state,
+  .laid-active-cycle .laid-cycle-readings {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+  }
+
+  .laid-card.laid-active-cycle .laid-week {
+    margin: 0;
+    color: var(--text);
+    font-size: clamp(0.9rem, 0.85rem + 0.3cqi, 1.03rem);
+    line-height: 1.35;
+    font-weight: 720;
+  }
+
+  .laid-card.laid-active-cycle .laid-phase-badge {
+    flex: 0 1 auto;
+    max-inline-size: 100%;
+    padding: 2px 8px;
+    background: var(--surface);
+    color: var(--text-soft);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .laid-active-cycle .laid-cycle-explainer,
+  .laid-active-cycle .laid-cycle-rest,
+  .laid-active-cycle .laid-day-calendar-note {
+    margin: 0;
+    color: var(--text-soft);
+    font-size: 0.77rem;
+    line-height: 1.42;
+  }
+
+  .laid-active-cycle .laid-cycle-rest,
+  .laid-active-cycle .laid-day-calendar-note {
+    color: var(--muted);
+  }
+
+  .laid-active-cycle .laid-progress-segments {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    align-items: center;
+    gap: clamp(3px, 0.9cqi, 6px);
+  }
+
+  .laid-active-cycle .laid-seg {
+    block-size: 6px;
+    border-radius: 3px;
+  }
+
+  .laid-active-cycle .laid-seg.past {
+    background: var(--line-strong);
+  }
+
+  .laid-active-cycle .laid-seg.is-deload {
+    border: 1px dashed var(--over);
+    background: var(--surface);
+  }
+
+  .laid-active-cycle .laid-seg.active {
+    block-size: 10px;
+    background: var(--accent);
+    box-shadow: none;
+  }
+
+  .laid-active-cycle .laid-seg.active.is-deload {
+    border-color: var(--over);
+    background: var(--over);
+  }
+
+  .laid-active-cycle .laid-cycle-tally {
+    justify-content: flex-start;
+  }
+
+  .laid-active-cycle .laid-cycle-maxes-heading {
+    margin: 0 0 6px;
+    font-size: 0.82rem;
+    font-weight: 650;
+    color: var(--text-soft);
+  }
+
+  .laid-active-cycle .laid-week-guide-disclosure {
+    padding-block-start: 4px;
+  }
+
+  .laid-active-cycle .laid-week-guide-summary {
+    border-radius: 8px;
+  }
+
+  .laid-active-cycle .laid-actions-main .button {
+    min-inline-size: 44px;
+    padding-inline: 8px;
+    gap: 6px;
+    text-wrap: balance;
+  }
+
+  .laid-active-cycle .laid-actions-main svg {
+    flex: none;
+  }
+
+  .laid-active-cycle :is(button, summary):focus-visible {
+    outline: 2px solid var(--accent-hover, var(--accent));
+    outline-offset: 3px;
+  }
+
+  @container laid-card (12.5rem <= width < 26rem) {
+    .laid-active-cycle .laid-actions-main {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @container laid-card (min-width: 39rem) {
+    .laid-active-cycle .laid-overview-block {
+      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    }
+
+    .laid-active-cycle .laid-week-guide-disclosure {
+      padding: 0 0 0 16px;
+      border-block-start: 0;
+      border-inline-start: 1px solid var(--line);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .laid-active-cycle .laid-disclosure-chevron {
+      transition: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .laid-active-cycle .laid-seg {
+      border: 1px solid GrayText;
+    }
+    .laid-active-cycle .laid-seg.active {
+      background: Highlight;
+      border-color: Highlight;
+      forced-color-adjust: none;
+    }
+    .laid-active-cycle .laid-seg.is-deload:not(.active) {
+      border: 1px dashed CanvasText;
+    }
+  }
+}

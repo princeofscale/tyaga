@@ -1,0 +1,340 @@
+@layer screens {
+  .page-content[data-view="progress"] > :is(.progress-tabs, .progress-stage) {
+    margin-block-start: 12px;
+  }
+  .tabs.progress-tabs {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    min-inline-size: 0;
+    gap: 4px;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+  }
+  .tabs.progress-tabs > button {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-inline-size: 44px;
+    min-block-size: 44px;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--muted);
+    font: 660 .84rem/1.16 var(--font-body);
+    white-space: normal;
+  }
+  .tabs.progress-tabs > button:hover,
+  .tabs.progress-tabs > button[aria-selected="true"] {
+    color: var(--text);
+  }
+  .tabs.progress-tabs > button:focus-visible,
+  .progress-tabpanel:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .progress-tab-pill {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    border: 1px solid var(--accent-line);
+    background: color-mix(in oklab, var(--accent) 10%, var(--surface-2));
+    pointer-events: none;
+  }
+  .progress-tab-icon,
+  .progress-tab-label {
+    position: relative;
+    flex: none;
+    pointer-events: none;
+  }
+  .tabs.progress-tabs > button[aria-selected="true"] .progress-tab-icon {
+    color: var(--accent-hover);
+  }
+  .progress-stage,
+  .progress-tabpanel {
+    min-inline-size: 0;
+  }
+  .progress-tabpanel {
+    scroll-margin-block-start: 76px;
+  }
+  .progress-tabpanel > .week-selector {
+    margin-block: 12px;
+  }
+  .progress-tabpanel [role="tabpanel"] > * + * {
+    margin-block-start: 16px;
+  }
+
+  .progress-overview {
+    gap: 14px;
+  }
+  .progress-overview .progress-summary {
+    gap: 12px;
+    padding: clamp(12px, 2.1vw, 22px);
+    border-radius: var(--r-card);
+    background: linear-gradient(126deg, var(--surface-2), var(--surface) 68%);
+  }
+  .progress-overview .progress-summary-head {
+    align-items: center;
+    gap: 8px 16px;
+  }
+  .progress-overview .progress-summary h2 {
+    font-size: clamp(1.05rem, 1.7vw, 1.28rem);
+    letter-spacing: -.025em;
+  }
+  .progress-summary .progress-periods {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(44px, auto);
+    gap: 3px;
+    padding: 3px;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: var(--bg-elevated);
+  }
+  .progress-summary .progress-periods .tel-pill-btn,
+  .progress-activity .weekly-trend-metrics .tel-pill-btn {
+    padding: 5px 8px;
+    min-block-size: 44px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-soft);
+    line-height: 1.2;
+  }
+  .progress-summary .progress-periods .tel-pill-btn[aria-pressed="true"],
+  .progress-activity .weekly-trend-metrics .tel-pill-btn[aria-pressed="true"] {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+    color: var(--text);
+  }
+  .progress-period-short {
+    display: none;
+  }
+  .progress-summary .progress-metrics {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1px;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: var(--line);
+  }
+  .progress-summary .progress-metrics > div {
+    padding: 9px 11px;
+    border-radius: 0;
+    background: var(--surface);
+    overflow-wrap: normal;
+  }
+  .progress-summary .progress-metrics dd:not(.progress-caption) {
+    margin: 3px 0 2px;
+    font-size: clamp(1.32rem, 2.9vw, 1.85rem);
+  }
+  .progress-summary .progress-metrics .progress-caption {
+    font-size: .73rem;
+    line-height: 1.35;
+  }
+  .progress-summary .progress-period-compare {
+    margin: 0;
+    background: transparent;
+  }
+  .progress-summary .progress-period-compare > summary {
+    display: grid;
+    grid-template-columns: .55em minmax(0, 1fr);
+    padding: 7px 11px;
+    gap: 10px;
+    font-size: .85rem;
+    line-height: 1.3;
+  }
+
+  .progress-overview-main {
+    display: grid;
+    gap: 14px;
+    align-items: start;
+    min-inline-size: 0;
+  }
+  .progress-activity {
+    min-inline-size: 0;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: var(--r-card);
+    background: var(--surface);
+  }
+  .progress-activity .weekly-trend {
+    min-inline-size: 0;
+    margin: 0;
+    padding: clamp(12px, 2vw, 18px);
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .progress-activity .weekly-trend-head {
+    display: flex;
+    gap: 3px 10px;
+    margin-block-end: 8px;
+  }
+  .progress-activity .weekly-trend-metrics {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 3px;
+    margin-block-end: 6px;
+    padding: 3px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--bg-elevated);
+  }
+  .progress-activity .weekly-trend-metrics .tel-pill-btn {
+    min-inline-size: 44px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: .78rem;
+  }
+  .progress-activity .weekly-trend-bars {
+    gap: var(--trend-gap, clamp(2px, 1vw, 10px));
+    background: repeating-linear-gradient(to top, transparent 0 calc(25% - 1px), var(--line-soft) calc(25% - 1px) 25%);
+  }
+  .progress-activity .weekly-trend-bars i {
+    border-radius: 5px 5px 0 0;
+    background: color-mix(in oklab, var(--accent) 32%, var(--line-strong));
+  }
+  .progress-activity .weekly-trend-bars i.empty {
+    background: var(--line-strong);
+  }
+  .progress-activity .weekly-trend-bars i.is-selected {
+    background: var(--accent);
+    outline: 0;
+    box-shadow: inset 0 0 0 1px var(--accent-hover);
+  }
+  .progress-activity .weekly-trend-bars i.is-selected.empty {
+    background: var(--accent-hover);
+  }
+  .progress-activity .weekly-trend-detail {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+  }
+  .progress-activity .weekly-trend-detail output {
+    min-inline-size: 0;
+    padding-block: 2px;
+    line-height: 1.35;
+  }
+  .progress-activity .pulse-strip {
+    grid-template-columns: 1fr;
+    gap: 5px;
+    margin: 0;
+    padding: 10px clamp(12px, 2vw, 18px) 12px;
+    border: 0;
+    border-block-start: 1px solid var(--line);
+    border-radius: 0;
+    background: var(--bg-elevated);
+  }
+  .progress-activity .pulse-strip h2 {
+    font-size: .88rem;
+  }
+  .progress-activity .pulse-days {
+    max-inline-size: none;
+  }
+  .progress-activity .pulse-day,
+  .progress-activity .pulse-day dd {
+    gap: 3px;
+  }
+  .progress-activity .pulse-day-track {
+    block-size: 28px;
+  }
+  .progress-overview .progress-analysis-accordion {
+    gap: 6px;
+  }
+  .progress-analysis-accordion .progress-disclosure > summary {
+    display: grid;
+    grid-template-columns: .55em minmax(0, 1fr) auto;
+    gap: 5px 10px;
+    min-block-size: 44px;
+    padding: 8px 12px;
+    font-size: .9rem;
+  }
+  .progress-analysis-accordion .progress-disclosure > summary > small {
+    max-inline-size: 23ch;
+  }
+
+  @media (min-width: 1150px) {
+    .progress-overview-main:has(.progress-activity) {
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    }
+    .progress-overview-main:has(.progress-activity) .total-lifts-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .progress-overview-main:has(.progress-activity) .total-sim-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 600px) {
+    .page-content[data-view="progress"] {
+      padding-block-start: calc(14px + var(--sat));
+    }
+    .progress-overview .progress-summary {
+      gap: 9px;
+    }
+    .progress-summary .progress-metrics > div {
+      padding-block: 7px;
+    }
+    .progress-activity .weekly-trend-head h2 {
+      font-size: .99rem;
+    }
+    .progress-activity .weekly-trend-head > span {
+      font-size: .68rem;
+    }
+    .progress-activity .weekly-trend-bars {
+      block-size: 84px;
+    }
+    .tabs.progress-tabs > button {
+      flex-direction: column;
+      gap: 4px;
+      padding-inline: 2px;
+      font-size: clamp(.67rem, 2.9vw, .78rem);
+    }
+    .progress-summary .progress-periods {
+      inline-size: 100%;
+      grid-auto-flow: row;
+      grid-template-columns: repeat(6, minmax(44px, 1fr));
+    }
+    .progress-summary .progress-periods .tel-pill-btn {
+      min-inline-size: 44px;
+      padding-inline: 1px;
+      font-size: .67rem;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .progress-period-short {
+      display: inline;
+    }
+    .progress-period-long {
+      display: none;
+    }
+    .progress-summary .progress-metrics {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .progress-analysis-accordion .progress-disclosure > summary {
+      grid-template-columns: .55em minmax(0, 1fr);
+    }
+    .progress-analysis-accordion .progress-disclosure > summary > small {
+      grid-column: 2;
+      margin-inline-start: 0;
+      max-inline-size: none;
+    }
+  }
+  @media (max-width: 350px) {
+    .progress-summary .progress-periods {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .progress-activity .weekly-trend-bars i {
+      transition: none;
+    }
+  }
+}

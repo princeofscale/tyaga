@@ -535,6 +535,10 @@
     align-items: center;
   }
 
+  .wl-body.is-unmeasured {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .wl-radar-wrap {
     display: grid;
     justify-items: center;
@@ -596,8 +600,8 @@
     fill: var(--warn);
   }
 
-  .wl-radar-node.is-missing .wl-radar-dot {
-    fill: var(--faint);
+  .wl-radar-node.is-missing .wl-radar-label {
+    fill: var(--muted);
   }
 
   .wl-radar-label {
@@ -688,9 +692,80 @@
     color: var(--text);
   }
 
-  .wl-e1rm-pair {
-    margin-left: auto;
-    color: var(--text-soft);
+  .wl-period,
+  .wl-method p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.82rem;
+    line-height: 1.45;
+  }
+
+  .wl-method summary {
+    color: var(--text);
+    font-weight: 650;
+    cursor: pointer;
+    min-block-size: 44px;
+    align-content: center;
+  }
+
+  .wl-method p + p {
+    margin-block-start: 0.55rem;
+  }
+
+  .wl-evidence {
+    display: grid;
+    gap: 7px;
+    margin: 0;
+  }
+
+  .wl-evidence > div {
+    padding: 8px 0;
+    border-block-start: 1px solid var(--line);
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .wl-evidence dt {
+    color: var(--muted);
+    font-weight: 650;
+    font-size: 0.78rem;
+  }
+
+  .wl-evidence dd {
+    margin: 2px 0 0;
+    font-size: 0.85rem;
+    line-height: 1.4;
+  }
+
+  .wl-evidence dd.wl-evidence-note {
+    color: var(--muted);
+    font-size: 0.78rem;
+  }
+
+  .wl-source-button {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    background: none;
+    color: var(--text);
+    border: 0;
+    padding: 4px 0;
+    min-block-size: 44px;
+    text-align: start;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+
+  .wl-source-button svg {
+    flex: none;
+  }
+
+  .wl-axis-gap {
+    grid-column: 1 / -1;
+    color: var(--muted);
+    line-height: 1.4;
+    overflow-wrap: anywhere;
   }
 
   .wl-focus-diag,
@@ -738,7 +813,7 @@
   .wl-axis-row {
     width: 100%;
     display: grid;
-    grid-template-columns: 96px minmax(0, 1fr) 42px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) minmax(48px, auto);
     align-items: center;
     gap: 10px;
     padding: 7px 10px;
@@ -749,7 +824,7 @@
     cursor: pointer;
     font-size: 0.8rem;
     text-align: left;
-    min-height: 36px;
+    min-height: 44px;
     transition: border-color 140ms ease, background 140ms ease;
   }
 
@@ -809,11 +884,19 @@
     }
 
     .wl-body {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
 
-    .wl-e1rm-pair {
-      margin-left: 0;
+    .wl-axis-row {
+      grid-template-columns: minmax(0, 1fr) max-content;
+    }
+
+    .wl-axis-name {
+      white-space: normal;
+    }
+
+    .wl-axis-bar {
+      display: none;
     }
   }
 }

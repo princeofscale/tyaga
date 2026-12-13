@@ -15,16 +15,27 @@ function memoryStorage() {
   };
 }
 
-test("BiomechanicsProfileStore persists longLevers and calculates 1.4-1.5x bench grip", () => {
+test("BiomechanicsProfileStore persists longLevers and only gives the measured reference to flat bench", () => {
   const store = memoryStorage();
   assert.deepEqual(BiomechanicsProfileStore.read(store), DEFAULT_BIOMECHANICS_PROFILE);
 
   const saved = BiomechanicsProfileStore.save({ longLevers: true, biacromialCm: 40 }, store);
   assert.deepEqual(saved, { longLevers: true, biacromialCm: 40 });
-  assert.deepEqual(BiomechanicsProfileStore.optimalBenchGripCm(40), { min: 56, max: 60 });
+  assert.equal(BiomechanicsProfileStore.flatBenchGripReferenceCm(40), 60);
+  assert.equal(BiomechanicsProfileStore.flatBenchGripReferenceCm(40.5), 61);
+  assert.equal(BiomechanicsProfileStore.flatBenchGripReferenceCm(30), 45);
+  assert.equal(BiomechanicsProfileStore.flatBenchGripReferenceCm(60), 90);
+  for (const invalid of [29.9, 60.1, null, NaN, Infinity]) {
+    assert.equal(BiomechanicsProfileStore.flatBenchGripReferenceCm(invalid), null);
+  }
 
   const benchCue = BiomechanicsProfileStore.techniqueCue(exerciseById("bench"), saved);
-  assert.ok(benchCue && benchCue.includes("56–60 см"));
+  assert.match(benchCue ?? "", /Ориентир хвата: около 60 см/);
+  assert.doesNotMatch(BiomechanicsProfileStore.techniqueCue(exerciseById("incline-bar"), saved) ?? "", /60 см/);
+  assert.match(BiomechanicsProfileStore.techniqueCue(exerciseById("bench"), {
+    longLevers: true,
+    biacromialCm: null,
+  }) ?? "", /не персональная норма/);
 
   const squatCue = BiomechanicsProfileStore.techniqueCue(exerciseById("squat"), saved);
   assert.ok(squatCue && squatCue.includes("25°"));

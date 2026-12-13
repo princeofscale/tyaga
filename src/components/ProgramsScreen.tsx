@@ -1,6 +1,6 @@
 import { m, useReducedMotion } from "motion/react";
 import { Suspense, useState, useEffect, useMemo, useRef } from "react";
-import { ArrowLeftRight, ChevronRight, Play, Plus, Save, Trash2 } from "lucide-react";
+import { ArrowLeftRight, ArrowDown, ArrowUp, ChevronDown, Play, Plus, Save, Search, Trash2 } from "lucide-react";
 import { TrainingProgram, DAY_NAMES } from "../domain/TrainingProgram";
 import { targetVolumeRoles } from "../domain/TargetVolumeRoles";
 import { PlanLine } from "../domain/PlanLine";
@@ -25,6 +25,7 @@ import { ClearableNumberInput } from "./ClearableNumberInput";
 import { ExerciseLibrary } from "./chunks";
 import { DeloadPlan, type DeloadPlanRecord } from "../domain/DeloadPlan";
 import { dateLabel } from "../lib/calendar";
+import { quantity } from "../lib/quantity";
 import { LaidDupPlan, type LaidVersion } from "../domain/LaidDupPlan";
 import { inferEnergyAndBodyweight } from "../domain/SmartCoach";
 import { useLaidCycleActions } from "../features/programs/useLaidCycleActions";
@@ -33,8 +34,12 @@ import LaidDupModal from "./LaidDupModal";
 import { LaidDupCard, LaidDupSchedule, LaidSubstitutionsModal, LaidWeekScheduleModal } from "./LaidDupPanel";
 import ScheduleOccurrenceModal from "./ScheduleOccurrenceModal";
 import ProgramRoutineCard from "./ProgramRoutineCard";
-import ProgramWeek from "./ProgramWeek";
+import ProgramWeek, { type ProgramWeekNavigation } from "./ProgramWeek";
+import ProgramsOverview from "./ProgramsOverview";
+import ProgramStarterCatalog, { type ProgramTemplateId } from "./ProgramStarterCatalog";
 import "../styles/programs.css";
+import "../styles/programs/overview-and-library.css";
+import "../styles/programs/routine-editor.css";
 
 type Props = {
   routines: Routine[];
@@ -46,7 +51,7 @@ type Props = {
   personal: Exercise[];
   favorites: string[];
   onFavorite: (id: string) => void;
-  onSave: (r: Routine) => Promise<Routine>;
+  onSave: (r: Routine, options?: { notify?: boolean }) => Promise<Routine>;
   onDelete: (r: Routine) => Promise<void>;
   onDeleteMany?: (routines: Routine[]) => Promise<void>;
   onReplaceRoutines?: (toDelete: Routine[], toCreate: Routine[]) => Promise<void>;
@@ -58,16 +63,37 @@ type Props = {
   initial?: Routine | null;
   onInitialUsed?: () => void;
 };
+type OccurrenceDestination = string | null | undefined;
+type CalendarUndo = {
+  routineId: string;
+  originalDate: string;
+  savedRevision: number;
+  applied: OccurrenceDestination;
+  previous: OccurrenceDestination;
+};
 const laidCopyNotice = (week: number) => "Копия сохранена. Веса из недели " + week + ", без периодизации.";
 
+const planQuery = (text: string) => text.trim().toLocaleLowerCase("ru-RU").replaceAll("ё", "е");
+
+function jumpToSection(heading: HTMLHeadingElement | null) {
+  heading?.focus({ preventScroll: true });
+  heading?.scrollIntoView({ block: "start" });
+}
+
 export default function ProgramsScreen(props: Props) {
-  const [editor, setEditor] = useState<Routine | null>(props.initial ?? null);
+  const [editor, setEditor] = useState<Routine | null>(() => props.initial ? structuredClone(props.initial) : null);
+  const [editorBaseline, setEditorBaseline] = useState(() => props.initial ? JSON.stringify(props.initial) : null);
   const [editorDate, setEditorDate] = useState<string | null>(null);
   const reduceMotion = useReducedMotion();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [deleting, setDeleting] = useState<Routine | null>(null);
-  const [deletingGroup, setDeletingGroup] = useState<{ title: string; routines: Routine[] } | null>(null);
+  const [deletingGroup, setDeletingGroup] = useState<{ title: string; routines: Routine[]; returnTo?: HTMLButtonElement } | null>(null);
+  function cancelGroupDeletion() {
+    const opener = deletingGroup?.returnTo;
+    setDeletingGroup(null);
+    if (opener) requestAnimationFrame(() => opener.focus({ preventScroll: true }));
+  }
   const [templateChoice, setTemplateChoice] = useState<{
     id: Parameters<typeof TrainingProgram.starter>[0] | "v2";
     name: string;
@@ -84,13 +110,21 @@ export default function ProgramsScreen(props: Props) {
   const [subsEditor, setSubsEditor] = useState<{ cycleId: string; focusOriginalId?: string } | null>(null);
   const [swapIndex, setSwapIndex] = useState<number | null>(null);
   const [adjustment, setAdjustment] = useState<Pick<ScheduledTraining, "routine" | "originalDate"> | null>(null);
-  const [calendarNotice, setCalendarNotice] = useState("");
+  const [calendarFeedback, setCalendarFeedback] = useState<{ notice: string; undo?: CalendarUndo }>({ notice: "" });
+  const [undoingCalendar, setUndoingCalendar] = useState(false);
+  const undoingCalendarRequest = useRef(false);
   const calendarHeading = useRef<HTMLHeadingElement>(null);
+  const libraryHeading = useRef<HTMLHeadingElement>(null);
+  const personalHeading = useRef<HTMLHeadingElement>(null);
+  const weekNavigation = useRef<ProgramWeekNavigation>(null);
+  const personalSearchInput = useRef<HTMLInputElement>(null);
+  const [personalSearch, setPersonalSearch] = useState("");
+  const templatesHeading = useRef<HTMLHeadingElement>(null);
   const focusCalendarAfterSave = useRef(false);
   useEffect(() => {
     if (!adjustment && focusCalendarAfterSave.current) {
       focusCalendarAfterSave.current = false;
-      calendarHeading.current?.focus({ preventScroll: true });
+      calendarHeading.current?.focus();
     }
   }, [adjustment]);
   const [notice, setNotice] = useState("");
@@ -101,19 +135,74 @@ export default function ProgramsScreen(props: Props) {
     index: number;
   } | null>(null);
   const [info, setInfo] = useState<Exercise | null>(null);
-  const [previewTarget, setPreviewTarget] = useState<{ routine: Routine; date: string } | null>(null);
+  const [previewTarget, setPreviewTarget] = useState<{ routine: Routine; date: string; slot?: ScheduledTraining } | null>(null);
   const [previewMuscle, setPreviewMuscle] = useState<Muscle | null>(null);
-  // R03-REQ03: закрытие редактора с несохранёнными правками спрашивает, а не стирает работу.
-  const baseline = useRef<string | null>(null);
-  const editing = !!editor;
-  useEffect(() => {
-    baseline.current = editing ? JSON.stringify(editorRef.current) : null;
-    if (!editing) setAskClose(false);
-  }, [editing]);
   const [askClose, setAskClose] = useState(false);
+  const [orderNotice, setOrderNotice] = useState("");
+  const formRef = useRef<HTMLFormElement>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+  const lastFieldRef = useRef<HTMLElement | null>(null);
+  const restoreOpener = useRef(false);
+  const afterPrompt = useRef<"resume" | "submit" | null>(null);
+  const saveInFlight = useRef(false);
+  const focusExercise = useRef<{ id: string; direction?: -1 | 1 } | "undo" | null>(null);
   const editorRef = useRef<Routine | null>(editor);
   editorRef.current = editor;
-  const dirty = !!editor && baseline.current !== null && JSON.stringify(editor) !== baseline.current;
+  const editing = editor !== null;
+  const dirty = !!editor && JSON.stringify(editor) !== editorBaseline;
+  const currentExercises = editor?.exercises;
+
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+  useEffect(() => {
+    if (editing || !restoreOpener.current) return;
+    restoreOpener.current = false;
+    const opener = openerRef.current;
+    openerRef.current = null;
+    const target = opener?.isConnected ? opener : personalHeading.current ?? libraryHeading.current;
+    target?.focus({ preventScroll: true });
+  }, [editing]);
+  useEffect(() => {
+    if (askClose || !editing) return;
+    const action = afterPrompt.current;
+    afterPrompt.current = null;
+    if (action === "submit") {
+      // The confirmation is gone, so native validation can focus the field.
+      formRef.current?.requestSubmit();
+    } else if (action === "resume") {
+      const field = lastFieldRef.current;
+      if (field && formRef.current?.contains(field)) field.focus({ preventScroll: true });
+      else formRef.current?.querySelector<HTMLElement>("input")?.focus({ preventScroll: true });
+    }
+  }, [askClose, editing]);
+  useEffect(() => {
+    const next = focusExercise.current;
+    if (!next || !currentExercises) return;
+    focusExercise.current = null;
+    const form = formRef.current;
+    const card = next === "undo" ? undefined : [...(form?.querySelectorAll<HTMLElement>("[data-editor-exercise]") ?? [])]
+      .find((element) => element.dataset.editorExercise === next.id);
+    // Keep the same arrow for repeated presses, unless it has hit an end.
+    const action = next !== "undo" && next.direction
+      ? card?.querySelector<HTMLElement>(`[data-move="${next.direction}"]:not(:disabled)`) ?? card?.querySelector<HTMLElement>("[data-move]:not(:disabled)")
+      : undefined;
+    const target = next === "undo" ? form?.querySelector<HTMLElement>("[data-editor-undo]") : action ?? card?.querySelector<HTMLElement>("h3");
+    target?.focus({ preventScroll: true });
+    if (next !== "undo") target?.scrollIntoView({ block: "nearest" });
+  }, [currentExercises]);
+  useEffect(() => {
+    if (!editing || !error) return;
+    errorRef.current?.focus({ preventScroll: true });
+    errorRef.current?.scrollIntoView({ block: "nearest" });
+  }, [editing, error]);
   const weightHintsKey = editor
     ? `${editor.id}|${editor.progression}|${editor.repMin}|${editor.repMax}|${editor.incrementKg}|${editor.cycle ? "c" : ""}|${editor.exercises.map((e) => `${e.exerciseId}:${e.machineInstanceId ?? ""}:${e.equipmentNote ?? ""}:${e.sets.length}`).join(",")}`
     : "";
@@ -124,10 +213,23 @@ export default function ProgramsScreen(props: Props) {
     [weightHintsKey, props.workouts, props.timeZone],
   );
   const closeEditor = () => {
+    restoreOpener.current = true;
+    afterPrompt.current = null;
+    focusExercise.current = null;
+    lastFieldRef.current = null;
     setEditor(null);
+    setEditorBaseline(null);
     setEditorDate(null);
     setAskClose(false);
+    setRemoved(null);
+    setOrderNotice("");
+    setConflict(null);
+    setError("");
     props.onInitialUsed?.();
+  };
+  const dismissClosePrompt = (action: "resume" | "submit") => {
+    afterPrompt.current = action;
+    setAskClose(false);
   };
   const { initial, onInitialUsed } = props;
   useEffect(() => {
@@ -137,12 +239,38 @@ export default function ProgramsScreen(props: Props) {
     null,
   );
   const today = localDate(new Date(), props.timeZone);
-  const hasCycle = props.routines.some((r) => !!r.cycle);
+  const { todaySlots, upcoming, todayCount } = useMemo(() => {
+    const slots = new Map<string, ScheduledTraining>();
+    const pending = TrainingCalendar.onDate(props.routines, today).filter((slot) => !TrainingCalendar.completed(slot, props.workouts));
+    for (const slot of pending) {
+      if (!slots.has(slot.routine.id)) slots.set(slot.routine.id, slot);
+    }
+    return {
+      todaySlots: slots,
+      todayCount: pending.length,
+      upcoming: pending[0] ?? TrainingCalendar.next(props.routines, today, props.workouts),
+    };
+  }, [props.routines, props.workouts, today]);
   const laidCycles = useMemo(() => LaidDupPlan.cycles(props.routines), [props.routines]);
-  const nonLaidRoutines = useMemo(
-    () => props.routines.filter((r) => !LaidDupPlan.periodizationOf(r)),
-    [props.routines],
-  );
+  const personalPlans = useMemo(() => {
+    const historyByRoutine = new Map<string, Workout[]>();
+    for (const workout of props.workouts) {
+      if (!workout.routineId) continue;
+      const history = historyByRoutine.get(workout.routineId);
+      if (history) history.push(workout);
+      else historyByRoutine.set(workout.routineId, [workout]);
+    }
+    return props.routines.filter((r) => !LaidDupPlan.periodizationOf(r)).map((routine) => ({
+      routine,
+      slot: todaySlots.get(routine.id) ?? TrainingCalendar.next([routine], today, historyByRoutine.get(routine.id)),
+    })).sort((a, b) => a.slot && b.slot ? a.slot.date.localeCompare(b.slot.date) : Number(!a.slot) - Number(!b.slot));
+  }, [props.routines, props.workouts, today, todaySlots]);
+  const hasPersonalPlans = personalPlans.length > 0;
+  useEffect(() => {
+    if (!hasPersonalPlans) setPersonalSearch("");
+  }, [hasPersonalPlans]);
+  const query = hasPersonalPlans ? planQuery(personalSearch) : "";
+  const visiblePersonalPlans = query ? personalPlans.filter(({ routine }) => planQuery(routine.name).includes(query)) : personalPlans;
   const laidRoutines = useMemo(
     () => LaidDupPlan.ordered(props.routines.filter((r) => !!LaidDupPlan.periodizationOf(r))),
     [props.routines],
@@ -183,15 +311,26 @@ export default function ProgramsScreen(props: Props) {
         })
       : null;
   const open = (routine: Routine, date?: string) => {
+    if (!editor && document.activeElement instanceof HTMLElement) {
+      openerRef.current = document.activeElement;
+    }
+    const next = structuredClone(routine);
+    lastFieldRef.current = null;
+    focusExercise.current = null;
     setPendingNote("");
-    setEditor(structuredClone(routine));
+    setEditor(next);
+    setEditorBaseline(JSON.stringify(next));
     setEditorDate(date ?? null);
+    setRemoved(null);
+    setOrderNotice("");
+    setAskClose(false);
     setError("");
     setConflict(null);
     props.onInitialUsed?.();
   };
   async function save(asCopy = false) {
-    if (!editor) return;
+    if (!editor?.exercises.length || saveInFlight.current) return;
+    saveInFlight.current = true;
     setBusy(true);
     setError("");
     try {
@@ -245,34 +384,81 @@ export default function ProgramsScreen(props: Props) {
             ? laidCopyNotice(plan.position.week + 1)
             : pendingNote,
       );
+      if (!asCopy) setCalendarFeedback((feedback) => feedback.undo?.routineId === editor.id ? { notice: "" } : feedback);
       setPendingNote("");
-      setEditor(null);
-      setConflict(null);
+      closeEditor();
     } catch (e) {
       if (e instanceof ApiError && e.status === 409)
         setConflict({ current: e.data.currentRoutine ?? null });
       setError(e instanceof Error ? e.message : "Ошибка сохранения");
     } finally {
+      saveInFlight.current = false;
       setBusy(false);
     }
   }
   const editOccurrence = (routine: Routine, originalDate: string) => {
-    setCalendarNotice("");
-    setAdjustment({ routine, originalDate });
+    if (!undoingCalendarRequest.current) setAdjustment({ routine, originalDate });
   };
-  async function saveOccurrence(destination: string | null | undefined) {
-    if (!adjustment) return;
-    const { routine, originalDate } = adjustment;
+
+  function updateOccurrence(routine: Routine, originalDate: string, destination: OccurrenceDestination) {
     if (typeof destination === "string" && TrainingCalendar.v2DeloadCollision(props.routines, routine, originalDate, destination, props.workouts)) {
       throw new Error("На разгрузке рядом уже есть подходы этого движения. Пропусти тяжёлый день или выбери дату без соседней тренировки.");
     }
-    await props.onSave(TrainingCalendar.withOverride(routine, originalDate, destination, props.workouts));
-    setCalendarNotice(destination === undefined ? "Тренировка возвращена в план."
-      : destination === null ? "Тренировка пропущена."
-      : `Тренировка перенесена на ${dateLabel(destination, true)}.`);
+    return props.onSave(TrainingCalendar.withOverride(routine, originalDate, destination, props.workouts), { notify: false });
+  }
+
+  async function saveOccurrence(destination: OccurrenceDestination) {
+    if (!adjustment) return;
+    const { routine, originalDate } = adjustment;
+    const previous = routine.occurrenceOverrides?.find((item) => item.from === originalDate)?.to;
+    const saved = await updateOccurrence(routine, originalDate, destination);
+    setCalendarFeedback({
+      notice: destination === undefined ? "Тренировка возвращена в план."
+        : destination === null ? "Тренировка пропущена."
+        : `Тренировка перенесена на ${dateLabel(destination, true)}.`,
+      undo: { routineId: saved.id, originalDate, savedRevision: saved.revision, applied: destination, previous },
+    });
     focusCalendarAfterSave.current = true;
     setAdjustment(null);
   }
+
+  async function undoOccurrence() {
+    const { undo } = calendarFeedback;
+    if (!undo || undoingCalendarRequest.current) return;
+    const current = props.routines.find((routine) => routine.id === undo.routineId);
+    const changed = "Не удалось отменить: план уже изменился.";
+    const finish = (notice: string) => {
+      setCalendarFeedback({ notice });
+      calendarHeading.current?.focus();
+    };
+    if (!current || current.revision !== undo.savedRevision ||
+      current.occurrenceOverrides?.find((item) => item.from === undo.originalDate)?.to !== undo.applied) {
+      finish(changed);
+      return;
+    }
+    if (TrainingCalendar.completed({ routine: current, originalDate: undo.originalDate, date: undo.applied ?? undo.originalDate }, props.workouts)) {
+      finish("Не удалось отменить: тренировка уже записана в истории.");
+      return;
+    }
+    undoingCalendarRequest.current = true;
+    setUndoingCalendar(true);
+    try {
+      await updateOccurrence(current, undo.originalDate, undo.previous);
+      finish("Последняя правка плана отменена.");
+    } catch (e) {
+      // The write uses the revision returned by the first save; a different device
+      // can race the local check but cannot have its template silently overwritten.
+      if (e instanceof ApiError && e.status === 409) finish(changed + " Обнови страницу.");
+      else setCalendarFeedback({
+        undo,
+        notice: e instanceof Error ? e.message : "Не удалось отменить правку плана. Попробуй снова.",
+      });
+    } finally {
+      undoingCalendarRequest.current = false;
+      setUndoingCalendar(false);
+    }
+  }
+  const adjustmentCycleId = adjustment ? LaidDupPlan.periodizationOf(adjustment.routine)?.cycleId : undefined;
   const liveEnergyStatus: EnergyStatus = useMemo(
     () => inferEnergyAndBodyweight(props.accountId, today, props.timeZone).energyStatus,
     [props.accountId, props.timeZone, today],
@@ -343,6 +529,17 @@ export default function ProgramsScreen(props: Props) {
       setBusy(false);
     }
   }
+  function chooseTemplate(id: ProgramTemplateId, name: string) {
+    setError("");
+    if (id === "laid" || id === "laid-v3") {
+      setNotice("");
+      setLaid({ mode: "create", initialVersion: id === "laid-v3" ? "v3" : "v1" });
+    } else if (props.routines.length > 0) {
+      setTemplateChoice({ id, name });
+    } else {
+      void starter(id, "add");
+    }
+  }
   const updateExercise = (
     i: number,
     patch: Partial<Routine["exercises"][number]>,
@@ -371,49 +568,52 @@ export default function ProgramsScreen(props: Props) {
     if (!editor) return;
     updateExercise(index, TrainingProgram.editRange(editor, entry, side, raw));
   };
-  useEffect(() => {
-    if (!editor) setRemoved(null);
-  }, [editor]);
-  useEffect(() => {
-    if (!removed) return;
-    const timer = window.setTimeout(() => setRemoved(null), 8000);
-    return () => window.clearTimeout(timer);
-  }, [removed]);
   const removeExercise = (index: number) => {
     if (!editor) return;
-    setRemoved({ entry: editor.exercises[index], index });
-    setEditor({
-      ...editor,
-      exercises: editor.exercises.filter((_, i) => i !== index),
-    });
+    const entry = editor.exercises[index];
+    if (!entry) return;
+    focusExercise.current = "undo";
+    setRemoved({ entry, index });
+    setEditor({ ...editor, exercises: editor.exercises.filter((_, i) => i !== index) });
   };
+  const canRestore = !!removed && !!editor && editor.exercises.length < 30 &&
+    !editor.exercises.some((entry) => entry.exerciseId === removed.entry.exerciseId);
   const restoreExercise = () => {
-    if (!removed) return;
-    setEditor((r) => {
-      if (!r) return r;
-      const exercises = [...r.exercises];
-      exercises.splice(
-        Math.min(removed.index, exercises.length),
-        0,
-        removed.entry,
-      );
-      return { ...r, exercises };
-    });
+    if (!removed || !editor || !canRestore) return;
+    const exercises = [...editor.exercises];
+    exercises.splice(Math.min(removed.index, exercises.length), 0, removed.entry);
+    focusExercise.current = { id: removed.entry.exerciseId };
+    setEditor({ ...editor, exercises });
     setRemoved(null);
   };
-  const move = (i: number, direction: number) =>
-    setEditor((r) => {
-      if (!r || i + direction < 0 || i + direction >= r.exercises.length)
-        return r;
-      const exercises = [...r.exercises];
-      [exercises[i], exercises[i + direction]] = [
-        exercises[i + direction],
-        exercises[i],
-      ];
-      return { ...r, exercises };
-    });
+  const addEditorExercise = (id: string) => {
+    setEditor((draft) => draft && draft.exercises.length < 30 && !draft.exercises.some((entry) => entry.exerciseId === id)
+      ? { ...draft, exercises: [...draft.exercises, makeExerciseEntry(id)] }
+      : draft);
+    setRemoved((last) => last?.entry.exerciseId === id ? null : last);
+  };
+  const move = (index: number, direction: -1 | 1) => {
+    const position = index + direction;
+    if (!editor || position < 0 || position >= editor.exercises.length) return;
+    const exercises = [...editor.exercises];
+    const moved = exercises[index];
+    [exercises[index], exercises[position]] = [exercises[position], moved];
+    focusExercise.current = { id: moved.exerciseId, direction };
+    setOrderNotice(`«${entryName(moved)}»: позиция ${position + 1} из ${exercises.length}.`);
+    setEditor({ ...editor, exercises });
+  };
   return (
     <div className="programs-screen programs-ledger">
+      <ProgramsOverview
+        slot={upcoming}
+        today={today}
+        todayCount={todayCount}
+        hasSaved={props.routines.length > 0}
+        onCalendar={() => jumpToSection(calendarHeading.current)}
+        onLibrary={() => jumpToSection(libraryHeading.current)}
+        onTemplates={() => jumpToSection(templatesHeading.current)}
+        onSlot={(slot) => weekNavigation.current?.goToDate(slot.date)}
+      />
       {props.deload ? (
         <div className="deload-active-banner" role="status">
           <span>
@@ -431,13 +631,15 @@ export default function ProgramsScreen(props: Props) {
         routines={props.routines}
         workouts={props.workouts}
         today={today}
-        notice={calendarNotice}
+        notice={calendarFeedback.notice}
+        onUndo={calendarFeedback.undo ? () => void undoOccurrence() : undefined}
+        undoing={undoingCalendar}
         headingRef={calendarHeading}
+        navigationRef={weekNavigation}
         onAdjust={editOccurrence}
-        onEdit={open}
-        onPreviewDay={(r, date) => {
+        onPreviewDay={(slot) => {
           setPreviewMuscle(null);
-          setPreviewTarget({ routine: r, date });
+          setPreviewTarget({ routine: slot.routine, date: slot.originalDate, slot });
         }}
         onStart={props.onStart}
         onOpenWorkout={props.onOpenWorkout}
@@ -449,25 +651,37 @@ export default function ProgramsScreen(props: Props) {
           today={today}
           override={adjustment.routine.occurrenceOverrides?.find((o) => o.from === adjustment.originalDate)}
           onSave={saveOccurrence}
-          onEditLaidDays={
-            LaidDupPlan.periodizationOf(adjustment.routine)
-              ? () => {
-                  const id = LaidDupPlan.periodizationOf(adjustment.routine)!.cycleId;
-                  setAdjustment(null);
-                  setWeekEditor(id);
-                }
-              : undefined
-          }
+          onEditTemplate={() => {
+            if (adjustmentCycleId) setWeekEditor(adjustmentCycleId);
+            else open(adjustment.routine, adjustment.originalDate);
+          }}
+          onEditCycleSubstitutions={adjustmentCycleId ? () => setSubsEditor({ cycleId: adjustmentCycleId }) : undefined}
           onClose={() => setAdjustment(null)}
         />
       ) : null}
       <section className="program-library" aria-labelledby="saved-programs-title">
         <header className="section-heading routine-heading">
-          <h2 id="saved-programs-title">Сохранённые программы</h2>
+          <div className="program-library-title">
+            <h2 id="saved-programs-title" className="program-section-anchor" ref={libraryHeading} tabIndex={-1}>Сохранённые программы</h2>
+            {laidCycles.length || personalPlans.length ? (
+              <p className="program-library-meta">
+                {[
+                  laidCycles.length ? quantity(laidCycles.length, "цикл", "цикла", "циклов") : "",
+                  personalPlans.length ? quantity(personalPlans.length, "отдельная программа", "отдельные программы", "отдельных программ") : "",
+                ].filter(Boolean).join(" · ")}
+              </p>
+            ) : null}
+          </div>
           <div className="routine-heading-actions">
+            {laidCycles.length > 0 && personalPlans.length > 0 ? (
+              <button type="button" className="program-section-jump" onClick={() => jumpToSection(personalHeading.current)}>
+                <ArrowDown size={16} aria-hidden="true" />
+                К отдельным
+              </button>
+            ) : null}
             <m.button
               type="button"
-              className="button primary"
+              className="button secondary"
               whileTap={reduceMotion ? undefined : { scale: 0.98 }}
               onClick={() => open({ ...TrainingProgram.empty(), name: "" })}
             >
@@ -490,6 +704,7 @@ export default function ProgramsScreen(props: Props) {
               today={today}
               accountId={props.accountId}
               busy={busy}
+              todaySlots={todaySlots}
               onSchedule={() => setSchedule(plan.cycleId)}
               onEditDays={() => setWeekEditor(plan.cycleId)}
               onEditSubstitutions={(focusOriginalId) => setSubsEditor({ cycleId: plan.cycleId, focusOriginalId })}
@@ -498,10 +713,7 @@ export default function ProgramsScreen(props: Props) {
                 cycleId: plan.cycleId,
               })}
               onRecalc={() => void recalc(cycle)}
-              onStartDay={(r) => {
-                const slot = TrainingCalendar.onDate([r], today).find((item) => !TrainingCalendar.completed(item, props.workouts));
-                props.onStart(r, slot);
-              }}
+              onStartDay={(r) => props.onStart(r, todaySlots.get(r.id))}
               onPreviewDay={(r) => {
                 setPreviewMuscle(null);
                 setPreviewTarget({ routine: r, date: today });
@@ -527,39 +739,71 @@ export default function ProgramsScreen(props: Props) {
         })}
         {props.routines.length ? (
           <>
-            {nonLaidRoutines.length > 0 ? (
-              <div className="routine-grid">
-                {nonLaidRoutines.map((r) => (
-                  <ProgramRoutineCard
-                    key={r.id}
-                    routine={r}
-                    workouts={props.workouts}
-                    timeZone={props.timeZone}
-                    today={today}
-                    deload={deloadRoutineIds.has(r.id)}
-                    onEdit={() => open(r)}
-                    onStart={() => {
-                      const slot = TrainingCalendar.onDate([r], today).find((item) => !TrainingCalendar.completed(item, props.workouts));
-                      props.onStart(r, slot);
-                    }}
-                    onPreview={() => {
-                      setPreviewMuscle(null);
-                      setPreviewTarget({ routine: r, date: today });
-                    }}
-                    onCopy={() => {
-                      open({
-                        ...r,
-                        periodization: undefined,
-                        occurrenceOverrides: undefined,
-                        id: crypto.randomUUID(),
-                        revision: 0,
-                        name: (r.name + " (копия)").slice(0, 120),
-                      });
-                      setPendingNote("");
-                    }}
-                    onDelete={() => { setDeleting(r); setError(""); }}
-                  />
-                ))}
+            {personalPlans.length > 0 ? (
+              <div className="program-personal">
+                {laidCycles.length > 0 ? (
+                  <h3 className="program-group-title program-section-anchor" ref={personalHeading} tabIndex={-1}>Отдельные программы</h3>
+                ) : null}
+                {personalPlans.length >= 4 || personalSearch ? (
+                  <div className="program-plan-search">
+                    <label>
+                      <Search size={16} aria-hidden="true" />
+                      <input
+                        type="search"
+                        ref={personalSearchInput}
+                        aria-label="Поиск отдельных программ по названию"
+                        value={personalSearch}
+                        placeholder="Найти по названию"
+                        onChange={(event) => setPersonalSearch(event.target.value)}
+                      />
+                    </label>
+                    <span role="status">{query ? `Найдено: ${visiblePersonalPlans.length} из ${personalPlans.length}` : ""}</span>
+                  </div>
+                ) : null}
+                {query && !visiblePersonalPlans.length ? (
+                  <div className="program-empty">
+                    <p>Программ с таким названием нет.</p>
+                    <button type="button" className="program-section-jump" onClick={() => {
+                      setPersonalSearch("");
+                      personalSearchInput.current?.focus();
+                    }}>
+                      Сбросить поиск
+                    </button>
+                  </div>
+                ) : null}
+                <div className="routine-grid">
+                  {visiblePersonalPlans.map(({ routine: r, slot }) => (
+                    <ProgramRoutineCard
+                      key={r.id}
+                      routine={r}
+                      workouts={props.workouts}
+                      timeZone={props.timeZone}
+                      today={today}
+                      deload={deloadRoutineIds.has(r.id)}
+                      dueToday={slot?.date === today}
+                      nextSlot={slot}
+                      onEdit={() => open(r)}
+                      onStart={() => props.onStart(r, todaySlots.get(r.id))}
+                      onPreview={() => {
+                        setPreviewMuscle(null);
+                        const todaySlot = todaySlots.get(r.id);
+                        setPreviewTarget({ routine: r, date: todaySlot?.originalDate ?? today, slot: todaySlot });
+                      }}
+                      onCopy={() => {
+                        open({
+                          ...r,
+                          periodization: undefined,
+                          occurrenceOverrides: undefined,
+                          id: crypto.randomUUID(),
+                          revision: 0,
+                          name: (r.name + " (копия)").slice(0, 120),
+                        });
+                        setPendingNote("");
+                      }}
+                      onDelete={() => { setDeleting(r); setError(""); }}
+                    />
+                  ))}
+                </div>
               </div>
             ) : null}
             {laidRoutines.length > 0 ? (
@@ -578,11 +822,9 @@ export default function ProgramsScreen(props: Props) {
                         timeZone={props.timeZone}
                         today={today}
                         deload={deloadRoutineIds.has(r.id)}
+                        dueToday={todaySlots.has(r.id)}
                         onEdit={() => open(r)}
-                        onStart={() => {
-                          const slot = TrainingCalendar.onDate([r], today).find((item) => !TrainingCalendar.completed(item, props.workouts));
-                          props.onStart(r, slot);
-                        }}
+                        onStart={() => props.onStart(r, todaySlots.get(r.id))}
                         onCopy={() => {
                           const cycle = LaidDupPlan.cycleOf(props.routines, r);
                           const plan = LaidDupPlan.planFor(r, today, { workouts: props.workouts, cycle, today });
@@ -606,69 +848,47 @@ export default function ProgramsScreen(props: Props) {
                 </div>
               </details>
             ) : null}
-            {props.routines.length >= 2 ? (
-              <div className="program-library-footer">
+            {props.routines.length >= 2 && !query ? (
+              <details className="program-library-footer">
+                <summary className="program-library-manage">
+                  Управление списком
+                  <ChevronDown size={16} aria-hidden="true" />
+                </summary>
                 <button
                   type="button"
                   className="laid-utility-btn is-danger bulk-delete-btn"
                   disabled={busy}
-                  onClick={() => {
+                  onClick={(event) => {
                     setError("");
                     setDeletingGroup({
                       title: `все программы (${props.routines.length})`,
                       routines: props.routines,
+                      returnTo: event.currentTarget,
                     });
                   }}
                 >
                   <Trash2 size={14} aria-hidden="true" />
                   Удалить все программы ({props.routines.length})
                 </button>
-              </div>
+              </details>
             ) : null}
           </>
-        ) : <p className="program-empty">Нет сохранённых программ. Создай свою или выбери шаблон.</p>}
+        ) : (
+          <div className="program-empty">
+            <p>Нет сохранённых программ. Создай свою или выбери шаблон.</p>
+            <button type="button" className="program-section-jump" onClick={() => jumpToSection(templatesHeading.current)}>
+              К шаблонам
+              <ArrowDown size={16} aria-hidden="true" />
+            </button>
+          </div>
+        )}
       </section>
-      <section className="starter-plans" aria-labelledby="starter-plans-title">
-        <header className="section-heading">
-          <h2 id="starter-plans-title">Шаблоны</h2>
-        </header>
-        <div className="starter-grid">
-          {([
-            { id: "full", name: "Всё тело", note: "Одна программа · 3 дня" },
-            { id: "split", name: "Верх / низ", note: "Две программы · 4 дня" },
-            { id: "ppl", name: "Жимы / тяги / ноги", note: "Три программы · 3 дня" },
-            { id: "strength", name: "База 5 × 5", note: "Три движения · 3 дня" },
-            { id: "laid-v3", name: "Hypertrophy Max · DUP v3 (5 дней)", note: "Дэвид Лейд v3 · 5+1 нед. · 14 грудь / 8 сред. дельты" },
-            { id: "laid", name: "Дэвид Лейд · DUP · 9 недель · 6 дней", note: laidCycles.length ? "Настроить цикл" : "Веса от 1ПМ" },
-            { id: "v2", name: "Программа v2 · 5 дней", note: hasCycle ? "Добавить недостающие дни" : "Разгрузка каждую пятую неделю" },
-          ] as const).map((template) => (
-            <m.button
-              type="button"
-              className="starter-card"
-              key={template.id}
-              disabled={busy}
-              whileTap={reduceMotion ? undefined : { scale: 0.985 }}
-              onClick={() => {
-                if (template.id === "laid-v3") {
-                  setNotice("");
-                  setLaid({ mode: "create", initialVersion: "v3" });
-                } else if (template.id === "laid") {
-                  setNotice("");
-                  setLaid({ mode: "create", initialVersion: "v1" });
-                } else if (props.routines.length > 0) {
-                  setError("");
-                  setTemplateChoice({ id: template.id, name: template.name });
-                } else {
-                  void starter(template.id, "add");
-                }
-              }}
-            >
-              <span><b>{template.name}</b><small>{template.note}</small></span>
-              {template.id === "laid" || template.id === "laid-v3" ? <ChevronRight size={18} aria-hidden="true" /> : <Plus size={18} aria-hidden="true" />}
-            </m.button>
-          ))}
-        </div>
-      </section>
+      <ProgramStarterCatalog
+        headingRef={templatesHeading}
+        busy={busy}
+        hasSaved={props.routines.length > 0}
+        onChoose={chooseTemplate}
+      />
       {laid ? (
         <LaidDupModal
           key={`${laid.mode}-${laid.initialVersion ?? "default"}`}
@@ -749,7 +969,8 @@ export default function ProgramsScreen(props: Props) {
         />
       ) : null}
       {previewTarget ? (() => {
-        const { routine: previewRoutine, date: previewDate } = previewTarget;
+        const { routine: previewRoutine, date: previewDate, slot: previewSlot } = previewTarget;
+        const displayedPreviewDate = previewSlot?.date ?? previewDate;
         const cycle = LaidDupPlan.periodizationOf(previewRoutine)
           ? LaidDupPlan.cycleOf(props.routines, previewRoutine)
           : undefined;
@@ -775,8 +996,8 @@ export default function ProgramsScreen(props: Props) {
         return (
           <Modal
             title={
-              previewDate !== today
-                ? `Превью · ${previewRoutine.name} (${dateLabel(previewDate)})`
+              displayedPreviewDate !== today
+                ? `Превью · ${previewRoutine.name} (${dateLabel(displayedPreviewDate)})`
                 : `Превью · ${previewRoutine.name}`
             }
             wide
@@ -786,6 +1007,9 @@ export default function ProgramsScreen(props: Props) {
             }}
           >
             <div className="program-preview-modal">
+              {displayedPreviewDate !== previewDate ? (
+                <p className="tiny">Перенесено с {dateLabel(previewDate, true)}. План и веса считаются по исходной дате.</p>
+              ) : null}
               {previewLaidPlan && previewRoutine.periodization ? (
                 <p className="progression-note">
                   {previewLaidPlan.position.beforeStart
@@ -833,6 +1057,9 @@ export default function ProgramsScreen(props: Props) {
                   );
                 })}
               </ol>
+              {previewSlot && previewSlot.date > today ? (
+                <p className="tiny">Если начнёшь сейчас, тренировка запишется сегодняшней датой.</p>
+              ) : null}
               <div className="program-preview-actions">
                 <button
                   type="button"
@@ -853,13 +1080,12 @@ export default function ProgramsScreen(props: Props) {
                     const target = previewRoutine;
                     setPreviewTarget(null);
                     setPreviewMuscle(null);
-                    const slot =
-                      TrainingCalendar.onDate([target], previewDate).find(
+                    // Keep the selected occurrence even when the user trains ahead of schedule.
+                    const slot = previewSlot
+                      ? { ...previewSlot, date: previewSlot.date > today ? today : previewSlot.date }
+                      : TrainingCalendar.onDate([target], previewDate).find(
                         (item) => !TrainingCalendar.completed(item, props.workouts),
-                      ) ??
-                      (previewDate !== today
-                        ? { routine: target, date: previewDate, originalDate: previewDate }
-                        : undefined);
+                      );
                     props.onStart(target, slot);
                   }}
                 >
@@ -878,7 +1104,7 @@ export default function ProgramsScreen(props: Props) {
           }
           wide
           onClose={() => {
-            if (busy) return false;
+            if (busy || saveInFlight.current) return false;
             if (dirty) {
               setAskClose(true);
               return false;
@@ -887,13 +1113,21 @@ export default function ProgramsScreen(props: Props) {
           }}
         >
           <form
+            key={`${editor.id}:${editor.revision}`}
+            ref={formRef}
             className="product-form routine-editor"
-            onSubmit={(e) => {
-              e.preventDefault();
+            onFocusCapture={(event) => {
+              if (event.target instanceof HTMLElement) lastFieldRef.current = event.target;
+            }}
+            onSubmit={(event) => {
+              event.preventDefault();
               void save();
             }}
           >
-            <fieldset disabled={busy}>
+            <fieldset className="routine-editor-fields" disabled={busy}>
+              {editorDate && !laidEdited ? (
+                <p className="tiny">Ты правишь шаблон: изменения применятся к следующим тренировкам, история не изменится.</p>
+              ) : null}
               <label>
                 Название программы
                 <input
@@ -907,9 +1141,12 @@ export default function ProgramsScreen(props: Props) {
                   }
                 />
               </label>
-              <div>
-                <p className="field-caption">Дни недели</p>
-                <div className="day-picker">
+              <div className="routine-editor-schedule">
+                <div className="routine-editor-section-title">
+                  <p className="field-caption">Дни недели</p>
+                  <span>{editor.days.length ? quantity(editor.days.length, "день", "дня", "дней") : "Без расписания"}</span>
+                </div>
+                <div className="day-picker" role="group" aria-label="Тренировочные дни">
                   {DAY_NAMES.map((d, i) => (
                     <button
                       type="button"
@@ -930,7 +1167,7 @@ export default function ProgramsScreen(props: Props) {
                   ))}
                 </div>
               </div>
-              <div className="form-grid">
+              <div className="form-grid routine-editor-preferences">
                 <label>
                   Отдых, секунды
                   <ClearableNumberInput
@@ -1033,17 +1270,23 @@ export default function ProgramsScreen(props: Props) {
                 </>
               ) : null}
               <div className="routine-editor-exercises">
-                <p className="tiny">
-                  У каждого упражнения может быть свой диапазон повторений.
-                  Пустые поля «Повторы от» и «Повторы до» означают общий
-                  диапазон программы.
-                </p>
+                <div className="routine-editor-section-title">
+                  <h3>Упражнения</h3>
+                  <span>{editor.exercises.length} / 30</span>
+                </div>
+                {editor.exercises.length ? (
+                  <p className="tiny routine-editor-help">Диапазон упражнения можно настроить в «Ещё».</p>
+                ) : (
+                  <p className="tiny routine-editor-empty">Добавь хотя бы одно упражнение, чтобы сохранить программу.</p>
+                )}
+                <p className="sr-only" role="status">{orderNotice}</p>
                 {editor.exercises.map((entry, index) => {
                   const exercise = exerciseForEntry(entry)!,
                     spec = exercise.recording;
                   return (
                     <article
                       className="routine-editor-exercise"
+                      data-editor-exercise={entry.exerciseId}
                       key={entry.exerciseId}
                     >
                       <div className="routine-editor-head">
@@ -1051,7 +1294,7 @@ export default function ProgramsScreen(props: Props) {
                           <span className="eyebrow">
                             {String(index + 1).padStart(2, "0")}
                           </span>
-                          <h3>{entryName(entry)}</h3>
+                          <h3 tabIndex={-1}>{entryName(entry)}</h3>
                         </div>
                         <div className="routine-order-controls">
                           <button
@@ -1061,21 +1304,29 @@ export default function ProgramsScreen(props: Props) {
                             title="Заменить упражнение"
                             onClick={() => setSwapIndex(index)}
                           >
-                            <ArrowLeftRight size={16} />
+                            <ArrowLeftRight size={16} aria-hidden="true" />
                           </button>
                           <button
                             type="button"
+                            className="icon-button"
+                            data-move={-1}
+                            aria-label={`Выше: ${entryName(entry)}`}
+                            title="Переместить выше"
                             disabled={index === 0}
                             onClick={() => move(index, -1)}
                           >
-                            Выше
+                            <ArrowUp size={17} aria-hidden="true" />
                           </button>
                           <button
                             type="button"
+                            className="icon-button"
+                            data-move={1}
+                            aria-label={`Ниже: ${entryName(entry)}`}
+                            title="Переместить ниже"
                             disabled={index === editor.exercises.length - 1}
                             onClick={() => move(index, 1)}
                           >
-                            Ниже
+                            <ArrowDown size={17} aria-hidden="true" />
                           </button>
                           <button
                             type="button"
@@ -1249,6 +1500,7 @@ export default function ProgramsScreen(props: Props) {
                             />
                           </label>
                         </div>
+                        <p className="tiny">Пустые поля берут диапазон программы.</p>
                         {["machine_stack", "assisted_bodyweight"].includes(
                           spec.loadMode,
                         ) ? (
@@ -1271,23 +1523,7 @@ export default function ProgramsScreen(props: Props) {
                   );
                 })}
               </div>
-              {removed ? (
-                <div className="undo-bar" role="status">
-                  <span>Упражнение убрано</span>
-                  <button type="button" onClick={restoreExercise}>
-                    Отменить
-                  </button>
-                </div>
-              ) : null}
-              <button
-                type="button"
-                className="button secondary full-width"
-                disabled={editor.exercises.length >= 30}
-                onClick={() => setPicker(true)}
-              >
-                <Plus size={18} />
-                Добавить упражнение в программу
-              </button>
+
               <label>
                 Заметки к программе
                 <textarea
@@ -1300,7 +1536,7 @@ export default function ProgramsScreen(props: Props) {
                 />
               </label>
               {error ? (
-                <p className="error-banner" role="alert">
+                <p className="error-banner" ref={errorRef} tabIndex={-1} role="alert">
                   {error}
                 </p>
               ) : null}
@@ -1310,7 +1546,7 @@ export default function ProgramsScreen(props: Props) {
                     <button
                       className="button secondary"
                       type="button"
-                      onClick={() => open(conflict.current!)}
+                      onClick={() => open(conflict.current!, editorDate ?? undefined)}
                     >
                       Загрузить актуальную версию
                     </button>
@@ -1318,21 +1554,47 @@ export default function ProgramsScreen(props: Props) {
                   <button
                     className="button secondary"
                     type="button"
-                    onClick={() => void save(true)}
+                    onClick={() => {
+                      if (formRef.current?.reportValidity()) void save(true);
+                    }}
                   >
                     Сохранить отдельную копию
                   </button>
                 </div>
               ) : null}
-              <button
-                className="button primary full-width"
-                type="submit"
-                disabled={!editor.exercises.length}
-              >
-                <Save size={17} />
-                {busy ? "Сохраняем…" : "Сохранить программу"}
-              </button>
             </fieldset>
+            <footer className="routine-editor-footer">
+              {removed ? (
+                <div className="routine-editor-undo" role="status">
+                  <span>
+                    Упражнение убрано: {entryName(removed.entry)}
+                    {editor.exercises.length >= 30 ? " · Нет свободного места" : ""}
+                  </span>
+                  <button type="button" data-editor-undo disabled={busy || !canRestore} onClick={restoreExercise}>
+                    Отменить
+                  </button>
+                </div>
+              ) : null}
+              <p className={dirty ? "is-dirty" : undefined} role="status">
+                {busy ? "Сохраняем программу…" : dirty ? "Есть несохранённые правки" : editor.revision ? "Нет несохранённых правок" : "Новая программа ещё не сохранена"}
+              </p>
+              <div className="routine-editor-actions">
+                <button
+                  type="button"
+                  className="button secondary"
+                  aria-label="Добавить упражнение в программу"
+                  disabled={busy || editor.exercises.length >= 30}
+                  onClick={() => setPicker(true)}
+                >
+                  <Plus size={17} aria-hidden="true" />
+                  Добавить упражнение
+                </button>
+                <button className="button primary" type="submit" disabled={busy || !editor.exercises.length}>
+                  <Save size={17} aria-hidden="true" />
+                  {busy ? "Сохраняем…" : "Сохранить программу"}
+                </button>
+              </div>
+            </footer>
           </form>
         </Modal>
       ) : null}
@@ -1379,6 +1641,7 @@ export default function ProgramsScreen(props: Props) {
               }
             }
             setEditor({ ...editor, exercises: nextExercises, periodization: nextPeriodization });
+            setRemoved((last) => last?.entry.exerciseId === nextEx.id ? null : last);
             setSwapIndex(null);
           }}
           onClose={() => setSwapIndex(null)}
@@ -1400,18 +1663,7 @@ export default function ProgramsScreen(props: Props) {
               onDetail={(id) => setInfo(exerciseById(id) ?? null)}
               selectedIds={editor.exercises.map((e) => e.exerciseId)}
               limitReached={editor.exercises.length >= 30}
-              onAdd={(id) =>
-                setEditor((r) =>
-                  r &&
-                  !r.exercises.some((e) => e.exerciseId === id) &&
-                  r.exercises.length < 30
-                    ? {
-                        ...r,
-                        exercises: [...r.exercises, makeExerciseEntry(id)],
-                      }
-                    : r,
-                )
-              }
+              onAdd={addEditorExercise}
             />
           </Suspense>
           <button
@@ -1431,17 +1683,14 @@ export default function ProgramsScreen(props: Props) {
               editor.exercises.length >= 30
             }
             onAdd={() => {
-              setEditor({
-                ...editor,
-                exercises: [...editor.exercises, makeExerciseEntry(info.id)],
-              });
+              addEditorExercise(info.id);
               setInfo(null);
             }}
           />
         </Modal>
       ) : null}
       {editor && askClose ? (
-        <Modal title="Сохранить программу?" onClose={() => setAskClose(false)}>
+        <Modal title="Сохранить программу?" onClose={() => dismissClosePrompt("resume")}>
           <p>В программе «{editor.name || "без названия"}» есть несохранённые правки.</p>
           {!editor.exercises.length ? (
             <p className="tiny">Чтобы сохранить, добавь хотя бы одно упражнение.</p>
@@ -1450,17 +1699,14 @@ export default function ProgramsScreen(props: Props) {
             <button
               className="button primary"
               disabled={busy || !editor.exercises.length}
-              onClick={() => {
-                setAskClose(false);
-                void save();
-              }}
+              onClick={() => dismissClosePrompt("submit")}
             >
               Сохранить
             </button>
             <button className="button danger" disabled={busy} onClick={closeEditor}>
               Не сохранять
             </button>
-            <button className="button secondary" onClick={() => setAskClose(false)}>
+            <button className="button secondary" data-autofocus="" onClick={() => dismissClosePrompt("resume")}>
               Продолжить правку
             </button>
           </div>
@@ -1519,7 +1765,7 @@ export default function ProgramsScreen(props: Props) {
           title="Удалить программы разом?"
           onClose={() => {
             if (busy) return false;
-            setDeletingGroup(null);
+            cancelGroupDeletion();
           }}
         >
           <p>
@@ -1541,7 +1787,7 @@ export default function ProgramsScreen(props: Props) {
               className="button secondary"
               data-autofocus=""
               disabled={busy}
-              onClick={() => setDeletingGroup(null)}
+              onClick={cancelGroupDeletion}
             >
               Отмена
             </button>

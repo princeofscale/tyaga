@@ -54,9 +54,10 @@ jobs:
       - run: npm run build
       # Hosted Ubuntu includes Chromium libraries; the tests use the headless shell.
       - run: npx playwright install chromium --only-shell
-      - run: node scripts/e2e-shard.mjs ${{ matrix.shard }} ${{ strategy.job-total }}
+      - id: playwright
+        run: node scripts/e2e-shard.mjs ${{ matrix.shard }} ${{ strategy.job-total }}
       - uses: actions/upload-artifact@v7
-        if: failure()
+        if: ${{ !cancelled() && (failure() || steps.playwright.outputs.has_flaky_tests == 'true') }}
         with:
           name: playwright-e2e-artifacts-${{ matrix.shard }}
           path: |

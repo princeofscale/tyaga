@@ -1,5 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { LaidDupPlan } from "../../src/domain/LaidDupPlan";
 import { TrainingProgram } from "../../src/domain/TrainingProgram";
 import { makeExerciseEntry, makeSets } from "../../src/lib/model";
 import { doneWorkout, nav, round01Fixture } from "./fixtures/round01";
@@ -114,5 +115,86 @@ test("mobile Programs reflows without small targets and skips motion when reques
   await expect(page.getByRole("dialog")).toBeHidden();
   await page.locator(".starter-card").filter({ hasText: "Дэвид Лейд · DUP" }).click();
   await expect(page.getByRole("dialog")).toContainText("Дэвид Лейд");
+  expect(fixture.errors).toEqual([]);
+});
+
+
+test("mobile program index exposes saved plans and templates with keyboard focus", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await openPrograms(page);
+  const index = page.getByRole("group", { name: "Разделы программ" });
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    const labels = await index.getByRole("button").evaluateAll((buttons) => buttons.map((button) => {
+      const label = [...button.childNodes].find((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim())!;
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      return { top: button.getBoundingClientRect().top, lines: new Set([...range.getClientRects()].map((rect) => rect.top)).size };
+    }));
+    expect(new Set(labels.map(({ top }) => top)).size).toBe(1);
+    expect(labels.map(({ lines }) => lines)).toEqual([1, 1, 1]);
+  }
+  const saved = page.getByRole("heading", { name: "Сохранённые программы", exact: true });
+  await index.getByRole("button", { name: "Мои планы", exact: true }).press("Enter");
+  await expect(saved).toBeFocused();
+  await expect(saved).toBeInViewport();
+  await index.getByRole("button", { name: "Шаблоны", exact: true }).click();
+  const templates = page.getByRole("heading", { name: "Шаблоны", exact: true });
+  await expect(templates).toBeFocused();
+  await expect(templates).toBeInViewport();
+  const weekly = page.getByRole("region", { name: "Недельные планы", exact: true });
+  const cycles = page.getByRole("region", { name: "Планы с периодизацией", exact: true });
+  await expect(weekly.getByRole("button", { name: /^Всё тело/ })).toBeVisible();
+  await cycles.getByRole("button", { name: /^Дэвид Лейд · DUP/ }).click();
+  await expect(page.getByRole("dialog")).toContainText("Дэвид Лейд");
+});
+
+test("Laid management is above the day list and a moved session starts the original occurrence", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const cycle = LaidDupPlan.routines({
+    startMonday: "2026-11-09", extras: true, light: false,
+    maxes: { squat: 100, bench: 80, deadlift: 140, ohp: 60 },
+  }).map((routine) => ({ ...routine, revision: 1 }));
+  const moved = { ...cycle[0], occurrenceOverrides: [{ from: "2026-11-09", to: "2026-11-10" }] };
+  const fixture = await round01Fixture(page, { routines: [moved, ...cycle.slice(1), pull] });
+  await nav(page, "Программы").click();
+  const index = page.getByRole("group", { name: "Разделы программ" });
+  await index.getByRole("button", { name: "Мои планы", exact: true }).click();
+  const library = page.getByRole("region", { name: "Сохранённые программы" });
+  await library.getByRole("button", { name: "К отдельным", exact: true }).click();
+  await expect(library.getByRole("heading", { name: "Отдельные программы", exact: true })).toBeFocused();
+  const laid = library.getByRole("region", { name: "Программа Дэвида Лейда" });
+  const management = laid.getByRole("group", { name: "Управление циклом" });
+  const schedule = management.getByRole("button", { name: "Расписание (9 нед.)", exact: true });
+  const days = laid.locator(".laid-day-tile");
+  await expect(days).toHaveCount(6);
+  expect((await schedule.boundingBox())!.y).toBeLessThan((await days.first().boundingBox())!.y);
+  await schedule.click();
+  await expect(page.getByRole("dialog").getByRole("heading", { name: "Расписание на 9 нед." })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
+
+  const legs = days.filter({ has: page.getByRole("button", { name: "Состав и веса: Ноги 1", exact: true }) });
+  await expect(legs.locator(".laid-status")).toHaveText("Сегодня");
+  const details = legs.getByRole("button", { name: "Состав и веса: Ноги 1", exact: true });
+  await details.click();
+  const composition = legs.getByRole("region", { name: "Упражнения: Ноги 1", exact: true });
+  await expect(details).toHaveAttribute("aria-controls", (await composition.getAttribute("id"))!);
+  await expect(composition).toContainText("Приседания со штангой");
+  await details.click();
+  await expect(composition).toBeHidden();
+  await legs.getByRole("button", { name: "Править Ноги 1", exact: true }).click();
+  await expect(page.getByRole("dialog").getByRole("heading", { name: "Редактировать программу", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  expect((await measureLayout(page)).overflow).toBe(0);
+  await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+  await legs.getByRole("button", { name: "Начать", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Отмена", exact: true })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => {
+    const entry = localStorage.getItem("tyaga-draft-account:round01-user");
+    return entry ? JSON.parse(entry).workout.programDate : null;
+  })).toBe("2026-11-09");
   expect(fixture.errors).toEqual([]);
 });

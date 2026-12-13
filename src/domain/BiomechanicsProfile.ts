@@ -1,9 +1,9 @@
 import type { Exercise } from "../lib/types";
 
 export interface BiomechanicsProfile {
-  /** Длинные костные рычаги (высокий рост / длинные конечности): включает короткие подсказки по технике. */
+  /** Пользовательский режим для длинных конечностей, не результат оценки по росту. */
   longLevers: boolean;
-  /** Биакромиальная ширина плеч в см (опционально, 30–60 см) для расчёта оптимального хвата 1,4–1,5×. */
+  /** Биакромиальная ширина плеч в см (опционально, 30–60 см) для пересчёта ориентира хвата. */
   biacromialCm: number | null;
 }
 
@@ -68,14 +68,12 @@ export class BiomechanicsProfileStore {
     return clean;
   }
 
-  /** Оптимальная ширина хвата в жиме лёжа по Noteboom et al. (2024): 1,4–1,5× биакромиальной ширины. */
-  static optimalBenchGripCm(biacromialCm: number | null): { min: number; max: number } | null {
+  /** Пересчёт одного из изученных вариантов (1,5×) в см, не персональный оптимум.
+   * Noteboom et al. (2024) сравнили 1, 1,5 и 2×: https://doi.org/10.3389/fphys.2024.1393235
+   */
+  static flatBenchGripReferenceCm(biacromialCm: number | null): number | null {
     const clean = normalizeBiacromial(biacromialCm);
-    if (clean === null) return null;
-    return {
-      min: Math.round(clean * 1.4),
-      max: Math.round(clean * 1.5),
-    };
+    return clean === null ? null : Math.round(clean * 1.5);
   }
 
   /** Короткая 1-строчная подсказка техники для длиннорычажного атлета (null, если режим выключен). */
@@ -88,11 +86,15 @@ export class BiomechanicsProfileStore {
     if (!resolved.longLevers || !exercise) return null;
     const { id, familyId } = exercise;
 
-    if (id === "bench" || id === "incline-bar") {
-      const grip = BiomechanicsProfileStore.optimalBenchGripCm(resolved.biacromialCm);
+    if (id === "bench") {
+      const grip = BiomechanicsProfileStore.flatBenchGripReferenceCm(resolved.biacromialCm);
       return grip
-        ? `Хват ${grip.min}–${grip.max} см (1,4–1,5× плеч) · лопатки сведены · локти 45–60°`
-        : "Хват 1,4–1,5× ширины плеч · лопатки сведены · локти 45–60°, без отбива";
+        ? `Ориентир хвата: около ${grip} см между руками (1,5× ширины плеч)`
+        : "Ориентир хвата: 1,5× ширины плеч, не персональная норма";
+    }
+
+    if (id === "incline-bar") {
+      return "На наклонной скамье подбирай хват отдельно, не переноси размер из жима лёжа автоматически";
     }
 
     if (id === "squat") {

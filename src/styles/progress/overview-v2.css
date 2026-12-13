@@ -969,30 +969,4 @@
     max-width: 38ch;
     font-size: 0.85rem;
   }
-
-  /* Вкладки Прогресса: одна строка + явный индикатор границы на aria-selected="true" (modern-web-guidance/tabs) */
-  .progress-tabs {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-    scroll-snap-type: inline proximity;
-  }
-
-  .progress-tabs::-webkit-scrollbar {
-    display: none;
-  }
-
-  .progress-tabs > [role="tab"] {
-    flex: none;
-    scroll-snap-align: start;
-    white-space: nowrap;
-  }
-
-  .progress-tabs > [role="tab"][aria-selected="true"]::after {
-    content: "";
-    position: absolute;
-    inset: auto 10px 0;
-    border-block-end: 2px solid var(--accent);
-    border-radius: 2px;
-  }
 }

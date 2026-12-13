@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -8,6 +8,7 @@ import {
   Dumbbell,
   Flame,
   Link2,
+  LockKeyhole,
   Pencil,
   Trophy,
   Users,
@@ -25,6 +26,8 @@ import { useNow } from "../../lib/useNow";
 import { friendsApi } from "../../services/FriendsApi";
 import { profilePath } from "../navigation/profileRoute";
 import plate from "../../assets/tyaga-plate.webp";
+import { ProfileRhythm } from "./ProfileRhythm";
+import { profileWeekLabel, type ProfileWeek } from "./profileRhythm";
 import "./athlete.css";
 
 interface Props {
@@ -134,6 +137,8 @@ export default function AthletePage({
   const own = athleteId === "me" || athleteId === account.id;
   const reduced = useReducedMotion();
   const [limit, setLimit] = useState(8);
+  const [feedWeek, setFeedWeek] = useState<ProfileWeek>();
+  const feedHeading = useRef<HTMLHeadingElement>(null);
   const [peer, setPeer] = useState<FriendAthleteWorkouts & { receivedAt: number }>();
   const clock = useNow(!!peer && FriendsService.isOnline(peer.athlete, peer.serverTime), 5000);
   const [error, setError] = useState(false);
@@ -172,14 +177,16 @@ export default function AthletePage({
     };
   }, [own, workouts, timeZone, now]);
   const source = local?.sessions ?? peer?.workouts;
+  const sessionDates = useMemo(() => local?.sessions.map((w) => w.date) ?? [], [local]);
   const activity = useMemo(() => {
+    if (own) return [];
     const start = addCalendarDays(calendarWeek(today).from, -7 * 11);
     const trained = new Set(source?.map((w) => w.date));
     return Array.from({ length: 84 }, (_, i) => {
       const date = addCalendarDays(start, i);
       return { date, done: trained.has(date) };
     });
-  }, [today, source]);
+  }, [own, today, source]);
   const back = (
     <button type="button" className="ath-back" onClick={onBack}>
       <ArrowLeft size={17} />
@@ -193,7 +200,7 @@ export default function AthletePage({
         {error ? (
           <div className="ath-panel" role="alert">
             <h1>Профиль недоступен</h1>
-            <p>Проверь подключение. Тренировки видны только друзьям.</p>
+            <p>Проверь подключение. Ритм и рекорды видны только тебе.</p>
             <button
               className="button secondary"
               onClick={() => {
@@ -224,9 +231,10 @@ export default function AthletePage({
   const volume = local?.total ?? peer!.workouts.reduce((n, w) => n + w.volumeKg, 0);
   const sets = local?.sets ?? peer!.workouts.reduce((n, w) => n + w.setsCount, 0);
   const dates = activity.filter((d) => d.done).length;
+  const feed = feedWeek ? source.filter((w) => w.date >= feedWeek.from && w.date <= feedWeek.through) : source;
   return (
     <m.div
-      className="ath-page"
+      className={own ? "ath-page ath-own" : "ath-page"}
       initial={reduced ? false : { opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.18 }}
@@ -240,33 +248,49 @@ export default function AthletePage({
         </button>
       </header>
       <section className="ath-cover">
-        <div className="ath-banner">
-          <img src={plate} alt="" />
-          <span>{own ? "Мой профиль" : "Напарник"}</span>
-        </div>
-        <div className="ath-identity">
-          <div className="ath-avatar" aria-hidden="true">
-            {initials}
+        {own ? (
+          <div className="ath-own-cover">
+            <img className="ath-plate" src={plate} alt="" />
+            <div className="ath-own-person">
+              <div className="ath-avatar" aria-hidden="true">{initials}</div>
+              <div className="ath-name">
+                <div className="ath-kicker">Мой профиль</div>
+                <h1>{name}</h1>
+              </div>
+            </div>
+            <div className="ath-own-meta">
+              <div className="ath-actions">
+                <button className="button primary" type="button" onClick={onEdit}>
+                  <Pencil size={16} aria-hidden="true" /> Редактировать
+                </button>
+                <ShareProfile id={account.id} />
+              </div>
+              <span className="ath-private"><LockKeyhole size={14} aria-hidden="true" /> Ритм и рекорды видны только тебе</span>
+            </div>
           </div>
-          <div className="ath-name">
-            <h1>{name}</h1>
-            <p>
-              {own
-                ? "Тренировки видны только друзьям"
-                : [peer?.athlete.gym, focus].filter(Boolean).join(" · ") || "В друзьях"}
-            </p>
-          </div>
-          <div className="ath-actions">
-            {own && (
-              <button className="button primary" type="button" onClick={onEdit}>
-                <Pencil size={16} />
-                Редактировать
-              </button>
-            )}
-            <ShareProfile id={own ? account.id : athleteId} />
-          </div>
-        </div>
-        {!own && <p className="ath-scope">Статистика и активность — по последним 20 тренировкам</p>}
+        ) : (
+          <>
+            <div className="ath-banner">
+              <img src={plate} alt="" />
+              <span>Напарник</span>
+            </div>
+            <div className="ath-identity">
+              <div className="ath-avatar" aria-hidden="true">
+                {initials}
+              </div>
+              <div className="ath-name">
+                <h1>{name}</h1>
+                <p>
+                  {[peer?.athlete.gym, focus].filter(Boolean).join(" · ") || "В друзьях"}
+                </p>
+              </div>
+              <div className="ath-actions">
+                <ShareProfile id={athleteId} />
+              </div>
+            </div>
+            <p className="ath-scope">Статистика и активность — по последним 20 тренировкам</p>
+          </>
+        )}
         <dl className="ath-stats">
           <div>
             <dt>{own ? "Тренировки" : "В ленте"}</dt>
@@ -282,11 +306,26 @@ export default function AthletePage({
           </div>
         </dl>
       </section>
+      {own && <ProfileRhythm today={today} sessionDates={sessionDates} onShowWeek={(week) => {
+        setFeedWeek(week);
+        setLimit(8);
+        feedHeading.current?.focus();
+      }} />}
       <div className="ath-grid">
         <section className="ath-panel ath-feed">
-          <h2>Лента тренировок</h2>
-          {!source.length && <p>Здесь появятся завершённые тренировки.</p>}
-          {source.slice(0, limit).map((w) => {
+          <h2 ref={feedHeading} tabIndex={own ? -1 : undefined}>Лента тренировок</h2>
+          {feedWeek && (
+            <div className="ath-feed-filter">
+              <span role="status">{profileWeekLabel(feedWeek)}</span>
+              <button type="button" className="text-button" onClick={() => {
+                setFeedWeek(undefined);
+                setLimit(8);
+                feedHeading.current?.focus({ preventScroll: true });
+              }}>Все тренировки</button>
+            </div>
+          )}
+          {!feed.length && <p>{feedWeek ? "На этой неделе нет записей." : "Здесь появятся завершённые тренировки."}</p>}
+          {feed.slice(0, limit).map((w) => {
             const shared = "setsCount" in w;
             const { count, kg } = shared
               ? { count: w.setsCount, kg: w.volumeKg }
@@ -324,14 +363,14 @@ export default function AthletePage({
               </button>
             );
           })}
-          {source.length > limit && (
+          {feed.length > limit && (
             <button type="button" className="button secondary" onClick={() => setLimit(limit + 8)}>
               Показать ещё
             </button>
           )}
         </section>
         <aside className="ath-aside">
-          <section className="ath-panel">
+          {!own && <section className="ath-panel">
             <h2>Активность</h2>
             <p>{quantity(dates, "день", "дня", "дней")} в зале · 12 недель</p>
             <div className="ath-activity" aria-label="Дни тренировок за 12 недель">
@@ -343,7 +382,7 @@ export default function AthletePage({
                 />
               ))}
             </div>
-          </section>
+          </section>}
           {local && (
             <section className="ath-panel">
               <h2>

@@ -1,5 +1,5 @@
 import type { Exercise, WorkoutExercise } from "../lib/types";
-import { matchesExerciseSearch, normalizeExerciseSearch } from "../lib/search";
+import { normalizeExerciseSearch } from "../lib/search";
 import { ExerciseSearchRank } from "./ExerciseSearchRank";
 
 export class ExerciseCatalog {
@@ -95,12 +95,8 @@ export class ExerciseCatalog {
     zone?: string;
     equipment?: string;
   }) {
-    const found = this.curated.filter(
+    const found = ExerciseSearchRank.matching(this.curated, text).filter(
       (e) =>
-        matchesExerciseSearch(
-          `${e.name} ${e.nameEn} ${(e.aliases ?? []).join(" ")}`,
-          text,
-        ) &&
         (zone === "all" ||
           [...e.primary, ...e.secondary].includes(
             zone as Exercise["primary"][number],
@@ -116,6 +112,7 @@ export class ExerciseCatalog {
     const nameForRank = (e: Exercise) => normalized.includes(" ")
       ? ExerciseSearchRank.exactName(e, normalized) ?? e.name
       : e.name;
-    return ExerciseSearchRank.sort(found, text, nameForRank, () => true, (e) => e.recording.e1rmEligible === true, () => false, (e) => ExerciseSearchRank.isCore(e));
+    const ranked = ExerciseSearchRank.sort(found, text, nameForRank, () => true, (e) => e.recording.e1rmEligible === true, () => false, (e) => ExerciseSearchRank.isCore(e));
+    return ExerciseSearchRank.preferKnown(ranked, text);
   }
 }

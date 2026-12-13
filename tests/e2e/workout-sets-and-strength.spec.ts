@@ -88,7 +88,7 @@ test("R02-REQ09: новый подход наследует RIR предыдущ
 test("R02-REQ10: в день отдыха на «Сегодня» — «Следующая: <день> · <программа>»", async ({ page }) => {
   await round01Fixture(page, { routines: [routine("Низ тела", [3], ["squat", "rdl"])] });
   await expect(page.locator(".plan-next")).toContainText("Следующая: Чт · Низ тела");
-  await page.locator(".plan-next").click();
+  await page.getByRole("button", { name: "Выбрать программу", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Программы", exact: true, level: 1 })).toBeVisible();
 });
 
