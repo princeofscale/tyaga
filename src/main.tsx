@@ -12,6 +12,7 @@ import "./styles/phone.css";
 import "./components/android-rest-channels.css";
 import { handleAndroidBack } from "./device/back";
 import Journal from "./components/Journal";
+import DeviceRecovery from "./device/DeviceRecovery";
 
 const root = createRoot(document.getElementById("root")!);
 async function boot() {
@@ -19,7 +20,11 @@ async function boot() {
     window.addEventListener("tyaga:back", handleAndroidBack);
     try {
       const { installLocalBackend } = await import("./device/localBackend");
-      await installLocalBackend();
+      const recovery = await installLocalBackend();
+      if (recovery) {
+        root.render(<DeviceRecovery plan={recovery} onReady={openJournal} />);
+        return;
+      }
     } catch (error) {
       // Do not run auth/cache cleanup against a partially opened or missing DB.
       console.error("Не удалось открыть журнал на устройстве", error);
@@ -30,6 +35,11 @@ async function boot() {
       </main>);
       return;
     }
+  }
+  openJournal();
+}
+function openJournal() {
+  if (import.meta.env.MODE === "device") {
     void import("./device/cloudSync").then((m) => m.startCloudSync()).catch(console.error);
   }
   root.render(<React.StrictMode><Journal /></React.StrictMode>);

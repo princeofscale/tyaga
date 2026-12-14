@@ -1,8 +1,8 @@
 import { apiClient } from "../services/ApiClient";
-import { JournalCloud, type CloudMode, type CloudStatus } from "./JournalCloud";
+import { cloudOrigin, JournalCloud, type CloudMode, type CloudStatus } from "./JournalCloud";
 
 export type { CloudState, CloudStatus } from "./JournalCloud";
-export const CLOUD_URL = (import.meta.env?.VITE_CLOUD_URL ?? "").replace(/\/$/, "");
+export const CLOUD_URL = cloudOrigin(import.meta.env?.VITE_CLOUD_URL ?? "");
 const notify = (name: string) => {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(name));
 };

@@ -2,6 +2,8 @@
 // journal works offline with no server. The database file lives in IndexedDB.
 import initSqlJs, { type Database, type SqlValue } from "sql.js";
 import { deviceFile } from "./databaseFile";
+import { isolateSharedValues, planDeviceStart, type RecoveryPlan } from "./deviceStartup";
+import { hasRecoveryCopies } from "./recoveryStore";
 import { LocalD1 } from "./LocalD1";
 import wasmUrl from "sql.js/dist/sql-wasm.wasm?url";
 import { handleApi, type Env } from "../../server/index";
@@ -15,14 +17,25 @@ const migrations = import.meta.glob("../../drizzle/*.sql", {
 const scalar = (db: Database, sql: string, params: SqlValue[] = []) =>
   db.exec(sql, params)[0]?.values[0]?.[0] ?? null;
 
-export async function installLocalBackend() {
+export async function installLocalBackend(): Promise<RecoveryPlan | undefined> {
   const SQL = await initSqlJs({ locateFile: () => wasmUrl });
-  let committed = await deviceFile.read();
-  if (committed !== undefined && (!(committed instanceof Uint8Array) || !committed.byteLength)) {
-    throw new Error("Неизвестный формат локальной базы");
+  const committed = await deviceFile.read();
+  const plan = await planDeviceStart(committed, bytes => new SQL.Database(bytes), localStorage, hasRecoveryCopies);
+  const open = async () => {
+    if (plan.kind === "separate-shared") {
+      await isolateSharedValues(localStorage, values => deviceFile.isolate(committed, values).then(() => undefined));
+    }
+    await startBackend(SQL, committed, "db" in plan ? plan.db : undefined, plan.kind === "isolate");
+  };
+  if (plan.kind === "isolate" || plan.kind === "separate-shared") {
+    return { keepDatabase: plan.kind === "separate-shared", continue: open };
   }
-  let db = new SQL.Database(committed);
-  let migrated = !committed;
+  await open();
+}
+
+async function startBackend(SQL: Awaited<ReturnType<typeof initSqlJs>>, committed: Uint8Array | undefined, existing: Database | undefined, isolate: boolean) {
+  let db = existing ?? new SQL.Database();
+  let migrated = !existing;
   const pragmas = () => db.exec("PRAGMA foreign_keys = ON");
   pragmas();
   db.exec("CREATE TABLE IF NOT EXISTS device_migrations (name TEXT PRIMARY KEY)");
@@ -56,7 +69,14 @@ export async function installLocalBackend() {
     await deviceFile.write(bytes);
     committed = bytes;
   };
-  if (migrated) await commit();
+  if (!existing) {
+    const bytes = db.export();
+    pragmas();
+    if (isolate) {
+      await isolateSharedValues(localStorage, async values => { await deviceFile.isolate(committed, values, bytes); });
+    } else await deviceFile.create(bytes);
+    committed = bytes;
+  } else if (migrated) await commit();
   void navigator.storage?.persist?.().catch(() => false);
 
   let queue: Promise<unknown> = Promise.resolve();

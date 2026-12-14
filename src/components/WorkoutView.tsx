@@ -134,6 +134,8 @@ type Props = {
   onLockSelection?: (setId: string | null) => void;
   draft: Draft | null;
   update: (draft: Draft) => void;
+  /** Unlike field edits, a mark can't be shown or start rest until the owner has written it. */
+  commitSet?: (expected: Draft, next: Draft) => "saved" | "stale" | "failed";
   canEdit: () => boolean;
   settings: Settings;
   history: Workout[];
@@ -177,6 +179,7 @@ export default function WorkoutView({
   focusRequest, notificationError, notificationState, onOpenRestNotifications, onLockSelection, readOnly = false,
   draft,
   update,
+  commitSet,
   canEdit,
   settings,
   history,
@@ -209,6 +212,7 @@ export default function WorkoutView({
   const [announcement, setAnnouncement] = useState("");
   const [rirHelp, setRirHelp] = useState(false);
   const [entryPanel, setEntryPanel] = useState(false);
+  const [failedMark, setFailedMark] = useState<SetEntry | null>(null);
   const [needs, setNeeds] = useState<{ setId: string; field: MissingField } | null>(null);
   const [plateCalcTarget, setPlateCalcTarget] = useState<{ weight: number; ei: number } | null>(null);
   const [swapTarget, setSwapTarget] = useState<{ ei: number; exercise: Exercise } | null>(null);
@@ -254,6 +258,7 @@ export default function WorkoutView({
   const focusGymToggle = useRef(false);
   const consumedFocus = useRef<string | null>(null);
   const lastGymMark = useRef<number | null>(null);
+  const pressedSet = useRef<SetEntry | null>(null);
   const hintPrefix = useId();
   const entryPanelId = hintPrefix + "-entry";
   useLayoutEffect(() => {
@@ -960,10 +965,9 @@ export default function WorkoutView({
 
   /** Weight and reps can follow the edit. Effort follows only on explicit request. */
   const changeSet = (ei: number, si: number, patch: Partial<SetEntry>, propagate = false) => {
-    if (patch.done) audioHaptics.playSetDone();
-
     const targetEx = w.exercises[ei];
     const targetSet = targetEx.sets[si];
+    if (patch.done !== undefined && (readOnly || saving || patch.done === targetSet.done)) return false;
     if (isLaidV2 && ("rir" in patch || "done" in patch)) {
       const details = { ...targetSet.laidV2 };
       if ("rir" in patch) {
@@ -994,8 +998,6 @@ export default function WorkoutView({
     const rest = patch.done && !draft.editing ? WorkoutSetRest.forSet(targetEx, si, transition?.shortTransition === true, {
       fallbackSeconds: restSeconds, inDeload, plan: activeLaidPlan, periodization: activeLaidPeriodization,
     }, next?.set) : null;
-    if (rest) setSmartRestMeta(rest);
-
     const shouldAutoResume =
       !draft.editing &&
       !draft.manualDuration &&
@@ -1007,7 +1009,7 @@ export default function WorkoutView({
       next ? { exerciseId: next.entry.exerciseId, setId: next.set.id } : undefined,
       targetSet.id,
     ) : patch.done === false ? { ...draft, ...WorkoutInput.uncheckRest(draft, targetSet.id) } : draft;
-    update({
+    const edited: Draft = {
       ...nextDraft,
       resumeSet: patch.done ? nextDraft.restFocus : { exerciseId: targetEx.exerciseId, setId: targetSet.id },
       manualSetEdits: ManualSetEdits.record(draft.manualSetEdits, targetEx.exerciseId, targetSet, patch),
@@ -1028,7 +1030,19 @@ export default function WorkoutView({
             : e,
         ),
       },
-    });
+    };
+    if (patch.done === undefined) {
+      update(edited);
+    } else {
+      const result = commitSet?.(draft, edited);
+      if (result !== "saved") {
+        if (result === "failed") setFailedMark(targetSet);
+        return false;
+      }
+      setFailedMark(null);
+      if (rest) setSmartRestMeta(rest);
+      if (patch.done) audioHaptics.playSetDone();
+    }
     return next;
   };
 
@@ -1392,12 +1406,14 @@ export default function WorkoutView({
       return false;
     };
     const toggleSet = (row: HTMLElement, rapidTouch = true) => {
+      if (!row.isConnected || row.dataset.setId !== set.id || row.dataset.exerciseId !== entry.exerciseId) return false;
       const now = performance.now();
       if (gym && rapidTouch && lastGymMark.current !== null && now - lastGymMark.current < 350) return false;
       if (!set.done && !validate(row)) return false;
+      const next = changeSet(ei, si, { done: !set.done });
+      if (next === false) return false;
       if (gym) lastGymMark.current = now;
       setNeeds(null);
-      const next = changeSet(ei, si, { done: !set.done });
       if (!set.done && (gym || gymSetId === set.id)) selectGymSet(next?.set.id ?? set.id);
       return true;
     };
@@ -1414,17 +1430,22 @@ export default function WorkoutView({
         disabled={saving || readOnly}
         aria-label={`${toggleLabel}: ${name}`}
         aria-pressed={set.done}
-        onPointerDown={gym ? event => {
+        onPointerDown={event => {
+          pressedSet.current = set;
           // Do not collapse the IME strip between pointerdown and click.
-          if (gymRowRef.current?.contains(document.activeElement)) event.preventDefault();
-        } : undefined}
-        onKeyDown={gym ? event => {
+          if (gym && gymRowRef.current?.contains(document.activeElement)) event.preventDefault();
+        }}
+        onPointerCancel={() => { pressedSet.current = null; }}
+        onKeyDown={event => {
           if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
-        } : undefined}
+        }}
         onClick={(event) => {
           event.stopPropagation();
+          const pressed = pressedSet.current;
+          pressedSet.current = null;
+          if (event.detail > 1 || (event.detail > 0 && pressed && pressed !== set)) return;
           const row = gym ? gymRowRef.current : event.currentTarget.closest<HTMLElement>(".set-row");
-          if (row?.dataset.setId === set.id) toggleSet(row, event.detail > 1 || (event.nativeEvent as PointerEvent).pointerType === "touch");
+          if (row) toggleSet(row, (event.nativeEvent as PointerEvent).pointerType === "touch");
         }}
       >
         <svg className="set-check-feedback" aria-hidden="true" width="22" height="22" viewBox="0 0 24 24"
@@ -1499,6 +1520,18 @@ export default function WorkoutView({
             onShift={shiftField} onRecord={set.done ? validate : toggleSet}>{fields}</GymSetFields> : fields}
           {!gym && check}
         </div>
+        {failedMark === set && !readOnly && (
+          <div className="set-hint" role="alert">
+            {set.done ? "Не удалось снять отметку." : "Подход не записан."} Проверь свободное место и повтори.
+            <button type="button" className="button secondary" disabled={saving} onClick={(event) => {
+              const row = event.currentTarget.closest(".gym-set-editor, .set-row-wrapper")?.querySelector<HTMLElement>(".gym-set-row, .set-row");
+              if (row) toggleSet(row, false);
+            }}>{set.done ? "Повторить снятие отметки" : "Повторить запись подхода"}</button>
+            {persistence !== "failed" && <button type="button" className="text-button" onClick={onExport}>
+              <Download size={15} /> Скачать черновик
+            </button>}
+          </div>
+        )}
         {(() => {
           const prHit = prDetector.checkSet(entry, set);
           if (!prHit) return null;

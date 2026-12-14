@@ -224,13 +224,16 @@ export function BodyweightModal({
               className="bw-sync-icon"
               aria-label="Экспорт веса"
               title="Экспорт веса в JSON"
-              onClick={() =>
-                void saveFile(
-                  "tyaga-bodyweight.json",
-                  JSON.stringify(journal.export(), null, 2),
-                  "application/json",
-                )
-              }
+              onClick={async () => {
+                setError(tracker.storageIssue());
+                setNotice("");
+                try {
+                  const result = await saveFile("tyaga-bodyweight.json", JSON.stringify(journal.export(), null, 2));
+                  if (result === "cancelled") setNotice("Отправка файла не подтверждена.");
+                } catch {
+                  setError("Не удалось выгрузить журнал веса. Попробуй ещё раз.");
+                }
+              }}
             >
               <Download size={15} aria-hidden="true" />
             </button>

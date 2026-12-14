@@ -13,8 +13,20 @@ const interrupted = "Облачная сессия изменилась. Пов�
 const address = (s: string) => s.trim().toLowerCase();
 const present = (v: unknown): v is string => typeof v === "string" && !!v.trim();
 
-// An old build stored the local accountId (sometimes missing) and email, not the cloud ID.
-type Owner = { accountId?: string; cloudAccountId?: string; email: string };
+const reauth = "Сервер облака изменился или адрес прежней сессии неизвестен. Войди снова с прежней почтой. Журнал остался на телефоне.";
+
+/** An origin, not a URL prefix: never accept credentials, paths or an insecure transport. */
+export function cloudOrigin(raw: string): string {
+  try {
+    const url = new URL(raw);
+    if (url.protocol === "https:" && !url.username && !url.password && url.pathname === "/" && !url.search && !url.hash)
+      return url.origin;
+  } catch { /* not configured */ }
+  return "";
+}
+
+// A legacy session may identify an owner, but is never a network credential.
+type Owner = { accountId?: string; cloudAccountId?: string; email: string; origin?: string };
 type Session = Owner & {
   token: string;
   localCursor: number;
@@ -29,6 +41,7 @@ export type CloudStatus = {
   message: string;
   lastSyncAt?: string;
   email?: string;
+  reauth?: boolean;
 };
 
 type Options = {
@@ -59,7 +72,17 @@ export class JournalCloud {
   private changes = 0;
   private synced = 0;
 
-  constructor(private readonly io: Options) {}
+  private readonly origin: string;
+  constructor(private readonly io: Options) { this.origin = cloudOrigin(io.url); }
+
+  private trusted(session: Session): session is CloudState {
+    const binding = this.read<Owner>(OWNER_KEY);
+    checkOwner(binding, session);
+    return !!this.origin && session.origin === this.origin && binding?.origin === this.origin &&
+      !!session.accountId && binding.accountId === session.accountId &&
+      !!session.cloudAccountId && binding.cloudAccountId === session.cloudAccountId &&
+      [session.localCursor, session.cloudCursor].every(n => Number.isSafeInteger(n) && n >= 0);
+  }
 
   private notify() { this.io.notify("tyaga:cloud"); }
 
@@ -87,7 +110,13 @@ export class JournalCloud {
     const binding = this.read<Owner>(OWNER_KEY);
     const session = this.read<Session>(SESSION_KEY);
     if (session) checkOwner(binding, session);
-    let owner = binding ?? session;
+    const known = binding ?? session;
+    let owner: Owner | null = known && {
+      email: known.email,
+      accountId: binding?.accountId ?? session?.accountId,
+      cloudAccountId: binding?.cloudAccountId ?? session?.cloudAccountId,
+      origin: binding?.origin ?? session?.origin,
+    };
     // Old Android versions could leave only the bodyweight journal's email on disconnect.
     if (localId && !binding) {
       const old = this.io.storage().getItem(`tyaga-bodyweight-bound:${localId}`);
@@ -100,9 +129,9 @@ export class JournalCloud {
     return owner;
   }
 
-  private bind({ accountId, email, cloudAccountId }: Owner) {
+  private bind({ accountId, email, cloudAccountId, origin }: Owner) {
     // Whitelist fields: an expired token, password or recovery code must not survive disconnect.
-    const owner = { accountId, email: address(email), cloudAccountId };
+    const owner = { accountId, email: address(email), cloudAccountId, origin };
     checkOwner(this.owner(accountId), owner);
     this.write(OWNER_KEY, owner);
   }
@@ -120,9 +149,7 @@ export class JournalCloud {
     if (!active) return null;
     try {
       const stored = this.read<Session>(SESSION_KEY);
-      const binding = this.read<Owner>(OWNER_KEY);
-      if (!binding?.accountId || !binding.cloudAccountId || stored?.token !== active.token) return null;
-      checkOwner(binding, active);
+      if (!stored || stored.token !== active.token || !this.trusted(stored) || active.origin !== this.origin) return null;
       checkOwner(stored, active);
       return { ...active };
     } catch { return null; }
@@ -130,8 +157,11 @@ export class JournalCloud {
 
   status(): CloudStatus {
     let session: Session | null;
-    try { session = this.read<Session>(SESSION_KEY); }
-    catch { return { kind: "error", message: unavailable }; }
+    try {
+      session = this.read<Session>(SESSION_KEY);
+      if (session && !this.trusted(session)) return { kind: "error", message: reauth, reauth: true };
+    } catch { return { kind: "error", message: unavailable }; }
+    if (this.error === wrongOwner) return { kind: "error", message: wrongOwner };
     const summary = session ? { email: session.email, lastSyncAt: session.lastSyncAt } : {};
     if (this.running && session) return { ...summary, kind: "syncing", message: "Синхронизация журнала…" };
     if (this.error || session?.error) return { ...summary, kind: "error", message: this.error || session!.error! };
@@ -161,7 +191,7 @@ export class JournalCloud {
     this.invalidate();
     try {
       const session = this.read<Session>(SESSION_KEY);
-      if (session && !this.read<Owner>(OWNER_KEY)) this.bind(session);
+      if (session) this.bind(this.owner()!);
       this.write(SESSION_KEY, null);
     } catch {
       // Fail closed: never discard the last surviving owner marker on storage failure.
@@ -171,15 +201,19 @@ export class JournalCloud {
   }
 
   private async remote<T>(path: string, token: string | null, body?: unknown) {
-    if (!this.io.url) throw new Error("Облако не настроено в этой версии приложения.");
+    if (!this.origin) throw new Error("Облако не настроено в этой версии приложения.");
+    if (token) {
+      const stored = this.read<Session>(SESSION_KEY);
+      if (!stored || stored.token !== token || !this.trusted(stored)) throw new Error(interrupted);
+    }
     const controller = new AbortController();
     const cancel = () => controller.abort();
     const signal = this.controller.signal;
     signal.addEventListener("abort", cancel, { once: true });
     const timeout = setTimeout(cancel, 20_000);
     try {
-      const response = await this.io.fetch(this.io.url + path, {
-        method: body === undefined ? "GET" : "POST", credentials: "omit", cache: "no-store",
+      const response = await this.io.fetch(this.origin + path, {
+        method: body === undefined ? "GET" : "POST", credentials: "omit", cache: "no-store", redirect: "error",
         headers: {
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
           ...(body === undefined ? {} : { "Content-Type": "application/json" }),
@@ -208,7 +242,11 @@ export class JournalCloud {
   }
 
   private assertCurrent(epoch: number, token?: string) {
-    if (epoch !== this.epoch || (token && this.read<Session>(SESSION_KEY)?.token !== token)) throw new Error(interrupted);
+    if (epoch !== this.epoch) throw new Error(interrupted);
+    if (token) {
+      const stored = this.read<Session>(SESSION_KEY);
+      if (!stored || stored.token !== token || !this.trusted(stored)) throw new Error(interrupted);
+    }
   }
 
   async connect(mode: CloudMode, email: string, password: string, displayName: string, recoveryCode?: string, onCode?: (code: string) => void) {
@@ -219,8 +257,11 @@ export class JournalCloud {
     const candidate = { accountId: local.id, email: address(email) };
     checkOwner(owner, candidate);
     if (owner && mode === "register") throw new Error(wrongOwner);
-    if (this.read<Session>(SESSION_KEY)) throw new Error("Сначала отключи текущую сессию облака.");
-    const epoch = ++this.epoch;
+    const previous = this.read<Session>(SESSION_KEY);
+    if (previous && this.trusted(previous)) throw new Error("Сначала отключи текущую сессию облака.");
+    const priorSession = this.io.storage().getItem(SESSION_KEY);
+    this.invalidate();
+    const epoch = this.epoch;
     const { data, token } = await this.remote<{ profile: AccountProfile; recoveryCode?: string }>(
       `/api/auth/${mode}`, null, {
         email: candidate.email, password,
@@ -234,7 +275,10 @@ export class JournalCloud {
     if ((await this.localProfile()).id !== local.id) throw new Error(wrongOwner);
     this.assertCurrent(epoch);
     checkOwner(candidate, { email: data.profile.email });
-    const state: CloudState = { ...candidate, cloudAccountId: data.profile.id, token, localCursor: 0, cloudCursor: 0 };
+    if (this.io.storage().getItem(SESSION_KEY) !== priorSession) throw new Error(interrupted);
+    // Cursors from a different or unknown server cannot acknowledge data here.
+    const state: CloudState = { ...candidate, origin: this.origin, cloudAccountId: data.profile.id, token, localCursor: 0, cloudCursor: 0 };
+    checkOwner(owner, state);
     this.bind(state);
     this.write(SESSION_KEY, state);
     this.verified = state;
@@ -283,12 +327,15 @@ export class JournalCloud {
   private async run(epoch: number) {
     const session = this.read<Session>(SESSION_KEY);
     if (!session) return;
+    if (!this.trusted(session)) {
+      this.verified = null;
+      throw new Error(reauth);
+    }
     const local = await this.localProfile();
     this.assertCurrent(epoch, session.token);
     const owner = this.owner(local.id);
     checkOwner(owner, { accountId: local.id, email: session.email });
-    let cloudAccountId = session.cloudAccountId;
-    if (!this.state() || !cloudAccountId || !session.accountId) {
+    if (!this.state()) {
       // On every cold launch a stored token proves both identities before ANY client
       // can use it. A disconnected phone has the cache key but no network credentials.
       const { data } = await this.remote<{ profile: AccountProfile | null }>("/api/auth/session", session.token);
@@ -298,10 +345,9 @@ export class JournalCloud {
       this.assertCurrent(epoch, session.token);
       const verified = { email: data.profile.email, accountId: local.id, cloudAccountId: data.profile.id };
       checkOwner(session, verified);
-      this.bind(verified);
-      cloudAccountId = verified.cloudAccountId;
+      checkOwner(this.owner(local.id), verified);
     }
-    let state: CloudState = { ...session, accountId: local.id, cloudAccountId, email: address(session.email) };
+    let state: CloudState = { ...session, email: address(session.email) };
     checkOwner(owner, state);
     this.write(SESSION_KEY, state);
     this.verified = state;

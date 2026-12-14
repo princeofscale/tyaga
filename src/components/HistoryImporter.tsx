@@ -13,6 +13,11 @@ import {
   type ImportPreview,
   type ImportOptions,
 } from "../domain/WorkoutImport";
+import { ImportChunks } from "../domain/ImportChunks";
+import { checkedJournalStorage } from "../lib/checkedJournalStorage";
+import { decodeBackup, restoreDraft } from "../domain/JournalArchive";
+import { newDraft, type Draft } from "../lib/draft";
+import { RecoveryPicker } from "./RecoveryPicker";
 import { ImportNameMatcher } from "../domain/ImportNameMatcher";
 import { DateText } from "../domain/DateText";
 import { RestorePlan, type ExistingData } from "../domain/RestorePlan";
@@ -34,15 +39,24 @@ type Props = {
     theme?: ThemeId;
     weightCount?: number;
     profile?: ProfileBackup;
+    showSummary: boolean;
   }) => Promise<void>;
   onBusy: (busy: boolean) => void;
   /** «restore» — окно «Восстановление из копии»: только JSON Тяги, итог остаётся на экране до закрытия. */
   mode?: "import" | "restore";
   /** Что уже есть в аккаунте — для строк «Новых · Уже есть · Отличаются». */
   existing?: ExistingData;
-  onClose?: () => void;
+  onClose?: (withDraft: boolean) => void;
+  owner: string;
+  draftOpen: boolean;
+  installDraft: (draft: Draft) => boolean;
+  beforeRestore: () => Promise<void>;
 };
 export default function HistoryImporter({
+  owner,
+  draftOpen,
+  installDraft,
+  beforeRestore,
   timeZone,
   onComplete,
   onBusy,
@@ -66,6 +80,13 @@ export default function HistoryImporter({
     timeZone,
   });
   const [preview, setPreview] = useState<ImportPreview | null>(null);
+  const [restoreAliases, setRestoreAliases] = useState<Map<string, string>>();
+  const [takeDraft, setTakeDraft] = useState(false);
+  const [draftInstalled, setDraftInstalled] = useState(false);
+  const checkpointMade = useRef(false);
+  const draftOnly = preview?.draft && !preview.workouts.length && !preview.extras?.settings &&
+    !preview.extras?.bodyweight && !preview.extras?.routines.length && !preview.extras?.customExercises.length;
+  const includeDraft = !!preview?.draft && !draftOpen && takeDraft;
   const [matches, setMatches] = useState<Record<string, Exercise[]>>({});
   // Only what the user changed by hand; everything else follows ImportMapping.
   const [userChoices, setUserChoices] = useState<Record<string, string>>({}),
@@ -104,9 +125,13 @@ export default function HistoryImporter({
   async function file(file: File | undefined) {
     const gen = ++fileGen.current;
     reset();
+    setText("");
+    setFileName("");
+    checkpointMade.current = false;
     if (!file) return;
-    if (file.size > 10 * 1024 * 1024) {
-      setError("Выбери файл не больше 10 МБ.");
+    const isJson = file.name.toLowerCase().endsWith(".json");
+    if (file.size > (isJson ? ImportChunks.maxNativeBytes : ImportChunks.maxCsvBytes)) {
+      setError(isJson ? "Файл больше 32 МБ. Выбери одну часть копии журнала." : "Выбери CSV не больше 10 МБ.");
       return;
     }
     if (restoring && !file.name.toLowerCase().endsWith(".json")) {
@@ -136,7 +161,11 @@ export default function HistoryImporter({
     markBusy(true);
     setError("");
     try {
-      const data = new WorkoutImport(options).parse(text, format);
+      const data = await new WorkoutImport(options).read(text, format);
+      setRestoreAliases(data.format === "tyaga" && existing
+        ? await RestorePlan.prepareWorkouts(data.workouts, existing.workouts) : undefined);
+      setTakeDraft(!!data.draft && !draftOpen && !data.draft.editing &&
+        !existing?.workouts.some(w => w.id === data.draft?.workout.id));
       if (data.workouts.some((w) => w.date > localDate(new Date(), w.timeZone)))
         throw new Error(
           "Файл содержит будущие даты. Проверь порядок дня и месяца.",
@@ -214,12 +243,28 @@ export default function HistoryImporter({
   }, [preview, journal]);
   const plan = useMemo(() => {
     if (!preview || preview.format !== "tyaga" || !existing) return null;
-    const workouts = RestorePlan.workouts(preview.workouts, existing.workouts);
+    const { tally: workouts, conflicts } = RestorePlan.workoutReview(preview.workouts, existing.workouts, restoreAliases);
     const routines = RestorePlan.routines(preview.extras?.routines ?? [], existing.routines);
     const customs = RestorePlan.customExercises(preview.extras?.customExercises ?? [], existing.customExercises);
     const favorites = RestorePlan.favorites(preview.extras?.favorites ?? [], existing.favorites);
-    return { workouts, routines, customs, favorites, nothing: RestorePlan.nothingNew(workouts, [routines, customs, favorites]) };
-  }, [preview, existing]);
+    return { workouts, conflicts, routines, customs, favorites, nothing: RestorePlan.nothingNew(workouts, [routines, customs, favorites]) };
+  }, [preview, existing, restoreAliases]);
+  const [conflictId, setConflictId] = useState("");
+  const selected = plan?.conflicts.find(w => w.nativeId === conflictId) ?? plan?.conflicts[0];
+  function openAlternative() {
+    if (!selected || draftOpen || busy) return;
+    try {
+      // 'text' is the same immutable, already reviewed file. Nothing from this path is submitted to the API.
+      const rows = decodeBackup(text).workouts as import("../lib/types").Workout[];
+      const source = rows.find(row => row.id === selected.nativeId);
+      if (!source || !installDraft(restoreDraft(newDraft(source, true))))
+        throw new Error("Черновик не записан. Проверь свободное место и другие открытые тренировки.");
+      setDraftInstalled(true);
+      setFinished(["Вариант из файла открыт как черновик.", "История не изменилась. Другие данные из файла не переносились."]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Не удалось открыть выбранную тренировку.");
+    }
+  }
   // R11-REQ03: два цикла Лейда после восстановления — предупреждаем заранее; со снятым «Перенести программы» циклов не прибавится.
   const laidNotice =
     preview?.format === "tyaga" && existing && restoreExtras
@@ -260,7 +305,21 @@ export default function HistoryImporter({
       imported: 0,
       skipped: 0,
     });
+    let historyCommitted = false;
     try {
+      if (preview.draft && draftOnly && includeDraft) {
+        if (!installDraft(restoreDraft(preview.draft))) throw new Error("Черновик не записан. Проверь место на устройстве и другие открытые тренировки.");
+        setDraftInstalled(true);
+        setFinished(["Черновик восстановлен.", "Таймер на паузе. Исходная история не менялась."]);
+        return;
+      }
+      if (!checkpointMade.current) {
+        try { await beforeRestore(); }
+        catch (cause) {
+          throw new Error("Перенос не начат: не удалось создать контрольную копию. Дождись загрузки журнала, проверь свободное место и повтори.", { cause });
+        }
+        checkpointMade.current = true;
+      }
       const prepared = ImportNameMatcher.prepare(preview, {
         choiceFor,
         find: exerciseById,
@@ -271,6 +330,7 @@ export default function HistoryImporter({
       const result = await importService.import(prepared, setProgress, {
         replace: replaceImported && prepared.format !== "tyaga",
       });
+      historyCommitted = result.imported > 0;
       if (restoreExtras && prepared.extras)
         await importService.restoreExtras(prepared, result.idMap, (phase) =>
           setProgress((p) => ({ ...p!, phase })),
@@ -285,12 +345,11 @@ export default function HistoryImporter({
       const nutritionRestored = (() => {
         const incoming = prepared.extras?.nutrition;
         if (!restoreNutrition || !incoming) return null;
-        const nStore = new NutritionStore(journal.ownerAccountId);
-        const current = nStore.readRaw(localDate(new Date(), timeZone));
+        const current = checkedJournalStorage(storage => new NutritionStore(journal.ownerAccountId, storage).readRaw(localDate(new Date(), timeZone)));
         const merged = JournalBackup.mergeNutrition(current, incoming, replaceNutrition);
         const changed = merged.profileUpdated || merged.added > 0 || (replaceNutrition && merged.conflictDates.length > 0);
         if (changed) {
-          nStore.save(merged.state);
+          checkedJournalStorage(storage => new NutritionStore(journal.ownerAccountId, storage).save(merged.state));
           void new NutritionSync(journal.ownerAccountId).push(merged.state);
         }
         return { ...merged, changed };
@@ -298,19 +357,20 @@ export default function HistoryImporter({
       const prefsRestored = (() => {
         const incoming = prepared.extras?.preferences;
         if (!restorePreferences || !incoming) return null;
-        const current = UserPreferences.readLocal(journal.ownerAccountId);
+        const current = checkedJournalStorage(storage => UserPreferences.readLocal(journal.ownerAccountId, storage));
         const merged = JournalBackup.mergePreferences(current, incoming, replacePreferences);
         const changed =
           merged.notesAdded > 0 ||
           merged.supplementsAdded > 0 ||
           merged.settingsChanged;
         if (changed) {
-          UserPreferences.writeLocal(journal.ownerAccountId, merged.merged);
+          checkedJournalStorage(storage => UserPreferences.writeLocal(journal.ownerAccountId, merged.merged, storage));
           void new PreferencesSync(journal.ownerAccountId).push(merged.merged);
         }
         return { ...merged, changed };
       })();
       await onComplete({
+        showSummary: restoring || !!preview.draft,
         ...(restoreProfile && prepared.extras?.profile
           ? { profile: prepared.extras.profile }
           : {}),
@@ -329,7 +389,9 @@ export default function HistoryImporter({
           ? { settings: prepared.extras.settings }
           : {}),
       });
-      if (restoring) {
+      const restoredDraft = includeDraft && prepared.draft ? installDraft(restoreDraft(prepared.draft, result.idMap)) : false;
+      setDraftInstalled(restoredDraft);
+      if (restoring || preview.draft) {
         const added = result.imported - (result.replaced ?? 0);
         // Те же слова и та же арифметика, что в предпросмотре: «Новых · Уже есть · Отличаются».
         const tally = (label: string, added: number, t?: { same: number; differs: number }) =>
@@ -351,16 +413,23 @@ export default function HistoryImporter({
           if (plan.customs.total) lines.push(tally("Свои упражнения", plan.customs.added, plan.customs));
           if (plan.favorites.total) lines.push(tally("Избранное", plan.favorites.added, plan.favorites));
         }
+        if (preview.draft) lines.push(restoredDraft ? "Черновик восстановлен. Таймер на паузе."
+          : includeDraft ? "Черновик не записан. Проверь свободное место и открытые тренировки, затем повтори восстановление из этого файла."
+          : "Черновик из файла не перенесён. Текущая тренировка не менялась.");
         const anything =
-          added > 0 ||
+          restoredDraft || added > 0 ||
           (restored?.added ?? 0) > 0 ||
           Boolean(nutritionRestored?.changed) ||
           Boolean(prefsRestored?.changed) ||
           (restoreExtras && plan && (plan.routines.added + plan.customs.added + plan.favorites.added) > 0);
-        setFinished([anything ? "Восстановление завершено." : `Ничего не добавлено: ${plan?.nothing ? plan.nothing.replace("Ничего нового: ", "") : "всё из копии уже в аккаунте"}.`, ...lines]);
+        setFinished([includeDraft && !restoredDraft ? "Черновик не удалось восстановить." : anything ? "Восстановление завершено." : `Ничего не добавлено: ${plan?.nothing ? plan.nothing.replace("Ничего нового: ", "") : "всё из копии уже в аккаунте"}.`, ...lines]);
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Импорт остановлен");
+      setProgress(null);
+      const message = e instanceof Error ? e.message : "Импорт остановлен";
+      setError(historyCommitted
+        ? `Тренировки уже перенесены, но восстановление не закончено. ${message} Повтори с тем же файлом: тренировки не задвоятся.`
+        : message);
     } finally {
       markBusy(false);
     }
@@ -375,8 +444,8 @@ export default function HistoryImporter({
               <li key={line}>{line}</li>
             ))}
           </ul>
-          <button type="button" className="button primary full-width" onClick={onClose}>
-            Закрыть
+          <button type="button" className="button primary full-width" onClick={() => onClose?.(draftInstalled)}>
+            {draftInstalled ? "Открыть тренировку" : "Закрыть"}
           </button>
         </section>
       </div>
@@ -391,15 +460,18 @@ export default function HistoryImporter({
       <label className="import-file">
         <FileUp size={30} />
         <b>{fileName || (restoring ? "Выбрать файл копии" : "Выбрать файл экспорта")}</b>
-        <span>{restoring ? "JSON копии Тяги · до 10 МБ" : "CSV или JSON · до 10 МБ"}</span>
+        <span>{restoring ? "Копия или черновик Тяги · JSON до 32 МБ на часть" : "CSV до 10 МБ · JSON до 32 МБ"}</span>
         <input
           aria-label="Файл истории тренировок"
           type="file"
           accept={restoring ? ".json,application/json" : ".csv,.json,text/csv,application/json"}
           disabled={busy}
-          onChange={(e) => void file(e.target.files?.[0])}
+          onChange={(e) => { void file(e.target.files?.[0]); e.target.value = ""; }}
         />
       </label>
+      {restoring && !preview && import.meta.env.MODE === "device" && (
+        <RecoveryPicker key={owner} owner={owner} disabled={busy} onSelect={file} />
+      )}
       {restoring ? null : <fieldset disabled={busy} className="import-options">
         <label>
           Формат
@@ -502,6 +574,33 @@ export default function HistoryImporter({
           {plan ? (
             <section className="restore-plan" aria-label="Что в копии">
               <h3>Что в копии</h3>
+              <p className="tiny">{preview.verified ? "Контрольная сумма совпала." : "Старая копия без контрольной суммы. Проверь содержимое перед переносом."}</p>
+              {preview.draft && (
+                <div className="recovery-draft">
+                  <b>Черновик: {preview.draft.workout.name || "Незавершённая тренировка"}</b>
+                  {draftOpen ? <p>Уже открыта другая тренировка. Чтобы восстановить черновик, сначала заверши текущую.</p> : (
+                    <label className="check-label">
+                      <input type="checkbox" checked={takeDraft} disabled={busy} onChange={e => setTakeDraft(e.target.checked)} />
+                      Восстановить как новую тренировку на паузе
+                    </label>
+                  )}
+                </div>
+              )}
+              {selected && (
+                <details className="recovery-draft">
+                  <summary>Отличающиеся записи: {plan.conflicts.length}</summary>
+                  <p>При импорте останутся твои тренировки. Можно вместо импорта открыть одну запись из файла как новый черновик и проверить её отдельно.</p>
+                  <label>Вариант из файла
+                    <select value={selected.nativeId} disabled={busy} onChange={e => setConflictId(e.target.value)}>
+                      {plan.conflicts.map(w => <option key={w.nativeId} value={w.nativeId}>{w.date} · {w.name}</option>)}
+                    </select>
+                  </label>
+                  <p>{selected.duration} мин · Упражнений: {selected.exercises.length}. {selected.notes}</p>
+                  {draftOpen ? <p>Сначала заверши открытую тренировку.</p> : (
+                    <button className="button secondary" type="button" disabled={busy} onClick={openAlternative}>Открыть вариант как черновик</button>
+                  )}
+                </details>
+              )}
               <ul>
                 <li>
                   <b>Тренировки: {plan.workouts.total}</b>
@@ -1054,11 +1153,11 @@ export default function HistoryImporter({
           ) : null}
           <button
             className="button primary full-width"
-            disabled={busy}
+            disabled={busy || (!!draftOnly && !includeDraft)}
             onClick={() => void run()}
           >
             <Import size={18} />
-            {busy ? "Импортируем…" : "Импортировать"}
+            {busy ? "Импортируем…" : draftOnly ? "Восстановить черновик" : "Импортировать"}
           </button>
         </>
       ) : null}

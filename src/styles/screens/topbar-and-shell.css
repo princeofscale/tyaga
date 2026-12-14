@@ -549,6 +549,36 @@
       border: 1px solid var(--line, #2c372d);
       border-radius: 12px;
     }
+  .restore-plan .recovery-version {
+      display: grid;
+      text-align: start;
+      justify-content: stretch;
+      gap: 4px;
+      white-space: normal;
+      min-height: 52px;
+    }
+  .recovery-version span, .recovery-draft p {
+      color: var(--text-soft);
+      font-size: 0.875rem;
+      font-weight: 500;
+    }
+  .recovery-draft {
+      overflow-wrap: anywhere;
+      border-block: 1px solid var(--line);
+      padding-block: 10px;
+    }
+  .recovery-draft .check-label, .recovery-draft summary, .recovery-draft select {
+      min-height: 44px;
+    }
+  .recovery-draft select {
+      display: block;
+      max-width: 100%;
+      width: 100%;
+    }
+  .recovery-draft summary {
+      cursor: pointer;
+      padding-block: 10px;
+    }
   .restore-plan h3, .restore-result h3 {
       margin: 0;
       font-size: 1rem;

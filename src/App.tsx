@@ -1303,7 +1303,8 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     }
   };
 
-  const { exportHistory, exportCsv, exportDraft } = useJournalExport({
+  const { exportHistory, exportCsv, exportDraft, checkpoint } = useJournalExport({
+    autoBackupReady: !loading && !demo && !loadError && !importBusy,
     account,
     workouts,
     settings,
@@ -1717,6 +1718,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                         draft={draft}
                         readOnly={workoutReadOnly}
                         update={editTimedDraft}
+                        commitSet={(expected, next) => tabs.commitDraft(expected, WorkoutIdleClock.edited(expected, next, Date.now()))}
                         canEdit={canEditWorkout}
                         settings={settings}
                         history={workouts}
@@ -2002,6 +2004,8 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
             setImportBusy={setImportBusy}
             draft={draft}
             setDraft={setDraft}
+            onRestoreDraft={tabs.installRestored}
+            onBeforeRestore={checkpoint}
             workouts={workouts}
             displayed={displayed}
             setWorkouts={setWorkouts}

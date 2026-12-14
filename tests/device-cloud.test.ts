@@ -21,7 +21,7 @@ function store() {
     removeItem: (key: string) => { data.delete(key); },
   };
 }
-function fixture(storage = store()) {
+function fixture(storage = store(), configuredUrl = url) {
   const requests: { path: string; auth: string | null; body?: Record<string, unknown> }[] = [];
   const events: string[] = [];
   const local: string[] = [];
@@ -33,7 +33,7 @@ function fixture(storage = store()) {
     beforeRemote: async (_path: string) => {},
   };
   const device = new JournalCloud({
-    url, storage: () => storage, notify: (name) => { events.push(name); config.notify(name); },
+    url: configuredUrl, storage: () => storage, notify: (name) => { events.push(name); config.notify(name); },
     local: {
       async request<T>(path: string) {
         local.push(path);
@@ -46,7 +46,10 @@ function fixture(storage = store()) {
       },
     },
     fetch: async (input, init) => {
-      const path = String(input).slice(url.length);
+      const target = new URL(String(input));
+      const path = target.pathname + target.search;
+      assert.equal(target.origin, new URL(configuredUrl).origin);
+      assert.equal(init?.redirect, "error");
       const auth = new Headers(init?.headers).get("Authorization");
       requests.push({ path, auth, body: init?.body ? JSON.parse(String(init.body)) : undefined });
       assert.equal(init?.credentials, "omit");
@@ -90,23 +93,33 @@ test("Android: отключение и перезапуск не дают пер
   assert.equal(posts[0].auth, "Bearer token-a");
 });
 
-test("Android: миграция старого токена проверяет владельца, хранит курсоры и переживает отключение", async () => {
+test("Android: неизвестный сервер старого токена требует входа; ни токен, ни курсоры не отправляются", async () => {
   const { device, requests, local, storage, config } = fixture();
   const legacy = { email: A, token: "token-old", localCursor: 8, cloudCursor: 11 };
   storage.setItem("tyaga-cloud", JSON.stringify(legacy));
-  config.cloudEmail = B;
   assert.equal(device.state(), null);
-  await device.sync();
+  for (let n = 0; n < 3; n++) { device.markLocalChange(); await device.sync(); }
   assert.equal(device.status().kind, "error");
+  assert.equal(device.status().reauth, true);
+  assert.equal(device.status().email, undefined);
   assert.equal(device.state(), null);
-  assert.deepEqual(requests.map((r) => r.path), ["/api/auth/session"]);
-  assert.equal(requests[0].auth, "Bearer token-old");
+  assert.equal(requests.length, 0);
+  assert.deepEqual(JSON.parse(storage.getItem("tyaga-cloud")!), legacy);
+  await assert.rejects(device.connect("login", B, "password", "Атлет"), /прежней почтой/);
+  assert.equal(requests.length, 0);
+  config.cloudEmail = B;
+  await assert.rejects(device.connect("login", A, "password", "Атлет"), /другим аккаунтом/);
+  assert.equal(device.state(), null);
+  assert.deepEqual(JSON.parse(storage.getItem("tyaga-cloud")!), legacy);
   config.cloudEmail = A;
+  await device.connect("login", A, "password", "Атлет");
   await device.sync();
   assert.equal(device.state()?.cloudAccountId, "remote-a");
   assert.equal(device.state()?.accountId, "phone");
-  assert.ok(local.some((path) => path.startsWith("/api/sync/changes?since=8&")));
-  assert.ok(requests.some((r) => r.path.startsWith("/api/sync/changes?since=11&")));
+  assert.equal(device.state()?.origin, url);
+  assert.ok(requests.every((r) => r.auth !== "Bearer token-old"));
+  assert.ok(local.some((path) => path.startsWith("/api/sync/changes?since=0&")));
+  assert.ok(requests.some((r) => r.path.startsWith("/api/sync/changes?since=0&")));
   device.disconnect();
   await assert.rejects(device.connect("login", B, "password", "Атлет"), /прежней почтой/);
   const old = fixture();
@@ -116,6 +129,65 @@ test("Android: миграция старого токена проверяет �
   const disconnected = fixture();
   disconnected.storage.setItem("tyaga-bodyweight-bound:phone", A);
   await assert.rejects(disconnected.device.connect("login", B, "password", "Атлет"), /прежней почтой/);
+});
+
+test("Android: другой origin не получает старый Bearer и не наследует курсоры, смена ID запрещена", async () => {
+  const first = fixture(store(), "https://MOCK.invalid:443/");
+  await first.device.connect("login", A, "pass", "Атлет");
+  await first.device.sync();
+  const { storage } = first;
+  const same = fixture(storage);
+  await same.device.sync();
+  assert.equal(same.device.state()?.origin, url);
+  assert.equal(same.requests[0].auth, "Bearer token-a");
+  assert.ok(same.requests.some(r => r.path.startsWith("/api/sync/changes?since=15&")));
+  assert.ok(same.local.some(r => r.startsWith("/api/sync/changes?since=15&")));
+  const next = fixture(storage, "https://mock.invalid:444");
+  const previous = storage.getItem("tyaga-cloud");
+  storage.setItem("tyaga-pending-workouts:phone", "не отправлять");
+  for (let n = 0; n < 3; n++) await next.device.sync();
+  assert.equal(next.requests.length, 0);
+  assert.equal(next.device.status().reauth, true);
+  assert.equal(next.device.cachedEmail("phone"), A);
+  assert.equal(next.device.state(), null);
+  assert.equal(storage.getItem("tyaga-cloud"), previous);
+  assert.equal(storage.getItem("tyaga-pending-workouts:phone"), "не отправлять");
+  await assert.rejects(next.device.connect("login", B, "pass", "Атлет"), /другим аккаунтом/);
+  assert.equal(next.requests.length, 0);
+  next.config.cloudId = "other";
+  await assert.rejects(next.device.connect("login", A, "pass", "Атлет"), /другим аккаунтом/);
+  assert.deepEqual(next.requests.map(r => [r.path, r.auth]), [["/api/auth/login", null]]);
+  assert.equal(storage.getItem("tyaga-cloud"), previous);
+  next.config.cloudId = "remote-a";
+  await next.device.connect("login", A, "pass", "Атлет");
+  await next.device.sync();
+  assert.equal(next.device.state()?.origin, "https://mock.invalid:444");
+  assert.ok(next.requests.some(r => r.path.startsWith("/api/sync/changes?since=0&")));
+  assert.ok(next.local.some(r => r.startsWith("/api/sync/changes?since=0&")));
+  assert.equal(same.device.state(), null);
+  const count = same.requests.length;
+  await same.device.sync();
+  assert.equal(same.requests.length, count);
+});
+
+test("Android: утрата одной привязки и смена профиля блокируют даже проверку токена", async () => {
+  for (const key of ["tyaga-cloud", "tyaga-cloud-owner-v1", "local"]) {
+    const { device, storage } = fixture();
+    await device.connect("login", A, "pass", "Атлет");
+    await device.sync();
+    const cold = fixture(storage);
+    if (key === "local") cold.config.localId = "other";
+    else {
+      const record = JSON.parse(storage.getItem(key)!);
+      delete record.origin;
+      storage.setItem(key, JSON.stringify(record));
+      assert.equal(device.state(), null);
+    }
+    await cold.device.sync();
+    assert.equal(cold.requests.length, 0);
+    assert.equal(cold.device.state(), null);
+    assert.equal(cold.device.status().kind, "error");
+  }
 });
 
 test("Android: плохая привязка или недоступное хранилище блокируют передачу, но не удаляют данные", async () => {
@@ -200,7 +272,7 @@ test("Android: настройки и питание хранятся под ло
   const storage = store();
   const id = "prefs-phone";
   const accountId = "account-cloud";
-  const remote: CloudState = { cloudAccountId: accountId, accountId: id, email: A, token: "verified", cloudCursor: 1, localCursor: 2 };
+  const remote: CloudState = { origin: url, cloudAccountId: accountId, accountId: id, email: A, token: "verified", cloudCursor: 1, localCursor: 2 };
   let active: CloudState | null = null;
   let owner = accountId;
   let disconnectInFlight = false;

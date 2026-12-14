@@ -7,6 +7,9 @@ import type { ThemeId } from "../lib/theme";
 import type { NutritionState } from "./AdaptiveNutritionEngine";
 import type { UserPreferencesPayload } from "./UserPreferences";
 import type { Exercise, Routine, Settings, Workout, MachineInstance, ExecutionProfile } from "../lib/types";
+import { ImportChunks } from "./ImportChunks";
+import { decodeBackup, draftForBackup, openArchive } from "./JournalArchive";
+import type { Draft } from "../lib/draft";
 import { normalizeSearch } from "../lib/search";
 export type ImportFormat = "strong" | "hevy" | "fitnotes" | "tyaga";
 export type ImportOptions = {
@@ -16,6 +19,7 @@ export type ImportOptions = {
   timeZone: string;
 };
 export type ImportedSet = {
+  id?: string;
   weight: number;
   reps: number;
   rir: number | null;
@@ -66,6 +70,8 @@ export type ImportedWorkout = {
   wearable?: Workout["wearable"];
 };
 export type ImportPreview = {
+  draft?: Draft;
+  verified?: boolean;
   format: ImportFormat;
   workouts: ImportedWorkout[];
   exerciseNames: string[];
@@ -245,10 +251,15 @@ export class CsvTable {
 }
 export class WorkoutImport {
   constructor(private options: ImportOptions) {}
+  async read(text: string, format: ImportFormat): Promise<ImportPreview> {
+    if (format !== "tyaga") return this.parse(text, format);
+    const { data, verified } = await openArchive(text);
+    return this.native(data, verified);
+  }
   parse(text: string, format: ImportFormat): ImportPreview {
-    if (text.length > 10000000)
+    if (format === "tyaga") return this.native(decodeBackup(text), false);
+    if (text.length > ImportChunks.maxCsvBytes || new TextEncoder().encode(text).length > ImportChunks.maxCsvBytes)
       throw new Error("Размер файла — не более 10 МБ.");
-    if (format === "tyaga") return this.native(text);
     const [header, ...rows] = new CsvTable().parse(text);
     const columns = header.map((h) => normalizeSearch(h).replace(/ /g, "_"));
     const lookup = (row: string[], ...keys: string[]) => {
@@ -393,8 +404,12 @@ export class WorkoutImport {
       "RPE, если он записан, преобразуется в RIR как 10 − RPE. Если усилие не записано, RIR остаётся пустым и не попадает в фильтр ≤3 RIR.",
     ]);
   }
-  private native(text: string): ImportPreview {
-    let data: {
+  private native(raw: Record<string, unknown>, verified: boolean): ImportPreview {
+    if (!verified && (raw.version === 6 || raw.sha256 !== undefined))
+      throw new Error("Перед восстановлением нужно проверить контрольную сумму.");
+    const data = raw as {
+      draft?: Draft;
+      volume?: { index: number; total: number };
       format?: unknown;
       version?: number;
       workouts?: Workout[];
@@ -409,21 +424,28 @@ export class WorkoutImport {
       nutrition?: unknown;
       preferences?: unknown;
     };
-    try {
-      data = JSON.parse(text);
-    } catch {
-      throw new Error("Не удалось прочитать JSON.");
-    }
     if (
-      !data ||
-      typeof data !== "object" ||
       (data.format !== undefined && !(typeof data.format === "string" && data.format.startsWith("tyaga"))) ||
       typeof data.version !== "number" ||
-      ![1, 2, 3, 4, 5].includes(data.version) ||
-      !Array.isArray(data.workouts) ||
-      data.workouts.length > 2000
+      ![1, 2, 3, 4, 5, 6].includes(data.version) ||
+      !Array.isArray(data.workouts)
     )
-      throw new Error("Это не поддерживаемый экспорт Тяги (версии 1–5).");
+      throw new Error("Это не поддерживаемый экспорт Тяги (версии 1–6).");
+    if (data.workouts.length > ImportChunks.maxNativeWorkouts)
+      throw new Error(`В одной части копии может быть до ${ImportChunks.maxNativeWorkouts} тренировок. Выбери отдельную часть.`);
+    const draft = data.draft === undefined ? undefined : draftForBackup(data.draft);
+    const ids = new Set<string>();
+    for (const w of data.workouts) {
+      if (!w || typeof w.id !== "string" || !w.id.trim() || typeof w.name !== "string" ||
+          typeof w.date !== "string" || typeof (w.notes ?? "") !== "string" || !Number.isFinite(w.duration ?? 0) ||
+          !Array.isArray(w.exercises) || w.exercises.length > 30 ||
+          w.exercises.some(e => !e || typeof e.exerciseId !== "string" || typeof (e.displayNameSnapshot ?? "") !== "string" ||
+            !Array.isArray(e.sets) || e.sets.length > 30 || e.sets.some(s => !s || typeof s !== "object") ||
+            (e.externalDefinition && !e.externalDefinition.recording)))
+        throw new Error("В копии повреждена запись тренировки. Проверь исходный файл.");
+      if (ids.has(w.id)) throw new Error("В копии повторяется идентификатор тренировки. Проверь исходный файл.");
+      ids.add(w.id);
+    }
     const workouts: ImportedWorkout[] = data.workouts.map((w: Workout) => ({
       sourceKey: `tyaga|${w.id}`,
       nativeId: w.id,
@@ -444,7 +466,7 @@ export class WorkoutImport {
         exerciseId: e.exerciseId,
         definition: e.externalDefinition,
         type: e.externalDefinition?.recording.type ?? "reps",
-        sets: e.sets.map(({ id: _id, ...s }) => s),
+        sets: e.sets.map(s => ({ ...s })),
         catalogRevision: e.catalogRevision ?? 1,
         muscleModelRevision: e.muscleModelRevision,
         equipmentNote: e.equipmentNote,
@@ -460,7 +482,7 @@ export class WorkoutImport {
       })),
     }));
     if (
-      !workouts.length &&
+      !draft && !workouts.length &&
       !(
         data.machines?.length ||
         data.routines?.length ||
@@ -476,6 +498,14 @@ export class WorkoutImport {
     const result = this.preview("tyaga", workouts, [
       "Существующие записи не заменяются. Версии упражнения и исходные правила веса сохраняются.",
     ]);
+    result.verified = verified;
+    if (draft) result.draft = draft;
+    if (data.volume && verified) {
+      const { index, total } = data.volume;
+      if (!Number.isSafeInteger(index) || !Number.isSafeInteger(total) || index < 1 || index > total)
+        throw new Error("У копии повреждён номер части.");
+      result.warnings.unshift(`Часть ${index} из ${total}. Восстанови все части по очереди, начиная с первой.`);
+    }
     result.extras = {
       machines: Array.isArray(data.machines) ? data.machines : [],
       routines: Array.isArray(data.routines) ? data.routines : [],

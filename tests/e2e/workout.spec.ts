@@ -217,7 +217,8 @@ test("save/reload/edit/export/settings/repeat preserve the actual workout and ti
   const exported = JSON.parse(
     await (await import("node:fs/promises")).readFile(file!, "utf8"),
   );
-  expect(exported.version).toBe(5);
+  expect(exported.version).toBe(6);
+  expect(exported.sha256).toMatch(/^[a-f0-9]{64}$/);
   expect(exported.machines).toBeInstanceOf(Array);
   expect(exported.bodyweight.entries).toBeInstanceOf(Array);
   expect(exported.bodyweight.goal).toHaveProperty("targetWeightKg");
@@ -327,7 +328,11 @@ test("storage failure is visible and API save still works", async ({
   page,
 }) => {
   await page.addInitScript(() => {
-    Storage.prototype.setItem = () => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith("tyaga-draft-account:") && document.documentElement.hasAttribute("data-allow-mark")) {
+        return write.call(this, key, value);
+      }
       throw new DOMException("Full storage", "QuotaExceededError");
     };
   });
@@ -341,7 +346,17 @@ test("storage failure is visible and API save still works", async ({
   await page
     .getByRole("button", { name: "Скачать черновик", exact: true })
     .click();
-  expect((await download).suggestedFilename()).toBe("tyaga-draft.json");
+  const emergencyFile = await download;
+  expect(emergencyFile.suggestedFilename()).toBe("tyaga-draft.json");
+  const emergency = JSON.parse(await (await import("node:fs/promises")).readFile((await emergencyFile.path())!, "utf8"));
+  expect(emergency.draft.workout.exercises[0].sets[0]).toMatchObject({ weight: 70, reps: 10, done: false });
+  expect(emergency.draft.restUntil).toBeNull();
+  await expect(page.getByRole("button", { name: /^Отметить выполненным: .*подход 1$/ })).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("region", { name: "Таймер отдыха" })).toHaveCount(0);
+  await page.evaluate(() => document.documentElement.setAttribute("data-allow-mark", ""));
+  await page.getByRole("button", { name: "Повторить запись подхода", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^Снять отметку: .*подход 1$/ })).toBeVisible();
+  await page.evaluate(() => document.documentElement.removeAttribute("data-allow-mark"));
   await page
     .getByRole("button", { name: "Завершить тренировку", exact: true })
     .click();

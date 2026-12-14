@@ -130,19 +130,24 @@ export default function CloudSyncPanel({ displayName, workoutCount, initialMode 
       ) : (
         <>
           {kind === "error" && <p role="alert" className="inline-error">{status.message}</p>}
+          {status.reauth && mode === "recover" && <p>Проверь адрес перед восстановлением: <b style={{ overflowWrap: "anywhere" }}>{CLOUD_URL}</b>.</p>}
           {mode === "recover" ? (
             <p>Введи почту и сохранённый код. После смены пароля старый код перестанет действовать, остальные устройства выйдут из облака.</p>
           ) : (
             <>
               <p>Без облака записи хранятся на телефоне. Перед удалением приложения сохрани копию: «Ещё → Резервная копия».</p>
-              <div className="segmented account-tabs">
-                {(["login", "register"] as const).map((id) => (
-                  <button type="button" key={id} disabled={busy} className={mode === id ? "active" : ""}
-                    aria-pressed={mode === id} onClick={() => select(id)}>
-                    {id === "login" ? "Вход" : "Новый аккаунт"}
-                  </button>
-                ))}
-              </div>
+              {status.reauth ? (
+                <p>Проверь адрес перед входом: <b style={{ overflowWrap: "anywhere" }}>{CLOUD_URL}</b>. Если ты его не узнаёшь, оставь журнал на телефоне и не вводи пароль.</p>
+              ) : (
+                <div className="segmented account-tabs">
+                  {(["login", "register"] as const).map((id) => (
+                    <button type="button" key={id} disabled={busy} className={mode === id ? "active" : ""}
+                      aria-pressed={mode === id} onClick={() => select(id)}>
+                      {id === "login" ? "Вход" : "Новый аккаунт"}
+                    </button>
+                  ))}
+                </div>
+              )}
             </>
           )}
           <form key={mode} className="account-form" onSubmit={submit}>
@@ -169,7 +174,7 @@ export default function CloudSyncPanel({ displayName, workoutCount, initialMode 
             </label>
             {error && <p className="form-error" role="alert">{error}</p>}
             <button type="submit" className="button primary" disabled={busy || !consent}>
-              {busy ? "Подключаем…" : mode === "recover" ? "Установить пароль" : mode === "login" ? "Войти в облако" : "Создать аккаунт"}
+              {busy ? "Подключаем…" : mode === "recover" ? "Установить пароль" : mode === "login" ? (status.reauth ? "Войти в облако снова" : "Войти в облако") : "Создать аккаунт"}
             </button>
           </form>
           {mode !== "register" && <button type="button" className="text-button" disabled={busy}

@@ -31,7 +31,7 @@ export default function AccountGate() {
       }
       if (session.profile) {
         offlineSnapshot.saveSession(session.profile);
-        deviceAccountData.purgeOthers(session.profile.id);
+        if (import.meta.env.MODE !== "device") deviceAccountData.purgeOthers(session.profile.id);
         setState(session);
       } else {
         offlineSnapshot.clear();

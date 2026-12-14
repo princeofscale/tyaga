@@ -336,7 +336,9 @@ export interface AppModalsProps {
   onStartWorkout: (ids?: string[], name?: string, template?: Workout, retro?: boolean) => void;
   onAddExercise: (id: string) => void;
   onCreateProgramFromWorkout: (routine: Routine) => void;
-  onExportHistory: () => Promise<void>;
+  onExportHistory: (mode?: "save" | "share") => Promise<void>;
+  onBeforeRestore: () => Promise<void>;
+  onRestoreDraft: (draft: Draft) => boolean;
   onExportCsv: () => Promise<void>;
   onExportDraft: () => void;
   onReload: () => Promise<void>;
@@ -398,6 +400,8 @@ export function AppModals({
   onAddExercise,
   onCreateProgramFromWorkout,
   onExportHistory,
+  onBeforeRestore,
+  onRestoreDraft,
   onExportCsv,
   onExportDraft,
   onReload,
@@ -707,13 +711,19 @@ export function AppModals({
         <Modal title="Резервная копия" onClose={() => setModal(null)}>
           <div className="backup-tools">
             <p>
-              В одном файле: тренировки, программы, личные упражнения, избранное, вес, цели и
-              настройки. Пароли и сессии в копию не входят.
+              В копии — тренировки, программы, свои упражнения, избранное, вес, питание и настройки.
+              {draft ? " Текущая тренировка войдёт в копию как черновик без запущенного таймера." : ""}
+              {" "}Пароли и сессии не сохраняются. Файл не зашифрован.
             </p>
             <button className="button primary" onClick={() => void onExportHistory()}>
               <Download size={18} />
               Скачать полную копию
             </button>
+            {import.meta.env.MODE === "device" && (
+              <button className="button secondary" onClick={() => void onExportHistory("share")}>
+                Поделиться копией
+              </button>
+            )}
             <button className="button secondary" onClick={() => void onExportCsv()}>
               <Download size={18} />
               Скачать журнал в CSV
@@ -722,8 +732,9 @@ export function AppModals({
               Восстановить из файла
             </button>
             <p className="tiny">
-              Перед восстановлением можно просмотреть содержимое и выбрать, как поступить с разными
-              замерами за один день.
+              {import.meta.env.MODE === "device"
+                ? "В восстановлении доступны автокопии за три последних дня с записями и снимок перед переносом. Они удалятся вместе с приложением — сохрани отдельный файл."
+                : "Перед восстановлением можно просмотреть содержимое и выбрать, как поступить с разными замерами за один день."}
             </p>
           </div>
         </Modal>
@@ -747,9 +758,13 @@ export function AppModals({
                 customExercises: product.customExercises,
                 favorites: product.favorites,
               }}
-              onClose={() => {
+              owner={account.id}
+              draftOpen={!!draft}
+              beforeRestore={onBeforeRestore}
+              installDraft={onRestoreDraft}
+              onClose={(withDraft) => {
                 setModal(null);
-                onNavigate("history");
+                onNavigate(withDraft ? "workout" : "history");
               }}
               timeZone={settings.timeZone ?? browserTimeZone()}
               onBusy={setImportBusy}
@@ -772,7 +787,7 @@ export function AppModals({
                 }
                 await onReload();
                 if (result.theme) applyTheme(result.theme as ThemeId);
-                if (modal !== "restore") {
+                if (!result.showSummary) {
                   setModal(null);
                   onNavigate("history");
                 }
@@ -801,6 +816,7 @@ export function AppModals({
                     pending: null,
                   });
                 }
+                if (result.showSummary) return;
                 const added = result.imported - (result.replaced ?? 0);
                 onToast(
                   `Импорт завершён: добавлено ${added}` +

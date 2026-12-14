@@ -26,6 +26,23 @@ export class DeviceAccountData {
     "tyaga-lift-targets-v1",
   ];
 
+  /** Strict boot scan: an unreadable store is not an empty installation. */
+  static installation(store: Pick<Storage, "length" | "key">) {
+    const shared: string[] = [];
+    const owners = new Set<string>();
+    const count = store.length;
+    for (let i = 0; i < count; i++) {
+      const key = store.key(i);
+      if (key === null) throw new Error("Хранилище изменилось во время запуска");
+      const prefix = this.perAccount.find(p => key.startsWith(p));
+      if (prefix) owners.add(key.slice(prefix.length).split(":")[0]);
+      else if (this.legacyUnscoped.includes(key) || key === "tyaga-draft-v1" || key === "tyaga-offline:session" ||
+        key === "tyaga-cloud" || key === "tyaga-cloud-owner-v1" || key.startsWith("tyaga-import-run:")) shared.push(key);
+    }
+    if (store.length !== count) throw new Error("Хранилище изменилось во время запуска");
+    return { shared, owners };
+  }
+
   constructor(private storage: () => Store | null = () => (typeof localStorage === "undefined" ? null : localStorage)) {}
 
   private keys(): string[] {

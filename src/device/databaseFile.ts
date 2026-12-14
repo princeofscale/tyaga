@@ -35,4 +35,22 @@ function transact<T>(mode: "readonly" | "readwrite", operation: (files: IDBObjec
 export const deviceFile = {
   read: () => transact<Uint8Array | undefined>("readonly", (files) => files.get("db")),
   write: (bytes: Uint8Array) => transact("readwrite", (files) => files.put(bytes, "db")),
+  create: (bytes: Uint8Array) => transact("readwrite", (files) => files.add(bytes, "db")),
+  /** Keep the original in this private store, never in a shareable backup. A
+   * competing tab may already have restored it: compare inside the write tx. */
+  isolate: (expected: Uint8Array | undefined, values: [string, string][], replacement?: Uint8Array) =>
+    transact("readwrite", (files) => {
+      const request = files.get("db");
+      request.onsuccess = () => {
+        const current: unknown = request.result;
+        if (current !== expected && !(current instanceof Uint8Array && expected instanceof Uint8Array &&
+          current.length === expected.length && current.every((value, i) => value === expected[i]))) {
+          files.transaction.abort();
+          return;
+        }
+        files.add({ values, ...(replacement ? { original: current } : {}) }, `isolated:${crypto.randomUUID()}`);
+        if (replacement) files.put(replacement, "db");
+      };
+      return request;
+    }),
 };

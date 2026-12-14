@@ -90,7 +90,11 @@ export class ImportService {
     if (!preview.workouts.length)
       return { imported: 0, skipped: 0, replaced: 0, kept: 0, addedIds: [] as string[], exercises: [] as Exercise[], runId: "", exerciseIdMap: {} as Record<string, string>, idMap: {} as Record<string, string> };
     const parts = ImportChunks.split(preview.workouts);
-    if (parts.length > ImportChunks.maxParts) throw new Error(`Файл слишком велик: больше ${ImportChunks.maxParts * ImportChunks.maxWorkouts} тренировок. Раздели экспорт.`);
+    const native = preview.format === "tyaga";
+    const maxParts = native ? ImportChunks.maxNativeParts : ImportChunks.maxParts;
+    const maxWorkouts = native ? ImportChunks.maxNativeWorkouts : ImportChunks.maxParts * ImportChunks.maxWorkouts;
+    if (preview.workouts.length > maxWorkouts || parts.length > maxParts)
+      throw new Error(`Файл слишком велик: до ${maxWorkouts} тренировок и ${maxParts} частей. Раздели экспорт.`);
     const manifestHash = await this.manifest(preview.format, preview.workouts, options.replace === true);
     // Сервер отвечает «уже отменён», если прежний run этого файла убрали, а ключ остался
     // (например, ответ об отмене потерялся): начинаем новую операцию вместо тупика.
