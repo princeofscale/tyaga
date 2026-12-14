@@ -182,3 +182,39 @@
     .tools-hub button > svg:first-child {padding:8px;}
   }
 }
+@layer product {
+  .training-hero.has-cycle .plan-plate { left:56%; width:56%; top:46%; }
+  .has-cycle .hero-laid-strip {
+    display:grid; width:55%; gap:4px; padding:2px 0 2px 12px; margin-top:18px;
+    border:0; border-left:2px solid var(--accent); background:none; border-radius:0;
+    line-height:1.45; overflow-wrap:anywhere; text-wrap:pretty;
+  }
+  .has-cycle .hero-laid-pill { display:block; font-size:12px; padding:0; border:none; background:none; }
+  .has-cycle .hero-laid-line {font-size:14px;}
+  .has-cycle .hero-laid-rir {font-size:13px;color:var(--text-soft);}
+  .has-cycle .hero-laid-strip.is-deload {border-left-color:var(--over,#f0b429)}
+  .has-cycle .plan-actions {margin-top:22px;}
+  @container (max-width:560px) {
+    .training-hero.has-cycle .plan-plate {left:56%;width:56%;top:0;translate:0 -4%;}
+    .training-hero.has-cycle .plan-main {display:flex;flex-direction:column;}
+    .has-cycle .hero-laid-strip {width:100%;margin-top:16px;}
+    .has-cycle .plan-meta {margin-bottom:auto;}
+    .has-cycle .plan-actions {margin-top:0;padding-top:18px;}
+    .has-cycle .plan-status-row {width:56%;}
+    .has-cycle .plan-main #plan-title {min-height:clamp(36px, 25cqi - 58px, 82px);}
+  }
+  .today-friends {border-radius:19px;border:1px solid var(--line);padding:18px clamp(15px,3cqi,24px) 8px;background:var(--surface);}
+  .today-friends h2 {display:flex;align-items:center;gap:10px;font-size:19px;font-weight:720;letter-spacing:-.03em;margin:0 0 6px;}
+  .today-friends h2 i {width:8px;height:8px;border-radius:50%;background:var(--success,#47bc90);box-shadow:0 0 0 4px color-mix(in srgb,var(--success,#47bc90) 12%,transparent);}
+  .today-friends h2 span {font:600 14px var(--mono);color:var(--text-soft);margin-left:auto;}
+  .today-friends>div {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:0 20px;}
+  .today-friends button {display:flex;align-items:center;gap:11px;min-width:0;padding:12px 0;background:none;color:var(--text);border:none;text-align:left;}
+  .today-friends button span+span {flex:1;min-width:0;overflow-wrap:anywhere;}
+  .today-friends button b {font-weight:620;font-size:15px;}
+  .today-friends button small {display:block;margin-top:3px;line-height:1.4;color:var(--text-soft);font-size:13px;}
+  .today-friends .training-initial {width:38px;height:38px;display:grid;place-items:center;background:var(--accent-subtle);color:var(--accent-hover);font-size:16px;font-weight:730;border-radius:50%;}
+  .today-friends button svg {color:var(--muted);}
+  .today-friends button:hover :is(b,svg) {color:var(--accent-hover);}
+  .wprev-body-svg .wprev-outline {fill:color-mix(in srgb,var(--muted) 24%,var(--surface));stroke:color-mix(in srgb,var(--muted) 70%,transparent);stroke-width:6;}
+  .wprev-body-svg :is(.wprev-zone,.wprev-head) {stroke:var(--surface);stroke-width:5.5;stroke-linejoin:round;}
+}

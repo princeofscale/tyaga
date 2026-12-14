@@ -34,7 +34,7 @@ export function useFriendPresence(
   const canPublish = ownsDraft && !demo && (!isDevice() || !!(CLOUD_URL && cloudToken));
   const focus = canPublish && draft && !draft.editing && !draft.retro && !draft.restored &&
     draft.workout.id !== releasedId && !BackdatedWorkout.isBackdated(draft, timeZone)
-    ? FriendsService.liveFocusLabel(draft.workout)
+    ? FriendsService.liveMovement(draft.workout, draft.restFocus)
     : null;
   const sender = useMemo(() => ({
     accountId,

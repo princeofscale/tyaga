@@ -13,11 +13,16 @@ import { useAndroidApkAvailable } from "../lib/androidApk";
 import { disconnectCloud } from "../device/cloudSync";
 import type { AccountProfile, AccountState } from "../lib/account";
 
+import { profileId } from "../features/navigation/profileRoute";
+
+const GuestProfile = lazy(() => import("../features/profile/GuestProfile"));
 const App = lazy(() => import("../App"));
 
 export default function AccountGate() {
   const [state, setState] = useState<AccountState | null>(null);
   const [error, setError] = useState("");
+  const linkedId = profileId(location.pathname);
+  const [signIn, setSignIn] = useState(() => /^#\/(login|register|recover)/.test(location.hash));
   const [recovery, setRecovery] = useState("");
   const refresh = useCallback(async () => {
     const hadSession = !!offlineSnapshot.session() || !!lastAccount.current;
@@ -84,6 +89,10 @@ export default function AccountGate() {
     }><App account={state.profile}
       onAccountChange={profile => { offlineSnapshot.saveSession(profile); setState({ registered: true, profile }); }}
       onLogout={logout} /></Suspense></LiveRoomProvider></AppErrorBoundary>
+      : linkedId && linkedId !== "me" && !signIn && import.meta.env.MODE !== "device"
+      ? <Suspense fallback={<main className="account-loading">Загружаем профиль…</main>}>
+          <GuestProfile id={linkedId} onLogin={() => { history.replaceState(null, "", "#/login"); setSignIn(true); }} />
+        </Suspense>
       : <SignIn registered={state.registered} onSignedIn={(profile, recoveryCode, fresh) => {
         // Офлайн-запуск должен работать сразу после первого входа, а не после второй онлайн-загрузки.
         deviceAccountData.purgeOthers(profile.id);
@@ -96,7 +105,7 @@ export default function AccountGate() {
 }
 function SignIn({ registered, onSignedIn }: { registered: boolean; onSignedIn: (profile: AccountProfile, code?: string, fresh?: boolean) => void }) {
   const apkAvailable = useAndroidApkAvailable();
-  const [mode, setMode] = useState(() => location.hash.includes("recover") ? "recover" : location.hash.includes("register") ? "register" : registered ? "login" : "register");
+  const [mode, setMode] = useState(() => location.hash.includes("recover") ? "recover" : location.hash.includes("register") ? "register" : registered || location.hash === "#/login" ? "login" : "register");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [showPassword, setShowPassword] = useState(false);

@@ -105,8 +105,15 @@
     .plan-completion svg { display: none; }
     .plan-completion { margin-left: 0; }
   }
+  .routine-card .routine-card-top .wprev-body-svg { width: clamp(36px, 13cqi, 50px); height:auto; }
+  .routine-card-top .wprev-silhouettes { align-self:center; }
+  .routine-card-top h3 { text-wrap:pretty; }
+  @container routine (max-width: 285px) {
+    .routine-card-top { grid-template-columns: minmax(0,1fr) auto; }
+    .routine-card-top .wprev-silhouettes { grid-column:2; grid-row:1/3; }
+    .routine-card-top button { grid-column:1; justify-self:start; }
+  }
   @container routine (max-width: 267px) {
-    .routine-card-top .wprev-silhouettes { display: none; }
     .routine-card-actions .button.routine-start { flex-basis: 100%; }
   }
   @media (max-width: 545px) {

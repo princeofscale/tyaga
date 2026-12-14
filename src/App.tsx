@@ -1572,6 +1572,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                       </time>
                     </header>
                     <TodayDashboard
+                      onAthlete={demo ? undefined : openAthlete}
                       timeZone={settings.timeZone}
                       accountId={account.id}
                       bodyMassKg={weights.massAt(today, account.bodyMassKg)}

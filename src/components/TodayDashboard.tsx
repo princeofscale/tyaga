@@ -1,3 +1,4 @@
+import TrainingFriends from "./TrainingFriends";
 import { useDeferredValue, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   ArrowRight,
@@ -104,6 +105,7 @@ type Props = {
   onStart: () => void;
   onOpenWorkout: (workout: Workout) => void;
   onEmpty: () => void;
+  onAthlete?: (id: string) => void;
   onPrograms: () => void;
   onProgress: () => void;
   onProgressOverview?: () => void;
@@ -137,6 +139,7 @@ export default function TodayDashboard({
   onStart,
   onOpenWorkout,
   onEmpty,
+  onAthlete,
   onPrograms,
   onProgress,
   onProgressOverview,
@@ -234,7 +237,7 @@ export default function TodayDashboard({
   return (
     <div className="today-dashboard">
       <div className="today-training">
-        <section className={`training-hero${draft ? " is-live" : ""}`} aria-labelledby="plan-title">
+        <section className={`training-hero${draft ? " is-live" : ""}${todayLaid ? " has-cycle" : ""}`} aria-labelledby="plan-title">
           <m.img
             className="plan-plate" alt="" src={plate} width={920} height={705}
             decoding="async" fetchPriority="high" draggable={false}
@@ -316,6 +319,8 @@ export default function TodayDashboard({
             {!draft && !finished && deloadLine ? <p className="deload-line">{deloadLine}</p> : null}
           </div>
         </section>
+
+        {onAthlete && <TrainingFriends onAthlete={onAthlete} />}
 
         {active && active.exercises.length > 0 ? (
           <section className="plan-preview" aria-labelledby="preview-title">

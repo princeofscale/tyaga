@@ -255,7 +255,7 @@ export default function FriendsScreen({
     };
   }, [refresh, connected, cloudToken, closeAthleteModal, closeBreakdownModal]);
 
-  const hasAccess = (id: string) => !!data && (data.me.id === id || data.friends.some((friend) => friend.id === id));
+  const hasAccess = (id: string) => !!data && (data.me.id === id || data.friends.some((friend) => friend.id === id && !friend.historyHidden));
   const athleteAllowed = !!athleteModal && hasAccess(athleteModal.athlete.id);
   const breakdownAllowed = !!breakdownModal && hasAccess(breakdownModal.athleteId);
   useEffect(() => {
@@ -776,7 +776,7 @@ export default function FriendsScreen({
                   >
                     <Avatar athlete={item} small />
                     <div className="friend-row-info">
-                      <b>{item.displayName}</b>
+                      <button type="button" className="friend-profile-link" onClick={() => onAthlete(item.id)}><b>{item.displayName}</b></button>
                       <span>
                         {item.direction === "incoming"
                           ? "Входящая заявка"
@@ -922,21 +922,22 @@ export default function FriendsScreen({
                                   {friend.focus}
                                 </span>
                               ) : null}
-                              <span className="friend-week-count">
+                              {!friend.historyHidden && <span className="friend-week-count">
                                 <Dumbbell size={14} aria-hidden="true" />
                                 {quantity(friend.weekWorkouts, "тренировка", "тренировки", "тренировок")} за неделю
-                              </span>
+                              </span>}
                             </div>
                           </div>
                           <div className="friend-card-actions">
                             <button
                               type="button"
                               className="button secondary"
-                              aria-label={`Тренировки друга: ${friend.displayName}`}
+                              disabled={friend.historyHidden}
+                              aria-label={friend.historyHidden ? "Журнал скрыт" : `Тренировки друга: ${friend.displayName}`}
                               onClick={() => void openAthleteWorkouts(friend)}
                             >
                               <Eye size={14} aria-hidden="true" />
-                              Тренировки
+                              {friend.historyHidden ? "Журнал скрыт" : "Тренировки"}
                             </button>
                             <button
                               type="button"
@@ -1153,7 +1154,7 @@ export default function FriendsScreen({
                           >
                             {member.adopted ? <Check size={12} aria-hidden="true" /> : null}
                             <b>{member.accountId === data.me.id ? "Ты" : member.displayName}</b>
-                            <small>{member.weekWorkouts} тр./нед</small>
+                            {member.weekWorkouts !== null && <small>{member.weekWorkouts} тр./нед</small>}
                           </span>
                         ))}
                       </div>
