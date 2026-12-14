@@ -51,7 +51,7 @@ export const READINESS_GROUPS_V2: ReadonlyArray<Pick<MuscleReadinessV2Item, "id"
 const HIGH_ECCENTRIC_IDS = new Set([
   "rdl", "db-rdl", "deadlift-stiff", "deadlift-bar", "squat", "front-squat", "bulgarian-split-squat", "lunge-bar",
   "incline-db", "incline-bar", "dip-weighted", "fly", "fly-db", "fly-db-flat", "pullover", "pullover-cable",
-  "curl-incline", "curl-incline-db", "overhead-triceps", "extension-overhead-cable", "skullcrusher",
+  "curl-incline", "curl-incline-db", "overhead-triceps", "extension-overhead-cable", "french-press-cable", "skullcrusher",
   "skullcrusher-ez", "legcurl-seated", "hack-squat",
 ]);
 const LOW_ECCENTRIC_IDS = new Set([

@@ -411,8 +411,8 @@ export function AppModals({
         <Modal title="Добавить упражнения" onClose={() => setModal(null)} wide>
           {renderPicker()}
           <div className="modal-actions">
-            <span className="muted">
-              {draft?.workout.exercises.length ?? 0} упражнений в тренировке
+            <span className="muted" role="status" aria-atomic="true">
+              В тренировке: {draft?.workout.exercises.length ?? 0} из 30
             </span>
             <button
               className="button primary"

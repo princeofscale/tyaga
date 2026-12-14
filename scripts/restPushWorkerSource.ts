@@ -1,3 +1,5 @@
+import { lockSetWorkerSource } from "./lockSetWorkerSource";
+
 /** Generated Service Worker code. Only a Web Push event can reliably wake a suspended worker. */
 export const restPushWorkerSource = `
 const REST_META_CACHE = "tyaga-rest-meta-v1";
@@ -53,11 +55,24 @@ async function closeRestNotifications(match) {
   }
 }
 
+${lockSetWorkerSource}
+
 async function restMessage(event, data) {
   const state = await readRestMeta(REST_STATE_URL);
+  if (["SYNC_LOCK_SETS", "GET_LOCK_SETS", "ACK_LOCK_SETS", "CLEAR_LOCK_SETS"].includes(data.type)) {
+    try { event.ports[0].postMessage(await lockCommand(data, state)); }
+    catch { event.ports[0].postMessage({ error: "Не удалось обновить карточку. Проверь разрешение уведомлений и свободное место" }); }
+    return;
+  }
   if (data.type === "SET_WORKOUT_STATE" && typeof data.accountId === "string" && data.accountId) {
     trackRestWindow(event, data.accountId, data.inWorkout);
     if (!currentRestOwner(state, data.accountId) || !state) {
+      // Expired login can retain pending sets for its owner. Drop them on account switch.
+      const lock = await lockRecord().catch(() => null);
+      if (lock) {
+        const previous = lock.plan?.accountId || lock.open?.accountId || lock.events[0]?.accountId;
+        if (previous && previous !== data.accountId) await clearLock({ accountId: previous, discardEvents: true }, lock).catch(hideLock);
+      }
       await writeRestMeta(REST_STATE_URL, { accountId: data.accountId });
       await writeRestMeta(REST_ACTION_URL, null);
       await closeRestNotifications((note) => note.accountId !== data.accountId);
@@ -89,17 +104,23 @@ async function restMessage(event, data) {
       await writeRestMeta(REST_STATE_URL, { accountId: "" });
       await writeRestMeta(REST_ACTION_URL, null);
     }
+    await clearLock({ accountId: data.accountId, discardEvents: data.discardEvents !== false }).catch(hideLock);
     for (const [id, client] of restClients) if (client.accountId === data.accountId) restClients.delete(id);
     await closeRestNotifications((note) => note.accountId === data.accountId);
   } else if (data.type === "GET_REST_ACTION") {
     const pending = await readRestMeta(REST_ACTION_URL);
     const action = pending && pending.createdAt + REST_TTL_MS > Date.now() &&
       currentRestOwner(state, pending.accountId) && (!data.accountId || data.accountId === pending.accountId) ? pending : null;
-    if (event.ports?.[0]) event.ports[0].postMessage({ action });
+    const lock = await lockRecord().catch(() => null);
+    const cardOpen = lock?.open && lock.open.accountId === data.accountId && lock.open.expiresAt > Date.now() ? lock.open : null;
+    if (event.ports?.[0]) event.ports[0].postMessage({ action, lockSetsVersion: lock ? 1 : 0, cardOpen,
+      hasLockEvents: !!lock?.events.some(e => e.accountId === data.accountId), lockActive: lock?.plan?.accountId === data.accountId });
     else event.source?.postMessage({ type: "TYAGA_REST_ACTION", action });
   } else if (data.type === "ACK_REST_ACTION" && typeof data.id === "string") {
     const pending = await readRestMeta(REST_ACTION_URL);
     if (pending?.id === data.id) await writeRestMeta(REST_ACTION_URL, null);
+    const lock = await lockRecord().catch(() => null);
+    if (lock?.open?.id === data.id) { delete lock.open; await saveLock(lock); }
   }
 }
 
@@ -151,17 +172,35 @@ function restAction(type, info, until = info.until) {
   };
 }
 
-async function focusRestWindow(action, focus) {
+async function focusRestWindow(action, focus, lockOwner) {
   const windows = await restWindows();
-  const matching = windows.filter((c) => restClients.get(c.id)?.accountId === action?.accountId);
+  const matching = windows.filter((c) => restClients.get(c.id)?.accountId === (action?.accountId || lockOwner));
   const window = matching.find((c) => restClients.get(c.id)?.inWorkout) || matching.find((c) => c.focused) || matching[0] ||
     (focus ? windows.find((c) => c.focused) || windows[0] : null);
   if (window) {
     if (action) window.postMessage({ type: "TYAGA_REST_ACTION", action });
+    if (lockOwner) window.postMessage({ type: "TYAGA_LOCK_OPEN" });
     if (!focus) return;
     try { await window.focus(); return; } catch { /* fall back to opening journal */ }
   }
   if (focus) await self.clients.openWindow("/");
+}
+
+async function requestRestPush(timer) {
+  const subscription = await self.registration.pushManager?.getSubscription();
+  if (!subscription) throw new Error("Push unavailable");
+  const cancel = new AbortController();
+  const timeout = setTimeout(() => cancel.abort(), 5000);
+  try {
+    const response = await fetch(new URL("/api/push/rest-timer", self.location.origin).href, {
+      method: "PUT", mode: "same-origin", credentials: "same-origin", signal: cancel.signal,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...timer, endpoint: subscription.endpoint }),
+    });
+    if (response.status === 409) return false;
+    if (!response.ok || !(await response.json()).serverScheduled) throw new Error("Rest not scheduled");
+    return true;
+  } finally { clearTimeout(timeout); }
 }
 
 async function restClick(action, info) {
@@ -178,23 +217,8 @@ async function restClick(action, info) {
   if (info.kind !== "rest-done" || !validRest(info) || !isCurrentRest(state, info)) return;
   const until = Date.now() + 30000;
   try {
-    const subscription = await self.registration.pushManager?.getSubscription();
-    if (!subscription) throw new Error("Push unavailable");
-    const cancel = new AbortController();
-    const timeout = setTimeout(() => cancel.abort(), 8000);
-    let response;
-    try {
-      response = await fetch(new URL("/api/push/rest-timer", self.location.origin).href, {
-        method: "PUT", mode: "same-origin", credentials: "same-origin", signal: cancel.signal,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          accountId: info.accountId, endpoint: subscription.endpoint, workoutId: info.workoutId,
-          until, previousUntil: info.until, exerciseId: info.exerciseId, setId: info.setId, exerciseName: info.exerciseName,
-        }),
-      });
-    } finally { clearTimeout(timeout); }
-    if (response.status === 409) return;
-    if (!response.ok || !(await response.json()).serverScheduled) throw new Error("Rest not scheduled");
+    if (!await requestRestPush({ accountId: info.accountId, workoutId: info.workoutId, until, previousUntil: info.until,
+      exerciseId: info.exerciseId, setId: info.setId, exerciseName: info.exerciseName })) return;
   } catch {
     await self.registration.showNotification("Не удалось продлить отдых", {
       body: "Открой Тягу, чтобы проверить таймер.", icon: "/icon-192.png", tag: restTag(info),
@@ -208,6 +232,11 @@ async function restClick(action, info) {
   });
   const extended = restAction("extend", info, until);
   await writeRestMeta(REST_ACTION_URL, extended);
+  const lock = await lockRecord().catch(() => null);
+  if (lockMatches(lock?.plan, info) && lock.plan.restUntil === info.until && lock.plan.expiresAt > Date.now()) {
+    lock.plan.restUntil = until;
+    await saveLock(lock).then(() => displayLock(lock.plan)).catch(() => {});
+  }
   return { focus: false, action: extended };
 }
 
@@ -219,7 +248,12 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   const info = event.notification.data || {};
   event.notification.close();
-  event.waitUntil(queueRest(() => restClick(event.action, info)).then((result) =>
-    result && focusRestWindow(result.action, result.focus)));
+  const at = Date.now();
+  event.waitUntil(queueRest(() => info.kind === "lock-set"
+    ? lockClick(event.action, info, at).catch(() => self.registration.showNotification("Подход не записан", {
+      tag: LOCK_TAG, icon: "/icon-192.png", body: "Открой Тягу и проверь подход.", data: { kind: "lock-error" },
+    }))
+    : info.kind === "lock-error" ? { focus: true, action: null } : restClick(event.action, info)).then((result) =>
+    result && focusRestWindow(result.action, result.focus, result.lockOwner)));
 });
 `;

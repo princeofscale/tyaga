@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Clock3,
   Database,
   Dumbbell,
   Info,
@@ -16,12 +17,15 @@ import {
   Sparkles,
   Star,
   Trophy,
+  Undo2,
   X,
 } from "lucide-react";
 import Select from "./Select";
 import Modal from "./Modal";
 import BiomechanicalAgentPanel from "./BiomechanicalAgentPanel";
 import { MUSCLES, exerciseCatalog, fmt, type Exercise, type Workout } from "../lib/model";
+import { recordsLoadedPlates } from "../lib/catalog";
+import { TrainingVolume } from "../domain/TrainingVolume";
 import { DeloadEngine } from "../domain/DeloadEngine";
 import { OneRepMaxFormulas } from "../domain/OneRepMaxFormulas";
 import { WGER_ZONES } from "../domain/WgerExercise";
@@ -156,9 +160,16 @@ function useWgerCatalog(
   };
 }
 
-function equipmentLabel(eq: Exercise["equipment"]): string {
-  if (eq === "dumbbells") return "Гантели";
-  if (eq === "bodyweight") return "Вес тела";
+function equipmentLabel(e: Exercise) {
+  // Bodyweight exercises like push-ups also allow an optional load. Keep the
+  // actual equipment visible; only replace the generic «Зал» with a load cue.
+  if (e.equipment === "dumbbells") return "Гантели";
+  if (e.equipment === "bodyweight") return "Вес тела";
+  if (e.recording.type === "duration") return "На время";
+  if (e.recording.loadMode === "added_bodyweight") return "Доп. вес";
+  if (e.recording.loadMode === "assisted_bodyweight") return "Помощь";
+  if (e.recording.loadMode === "machine_stack") return recordsLoadedPlates(e.id) ? "Блины" : "Стек";
+  if (e.recording.loadMode === "bodyweight") return "Вес тела";
   return "Зал";
 }
 
@@ -166,6 +177,8 @@ function LibraryContent({
   picker = false,
   accountId,
   onAdd,
+  undoableIds = [],
+  onUndoAdd,
   onDetail,
   selectedIds = [],
   limitReached = false,
@@ -183,6 +196,8 @@ function LibraryContent({
   picker?: boolean;
   accountId?: string;
   onAdd: (id: string) => void;
+  undoableIds?: string[];
+  onUndoAdd?: (id: string) => void;
   onDetail: (id: string) => void;
   selectedIds?: string[];
   limitReached?: boolean;
@@ -213,6 +228,8 @@ function LibraryContent({
   const [spineFriendly, setSpineFriendly] = useState(false);
   const [agentOpen, setAgentOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [showSearchOptions, setShowSearchOptions] = useState(false);
+  const library = useRef<HTMLDivElement>(null);
   const [page, setPage] = useState(1);
   const filtersId = useId();
   const searchField = useRef<HTMLInputElement>(null);
@@ -235,10 +252,8 @@ function LibraryContent({
             lastWeight = s.weight;
             lastReps = s.reps;
           }
-          if (s.reps <= 12) {
-            const est = OneRepMaxFormulas.round(OneRepMaxFormulas.epley(s.weight, s.reps));
-            if (est > best) best = est;
-          }
+          const estimate = TrainingVolume.e1rm(s, ex);
+          if (estimate !== null && estimate > best) best = OneRepMaxFormulas.round(estimate);
         }
         if (best > 0 || lastWeight > 0) {
           map.set(ex.exerciseId, { bestE1rm: best, lastWeight, lastReps });
@@ -372,6 +387,8 @@ function LibraryContent({
   const count = source === "wger" && !hasClientFilter ? Math.max(exercises.length, query.data?.total ?? 0) : exercises.length;
   const isLoadingLibrary = source === "wger" && (waitingForSearch || query.isPending || query.data?.importing);
   const queryText = search.trim();
+  const searchingInPicker = picker && Boolean(queryText) && !bulk;
+  const sourceLabel = SOURCES.find((item) => item.id === source)?.label;
   const canCreateInline = onCreate && source !== "personal" && (picker || queryText) && exercises.length > 0;
   const muscleHeads = muscle === "chest" || muscle === "shoulders" ? MUSCLE_HEADS[muscle] : [];
   const emptyFavorites = source === "favorites" && !queryText && !showResetFilters;
@@ -398,13 +415,25 @@ function LibraryContent({
     },
   ].filter((filter) => filter.label !== undefined);
 
+  const changeSearch = (text: string) => {
+    setSearch(text);
+    setShowSearchOptions(false);
+    if (picker) library.current?.scrollTo(0, 0);
+  };
+
+  const focusFilterControl = () => {
+    const button = filtersButton.current;
+    if (button?.offsetWidth) button.focus();
+    else searchField.current?.focus();
+  };
+
   const resetFilters = () => {
     setMuscle("all");
     setSubheadFilter("all");
     setEquipment("all");
     setSpineFriendly(false);
     setPage(1);
-    filtersButton.current?.focus();
+    focusFilterControl();
   };
 
   const zones = (e: Exercise) =>
@@ -424,7 +453,11 @@ function LibraryContent({
     source === "personal" && onMarked && (unmarked.length + catalogGaps.length > 0 || bulk);
 
   return (
-    <div className={`exlib-screen exercise-library ${picker ? "is-picker" : ""}`}>
+    <div
+      ref={library}
+      className={`exlib-screen exercise-library ${picker ? "is-picker" : ""}`}
+      data-search-compact={searchingInPicker && !showSearchOptions ? true : undefined}
+    >
       <section className="exlib-controls" aria-label="Поиск и фильтры">
         <div className="exlib-search">
           <Search size={19} aria-hidden="true" />
@@ -434,7 +467,14 @@ function LibraryContent({
             aria-label="Поиск упражнений"
             placeholder="Найти упражнение…"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            enterKeyHint="search"
+            onChange={(e) => changeSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.nativeEvent.isComposing && window.matchMedia("(pointer: coarse)").matches) {
+                e.preventDefault();
+                e.currentTarget.blur();
+              }
+            }}
           />
           {search ? (
             <button
@@ -442,13 +482,28 @@ function LibraryContent({
               className="exlib-search-clear"
               aria-label="Очистить поиск"
               onClick={() => {
-                setSearch("");
+                changeSearch("");
                 searchField.current?.focus();
               }}
             >
               <X size={17} aria-hidden="true" />
             </button>
           ) : null}
+          {searchingInPicker && (
+            <button
+              type="button"
+              className="exlib-search-options"
+              aria-label={`Каталог и фильтры: ${sourceLabel}, фильтров: ${removableFilters.length}`}
+              aria-expanded={showSearchOptions}
+              onClick={() => {
+                setShowSearchOptions((shown) => !shown);
+                library.current?.scrollTo(0, 0);
+              }}
+            >
+              <SlidersHorizontal size={19} aria-hidden="true" />
+              {showResetFilters && <span className="exlib-filter-count">{removableFilters.length}</span>}
+            </button>
+          )}
         </div>
 
         <div className="exlib-sources" role="group" aria-label="Каталог упражнений">
@@ -736,6 +791,7 @@ function LibraryContent({
         <>
           <div className="exlib-meta-row">
             <p role="status">
+              {searchingInPicker && source !== "tyaga" && <span className="exlib-search-source">{sourceLabel} · </span>}
               {quantity(count, "упражнение", "упражнения", "упражнений")}
               {source === "wger" && hasClientFilter && pageCount > 1 ? " на странице" : ""}
               {query.isFetching ? " · Обновляем…" : ""}
@@ -765,6 +821,7 @@ function LibraryContent({
           >
             {exercises.map((e) => {
               const added = selectedIds.includes(e.id);
+              const undo = picker && added && undoableIds.includes(e.id) ? onUndoAdd : undefined;
               const isFav = favorites.includes(e.id);
               const muscleLabels = zones(e)
                 .slice(0, 2)
@@ -797,16 +854,17 @@ function LibraryContent({
                           {mName}
                         </span>
                       ))}
-                      <span className="exlib-tag">{equipmentLabel(e.equipment)}</span>
+                      <span className="exlib-tag">{equipmentLabel(e)}</span>
                       {(() => {
                         const st = historyStats.get(e.id);
                         if (!st) return null;
                         return (
                           <span className="exlib-tag is-pr">
-                            <Trophy size={11} aria-hidden="true" />
-                            {st.bestE1rm > 0
-                              ? `1ПМ ${fmt(st.bestE1rm)} кг`
-                              : `${fmt(st.lastWeight)} кг × ${st.lastReps}`}
+                            {st.bestE1rm > 0 ? (
+                              <><Trophy size={12} aria-hidden="true" />1ПМ {fmt(st.bestE1rm)} кг</>
+                            ) : (
+                              <><Clock3 size={12} aria-hidden="true" />{e.recording.loadMode === "added_bodyweight" ? "+" : ""}{fmt(st.lastWeight)} кг × {st.lastReps}</>
+                            )}
                           </span>
                         );
                       })()}
@@ -846,12 +904,14 @@ function LibraryContent({
                     ) : null}
                     <button
                       type="button"
-                      className="exlib-icon-btn is-primary"
-                      aria-label={`Добавить ${e.name}`}
-                      disabled={added || limitReached}
-                      onClick={() => onAdd(e.id)}
+                      className={`exlib-icon-btn is-primary${undo ? " is-undo" : ""}`}
+                      aria-label={undo ? `Отменить добавление: ${e.name}` : added && picker ? `Уже добавлено: ${e.name}` : `Добавить ${e.name}`}
+                      disabled={!undo && (added || limitReached)}
+                      onClick={() => (undo ?? onAdd)(e.id)}
                     >
-                      {added ? <Check size={17} aria-hidden="true" /> : <Plus size={17} aria-hidden="true" />}
+                      {undo ? (
+                        <><Undo2 size={17} aria-hidden="true" />Отменить</>
+                      ) : added ? <Check size={17} aria-hidden="true" /> : <Plus size={17} aria-hidden="true" />}
                     </button>
                   </div>
                 </article>
@@ -879,7 +939,7 @@ function LibraryContent({
                         onClick={() => {
                           reset();
                           setPage(1);
-                          filtersButton.current?.focus();
+                          focusFilterControl();
                         }}
                       >
                         Снять фильтр «{label}»

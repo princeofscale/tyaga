@@ -95,6 +95,7 @@ import { AnalyticsFacts } from "./domain/AnalyticsFacts";
 import { WorkoutIdleClock } from "./domain/WorkoutIdleClock";
 import { IdleClockReview } from "./components/workout/IdleClockReview";
 import { WorkoutSession } from "./domain/WorkoutSession";
+import { PickerAdditions } from "./domain/PickerAdditions";
 import { WorkoutInput } from "./domain/WorkoutInput";
 import TodayDashboard from "./components/TodayDashboard";
 import SessionCard from "./components/SessionCard";
@@ -858,38 +859,32 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     },
   });
 
+  const [pickerAdditions, setPickerAdditions] = useState(() => new PickerAdditions());
   const addExercise = (id: string) => {
     if (!draft) {
       start([id]);
       return;
     }
     if (!canEditWorkout()) return;
-    if (
-      draft.workout.exercises.some((e) => e.exerciseId === id) ||
-      draft.workout.exercises.length >= 30
-    )
-      return;
-    editTimedDraft((d) =>
-      d
-        ? {
-            ...d,
-            workout: WorkoutInput.proposal(new WorkoutSession(d.workout).add(
-              BodyMass.entry(
-                makeExerciseEntry(
-                  id,
-                  DeloadEngine.isDeloadName(d.workout.name)
-                    ? workouts
-                    : DeloadEngine.regular(workouts),
-                  d.workout.date,
-                  settings.timeZone,
-                  true,
-                ),
-                weights.massAt(d.workout.date, account.bodyMassKg),
-              ),
-            ), d.workout),
-          }
-        : null,
+    const { workout, startedAt } = draft;
+    if (workout.exercises.some((e) => e.exerciseId === id) || workout.exercises.length >= 30) return;
+    // Generate the set IDs once, outside the state updater (also used by the detail sheet).
+    const entry = BodyMass.entry(
+      makeExerciseEntry(
+        id,
+        DeloadEngine.isDeloadName(workout.name) ? workouts : DeloadEngine.regular(workouts),
+        workout.date,
+        settings.timeZone,
+        true,
+      ),
+      weights.massAt(workout.date, account.bodyMassKg),
     );
+    if (modal === "picker") setPickerAdditions((added) => added.record(draft, entry));
+    editTimedDraft((d) => {
+      if (!d || d.workout.id !== workout.id || d.startedAt !== startedAt) return d;
+      const next = new WorkoutSession(d.workout).add(entry);
+      return next === d.workout ? d : { ...d, workout: WorkoutInput.proposal(next, d.workout) };
+    });
   };
 
   const favoriteExercise = async (id: string) => {
@@ -1054,6 +1049,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
       }
       start();
     }
+    setPickerAdditions(new PickerAdditions());
     setMuscleFilter("all");
     setModal("picker");
   };
@@ -1372,6 +1368,8 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
         picker={picker}
         accountId={account.id}
         onAdd={addExercise}
+        undoableIds={picker && draft && !workoutReadOnly ? pickerAdditions.undoableIds(draft) : undefined}
+        onUndoAdd={picker ? (id) => editTimedDraft((d) => d && pickerAdditions.undo(d, id)) : undefined}
         onDetail={setExerciseDetail}
         selectedIds={draft?.workout.exercises.map((e) => e.exerciseId) ?? []}
         limitReached={(draft?.workout.exercises.length ?? 0) >= 30}

@@ -3,6 +3,7 @@ import { Suspense, useState, useEffect, useMemo, useRef } from "react";
 import { ArrowLeftRight, ArrowDown, ArrowUp, ChevronDown, Play, Plus, Save, Search, Trash2 } from "lucide-react";
 import { TrainingProgram, DAY_NAMES } from "../domain/TrainingProgram";
 import { targetVolumeRoles } from "../domain/TargetVolumeRoles";
+import { PickerAdditions } from "../domain/PickerAdditions";
 import { PlanLine } from "../domain/PlanLine";
 import { TrainingCalendar, type ScheduledTraining } from "../domain/TrainingCalendar";
 import WorkoutPreviewCard from "./WorkoutPreviewCard";
@@ -98,7 +99,7 @@ export default function ProgramsScreen(props: Props) {
     id: Parameters<typeof TrainingProgram.starter>[0] | "v2";
     name: string;
   } | null>(null);
-  const [picker, setPicker] = useState(false);
+  const [picker, setPicker] = useState<PickerAdditions | null>(null);
   /** R10: окно Лейда (создать / обновить максимумы / новый цикл), расписание на 9 недель и настройка дней недели; цикл — по общему cycleId. */
   const [laid, setLaid] = useState<{
     mode: "create" | "update" | "restart";
@@ -587,10 +588,17 @@ export default function ProgramsScreen(props: Props) {
     setRemoved(null);
   };
   const addEditorExercise = (id: string) => {
-    setEditor((draft) => draft && draft.exercises.length < 30 && !draft.exercises.some((entry) => entry.exerciseId === id)
-      ? { ...draft, exercises: [...draft.exercises, makeExerciseEntry(id)] }
+    if (!editor || !picker) return;
+    const entry = makeExerciseEntry(id);
+    setPicker((added) => added && added.record(editor, entry));
+    setEditor((draft) => draft && draft.id === editor.id && draft.exercises.length < 30 && !draft.exercises.some((e) => e.exerciseId === id)
+      ? { ...draft, exercises: [...draft.exercises, entry] }
       : draft);
-    setRemoved((last) => last?.entry.exerciseId === id ? null : last);
+  };
+  const closePicker = () => {
+    // Adding and undoing the same movement must not discard a prior editor deletion.
+    if (removed && editor?.exercises.some((e) => e.exerciseId === removed.entry.exerciseId)) setRemoved(null);
+    setPicker(null);
   };
   const move = (index: number, direction: -1 | 1) => {
     const position = index + direction;
@@ -1584,7 +1592,7 @@ export default function ProgramsScreen(props: Props) {
                   className="button secondary"
                   aria-label="Добавить упражнение в программу"
                   disabled={busy || editor.exercises.length >= 30}
-                  onClick={() => setPicker(true)}
+                  onClick={() => setPicker(new PickerAdditions())}
                 >
                   <Plus size={17} aria-hidden="true" />
                   Добавить упражнение
@@ -1651,7 +1659,7 @@ export default function ProgramsScreen(props: Props) {
         <Modal
           title="Упражнения для программы"
           wide
-          onClose={() => setPicker(false)}
+          onClose={closePicker}
         >
           <Suspense fallback={<p>Открываем библиотеку…</p>}>
             <ExerciseLibrary
@@ -1664,11 +1672,13 @@ export default function ProgramsScreen(props: Props) {
               selectedIds={editor.exercises.map((e) => e.exerciseId)}
               limitReached={editor.exercises.length >= 30}
               onAdd={addEditorExercise}
+              undoableIds={picker.undoableIds(editor)}
+              onUndoAdd={(id) => setEditor((latest) => latest && picker.undo(latest, id))}
             />
           </Suspense>
           <button
             className="button primary full-width"
-            onClick={() => setPicker(false)}
+            onClick={closePicker}
           >
             Готово
           </button>

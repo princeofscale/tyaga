@@ -50,6 +50,10 @@ test("во всей базе есть подходящие варианты да
   await expect.poll(() => resultIds(page)).toEqual(["lat-pulldown", "row", "ux-cable"]);
   await search.fill("жим гантелей");
   await expect.poll(() => resultIds(page)).toEqual(["flat-db-press", "incline-db", "ohp"]);
+  await search.fill("гиперэкстензия с весом");
+  await expect.poll(() => resultIds(page)).toEqual(["back-extension-weighted"]);
+  await search.fill("французский жим на блоке");
+  await expect.poll(() => resultIds(page)).toEqual(["french-press-cable"]);
 });
 
 test("из пустого поиска можно снять конкретный фильтр или уточнить тот же запрос", async ({ page }) => {

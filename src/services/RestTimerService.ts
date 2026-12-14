@@ -45,6 +45,8 @@ export type RestTimerState = {
   channel?: "android" | "web-push" | "web-local";
   pushSubscribed?: boolean;
   lockSetsSupported?: boolean;
+  hasLockEvents?: boolean;
+  lockActive?: boolean;
   cardOpen?: LockCardOpen | null;
   notificationsAllowed?: boolean;
   restChannelEnabled?: boolean;
@@ -70,7 +72,7 @@ export interface RestTimerBridge {
   requestPermission?(): Promise<void>;
   enable(): Promise<RestTimerState>;
   disable(): Promise<RestTimerState>;
-  clearSession?(accountId: string): Promise<void>;
+  clearSession?(accountId: string, discardEvents?: boolean): Promise<void>;
   sync(command: RestTimerCommand): Promise<void>;
   syncLockSets?(plan: LockScreenPlan): Promise<{ blocked: boolean }>;
   getLockSetEvents?(scope: { accountId: string }): Promise<{ events: LockScreenCompletion[] }>;
@@ -88,6 +90,7 @@ const pushApi = new ApiClient(undefined, false); // A cancelled push during sign
 
 type WebTimer = Omit<RestTimerCommand, "until" | "inWorkout"> & { until: number };
 type RemoteTimer = WebTimer & { endpoint: string };
+type WebActions = Pick<RestTimerState, "action" | "cardOpen" | "hasLockEvents" | "lockActive"> & { lockSetsVersion?: number };
 const sameTimer = (current: WebTimer | null, next: WebTimer) =>
   current?.accountId === next.accountId && current.workoutId === next.workoutId && current.until === next.until;
 
@@ -146,7 +149,16 @@ class WebRestPushBridge implements RestTimerBridge {
     if (this.swListenerAttached || typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
     this.swListenerAttached = true;
     navigator.serviceWorker.addEventListener("message", (event) => {
-      const data = event.data as { type?: string; action?: RestAction | null } | undefined;
+      const data = event.data as { type?: string; action?: RestAction | null; timer?: WebTimer; scheduled?: boolean } | undefined;
+      if (data?.type === "TYAGA_LOCK_SET" && data.timer && data.timer.accountId === this.owner && this.enabled()) {
+        this.clearLocalTimer();
+        this.cancelledWorkout = null;
+        this.lastTimer = data.timer;
+        this.remoteTimer = data.scheduled && this.pushEndpoint ? { ...data.timer, endpoint: this.pushEndpoint } : null;
+        if (!data.scheduled && data.timer.until > Date.now()) this.startLocalTimer(data.timer);
+        if (document.visibilityState === "visible") this.listeners.forEach((fn) => fn());
+      }
+      if (data?.type === "TYAGA_LOCK_OPEN" && document.visibilityState === "visible") this.listeners.forEach((fn) => fn());
       if (data?.type === "TYAGA_REST_ACTION" && data.action) this.emitAction(data.action);
     });
   }
@@ -167,22 +179,39 @@ class WebRestPushBridge implements RestTimerBridge {
     catch { /* Вкладка без активного service worker. */ }
   }
 
-  private async readSwPendingAction(accountId: string): Promise<RestAction | null> {
+  private async askWorker<T>(message: Record<string, unknown>, timeoutMs = 9000): Promise<T> {
     const worker = await this.worker();
-    if (!worker) return null;
-    return new Promise<RestAction | null>((resolve) => {
-      const channel = new MessageChannel();
-      const finish = (action: RestAction | null) => {
-        window.clearTimeout(timeout);
-        channel.port1.close();
-        channel.port2.close();
-        resolve(action?.accountId === accountId ? action : null);
-      };
-      const timeout = window.setTimeout(() => finish(null), 300);
-      channel.port1.onmessage = (e) => finish(e.data?.action ?? null);
-      try { worker.postMessage({ type: "GET_REST_ACTION", accountId }, [channel.port2]); }
-      catch { finish(null); }
-    });
+    if (!worker) throw new Error("Для карточки тренировки нужен активный сервис сайта");
+    const channel = new MessageChannel();
+    let timeout: number | undefined;
+    try {
+      return await new Promise<T>((resolve, reject) => {
+        timeout = window.setTimeout(() => reject(new Error("Не удалось проверить отметки. Открой сайт ещё раз")), timeoutMs);
+        channel.port1.onmessage = ({ data }) => data?.error ? reject(new Error(data.error)) : resolve(data);
+        worker.postMessage(message, [channel.port2]);
+      });
+    } finally {
+      window.clearTimeout(timeout);
+      channel.port1.close();
+      channel.port2.close();
+    }
+  }
+
+  syncLockSets(plan: LockScreenPlan) {
+    if (!this.enabled() || this.owner !== plan.accountId) return this.clearLockSets({ accountId: plan.accountId }).then(() => ({ blocked: false }));
+    return this.askWorker<{ blocked: boolean }>({ type: "SYNC_LOCK_SETS", accountId: plan.accountId, plan, push: !!this.pushEndpoint });
+  }
+
+  getLockSetEvents(scope: { accountId: string }) {
+    return this.askWorker<{ events: LockScreenCompletion[] }>({ type: "GET_LOCK_SETS", ...scope });
+  }
+
+  acknowledgeLockSets(input: { accountId: string; ids: string[] }) {
+    return this.askWorker<void>({ type: "ACK_LOCK_SETS", ...input });
+  }
+
+  clearLockSets(scope: LockSetScope) {
+    return this.askWorker<void>({ type: "CLEAR_LOCK_SETS", ...scope });
   }
 
   private clearLocalTimer() {
@@ -266,13 +295,19 @@ class WebRestPushBridge implements RestTimerBridge {
     if (!this.supportedBrowser()) return unavailable;
     this.attachSwListener();
     if (accountId && this.owner !== accountId) {
-      if (this.owner) await this.clearSession(this.owner);
+      if (this.owner) await this.clearSession(this.owner, true);
       this.owner = accountId;
     }
     const enabled = this.enabled();
     if (enabled && !this.pushEndpoint) await this.connectPush(false);
     if (!enabled) this.pushEndpoint = null;
-    const action = this.pendingAction ?? (this.owner ? await this.readSwPendingAction(this.owner) : null);
+    const consent = !!this.owner && lockSetPreference.enabled(this.owner);
+    // A missing registration cannot receive taps (e.g. private mode). A registered
+    // worker timing out is different: never overwrite a potentially unread receipt.
+    const messages = this.owner && await this.worker() ? await this.askWorker<WebActions>({ type: "GET_REST_ACTION", accountId: this.owner }, consent ? 9000 : 800)
+      .catch((error) => { if (consent) throw error; return null; }) : null;
+    const action = this.pendingAction ?? (messages?.action?.accountId === this.owner ? messages.action : null);
+    const maxActions = (Notification as typeof Notification & { maxActions?: number }).maxActions ?? 0;
     if (action) this.pendingAction = action;
     return {
       supported: true,
@@ -282,6 +317,11 @@ class WebRestPushBridge implements RestTimerBridge {
       action,
       channel: this.pushEndpoint ? "web-push" : "web-local",
       pushSubscribed: !!this.pushEndpoint,
+      lockSetsSupported: messages?.lockSetsVersion === 1 && (maxActions > 0 || !!messages.hasLockEvents || !!messages.lockActive),
+      lockChannelEnabled: maxActions > 0,
+      cardOpen: messages?.cardOpen,
+      hasLockEvents: messages?.hasLockEvents,
+      lockActive: messages?.lockActive,
     };
   }
 
@@ -314,11 +354,11 @@ class WebRestPushBridge implements RestTimerBridge {
     } catch { /* The inactive service worker timer is cancelled locally; retry on reconnect. */ }
   }
 
-  private async disconnect(accountId: string, authenticated: boolean) {
+  private async disconnect(accountId: string, authenticated: boolean, discardEvents = false) {
     this.setEnabled(false);
     this.clearLocalTimer();
     this.pendingAction = null;
-    await this.postSwMessage({ type: "CLEAR_REST_SESSION", accountId });
+    await this.postSwMessage({ type: "CLEAR_REST_SESSION", accountId, discardEvents });
     if (authenticated) await this.cancelTimer(accountId);
     this.pushEndpoint = null;
     this.remoteTimer = null;
@@ -339,9 +379,9 @@ class WebRestPushBridge implements RestTimerBridge {
     return this.getState();
   }
 
-  async clearSession(accountId: string): Promise<void> {
+  async clearSession(accountId: string, discardEvents = false): Promise<void> {
     if (this.owner && this.owner !== accountId) return;
-    await this.disconnect(accountId, false);
+    await this.disconnect(accountId, false, discardEvents);
     this.owner = null;
   }
 
@@ -460,7 +500,7 @@ export class RestTimerService {
   clearSession(accountId: string, discardEvents = false) {
     ++this.sequence;
     return this.run(async () => {
-      if (!this.available()) return this.web.clearSession?.(accountId);
+      if (!this.available()) return this.web.clearSession?.(accountId, discardEvents);
       if ((await this.native.getState()).lockSetsSupported) {
         await this.native.clearLockSets!({ accountId, discardEvents });
       }
@@ -468,21 +508,21 @@ export class RestTimerService {
     });
   }
 
-  // Called only after the installed native plugin advertises lockSetsSupported.
+  // The Android receiver and the site worker implement the same durable outbox.
   lockEvents(accountId: string) {
-    return this.run(() => this.native.getLockSetEvents!({ accountId }));
+    return this.run(() => this.activeBridge().getLockSetEvents!({ accountId }));
   }
 
   publishLockSets(plan: LockScreenPlan) {
-    return this.run(() => this.native.syncLockSets!(plan));
+    return this.run(() => this.activeBridge().syncLockSets!(plan));
   }
 
   acknowledgeLockSets(accountId: string, ids: string[]) {
-    return this.run(() => this.native.acknowledgeLockSets!({ accountId, ids }));
+    return this.run(() => this.activeBridge().acknowledgeLockSets!({ accountId, ids }));
   }
 
   clearLockSets(scope: LockSetScope) {
-    return this.run(() => this.native.clearLockSets!(scope));
+    return this.run(() => this.activeBridge().clearLockSets!(scope));
   }
 
   sync(command: RestTimerCommand) {

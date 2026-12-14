@@ -10,7 +10,13 @@ type Input = {
   warn: (message: string) => void;
 };
 
-/** A published plan is never authoritative: receive native taps before replacing it or finishing the workout. */
+// Do not contact a worker on every keystroke or block saving for web users who never opted in.
+function hasLockSession(timer: RestTimerState | null, accountId: string) {
+  return lockSetPreference.enabled(accountId) || !!(timer?.lockSetsSupported &&
+    (!timer.channel?.startsWith("web-") || timer.hasLockEvents || timer.lockActive));
+}
+
+/** A published plan is never authoritative: receive taps before replacing it or finishing the workout. */
 export function useLockScreenSets(input: Input) {
   const { accountId, draft, owner, loaded, durable, timer, options, commit } = input;
   const latest = useRef(input);
@@ -31,6 +37,7 @@ export function useLockScreenSets(input: Input) {
   // useRestNotifications refreshes timer on app resume, permission changes and native action callbacks.
   useEffect(() => {
     if (!timer?.lockSetsSupported || !loaded || !owner) return;
+    if (!hasLockSession(timer, accountId)) return;
     let live = true;
     const current = () => live && !frozen.current && latest.current.owner && latest.current.loaded && latest.current.accountId === accountId;
     void enqueue(async () => {
@@ -46,7 +53,7 @@ export function useLockScreenSets(input: Input) {
       const canPublish = timer.enabled && (timer.notificationsAllowed ?? timer.permission) && timer.lockChannelEnabled !== false;
       if (draft && lockSetPreference.enabled(accountId)) {
         const plan = durable && canPublish
-          ? LockScreenWorkout.plan(draft, accountId, options) : null;
+          ? LockScreenWorkout.plan(draft, accountId, { ...options, includeWaiting: true }) : null;
         // Empty steps revoke only the button, not the running rest after the final prepared set.
         const snapshot = plan ?? { accountId, workoutId: draft.workout.id, startedAt: draft.startedAt, expiresAt: Date.now(), steps: [] };
         // A tap may have arrived after getLockSetEvents. Native never overwrites an unacknowledged cursor.
@@ -62,7 +69,7 @@ export function useLockScreenSets(input: Input) {
 
   const finish = async (save: () => Promise<void>) => {
     if (frozen.current) return;
-    if (!draft || (!timer?.lockSetsSupported && !lockSetPreference.enabled(accountId))) return save();
+    if (!draft || !hasLockSession(timer, accountId)) return save();
     frozen.current = true;
     try {
       const unchanged = () => latest.current.owner && latest.current.accountId === accountId && latest.current.draft?.workout === draft.workout && latest.current.draft.startedAt === draft.startedAt;

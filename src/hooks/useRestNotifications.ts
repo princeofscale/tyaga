@@ -43,13 +43,17 @@ export function useRestNotifications(
         const action = state.action?.accountId === accountId ? state.action : null;
         const card = state.cardOpen?.accountId === accountId ? state.cardOpen : null;
         // An empty transition render is not a request to cancel a still-unread native action.
-        if (state.lockSetsSupported && (action || card) && (!latest.current.draft || document.visibilityState === "hidden")) return;
+        const pending = state.lockSetsSupported && state.hasLockEvents;
+        if (state.lockSetsSupported && (action || card || pending) && (!latest.current.draft || document.visibilityState === "hidden")) return;
+        // A worker can record multiple sets while the browser is suspended. Restore its deadline
+        // before syncing a stale null timer, even if nobody tapped the body of the notification.
+        if (state.lockSetsSupported && ownsDraft && latest.current.draft && (pending || action || card)) {
+          await receiveLockSets(restTimerService, accountId, commit, current, () => latest.current.warn("Подход изменился — проверь отметку с экрана блокировки."));
+          if (!current()) return;
+        }
         if (ownsDraft && latest.current.draft && (action || card)) {
           const result: { matched: boolean; card: ReturnType<typeof LockScreenWorkout.cardTarget> } = { matched: false, card: null };
           if (state.lockSetsSupported) {
-            // Replay native taps first: they may have created this alarm or advanced the card while JS was dead.
-            await receiveLockSets(restTimerService, accountId, commit, current, () => latest.current.warn("Подход изменился — проверь отметку с экрана блокировки."));
-            if (!current()) return;
             const saved = commit((d) => {
               result.matched = !!action && RestTimerAction.matches(d, accountId, action);
               const next = action ? RestTimerAction.apply(d, accountId, action) ?? d : d;

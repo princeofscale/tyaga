@@ -6,7 +6,8 @@ type Store = Pick<Storage, "getItem" | "setItem" | "removeItem" | "key" | "lengt
  * офлайн-копия профиля и данных, а также `tyaga-cloud` (токен облачной синхронизации).
  * Настройки оформления, звука и режима зала (`tyaga_theme_accent`, `tyaga_sound_muted`,
  * `tyaga_workout_view_mode`, `tyaga_wake_lock`) личными не считаются и сохраняются при выходе.
- * Cache Storage личного не содержит: туда попадают только файлы оболочки приложения (service worker).
+ * Карточку подходов и её очередь в Cache Storage очищает сервис уведомлений
+ * через CLEAR_REST_SESSION. Это не часть общего кэша оболочки.
  */
 export class DeviceAccountData {
   /** Ключи, у которых после префикса стоит id аккаунта. */

@@ -626,6 +626,9 @@ test("Android notification controls are opt-in and a native action restores the 
       ...command,
       type: "extend",
       id: "extend-30",
+      // RestTimerReceiver.extend links the tap to this exact previous alarm.
+      previousUntil: command.until,
+      previousDeadlines: [command.until],
       until: command.until + 30000,
     };
     t.notify();

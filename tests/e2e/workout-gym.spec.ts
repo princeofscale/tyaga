@@ -268,6 +268,8 @@ test("jumps to the seventh exercise and selects a set with the keyboard on deskt
   const last = exerciseChoice(page, LAST_EXERCISE);
   await exerciseChoice(page, EXERCISES[5]).focus();
   await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: `Переместить: ${LAST_EXERCISE}`, exact: true })).toBeFocused();
+  await page.keyboard.press("Tab");
   await expect(last).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(last).toHaveAttribute("aria-pressed", "true");

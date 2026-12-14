@@ -77,8 +77,20 @@
   .workout-screen .gym-exercise-list[data-expanded="false"] {
     display: none;
   }
+  .workout-screen .gym-exercise-item {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 4px;
+    min-inline-size: 0;
+  }
+  .workout-screen .gym-superset-label {
+    display: block;
+    color: var(--muted);
+    font-weight: 500;
+  }
   .workout-screen .gym-exercise-button {
-    grid-template-columns: minmax(1.5em, auto) minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     scroll-margin-block: 4px;
   }
   .workout-screen .gym-exercise-button:hover:not(:disabled) {

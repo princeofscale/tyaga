@@ -7,6 +7,7 @@ type Props = {
   flow: WorkoutFlow;
   current?: WorkoutSetPosition;
   onSelect: (setId: string) => void;
+  renderOrder?: (exerciseIndex: number) => ReactNode;
   editor: ReactNode;
   guidance?: (position: WorkoutSetPosition) => ReactNode;
   onAddSet: (exerciseIndex: number, warmup: boolean) => void;
@@ -83,7 +84,7 @@ function SetGroup({ positions, warmup, selected, onSelect }: {
   );
 }
 
-export default function WorkoutGym({ flow, current, onSelect, editor, guidance, onAddSet, onRemoveSet, onRemoveExercise, onAddExercise, onCycleSetKind }: Props) {
+export default function WorkoutGym({ flow, current, onSelect, renderOrder, editor, guidance, onAddSet, onRemoveSet, onRemoveExercise, onAddExercise, onCycleSetKind }: Props) {
   const [expanded, setExpanded] = useState(false);
   const listId = useId();
   const disclosure = useRef<HTMLButtonElement>(null);
@@ -127,7 +128,8 @@ export default function WorkoutGym({ flow, current, onSelect, editor, guidance, 
             const count = positions.filter(({ set }) => set.done).length;
             const description = listId + "-" + index;
             return (
-              <li key={exercise.exerciseId + "-" + index}>
+              <li className="gym-exercise-item" key={exercise.sets[0]?.id ?? `${exercise.exerciseId}-${index}`}>
+                {renderOrder?.(index) ?? <span className="gym-exercise-order" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>}
                 <button
                   type="button"
                   className="gym-exercise-button"
@@ -137,8 +139,10 @@ export default function WorkoutGym({ flow, current, onSelect, editor, guidance, 
                   disabled={!positions.length}
                   onClick={() => selectExercise(index)}
                 >
-                  <span className="gym-exercise-order" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
-                  <span className="gym-exercise-name">{name}</span>
+                  <span className="gym-exercise-name">
+                    {name}
+                    {exercise.supersetId && <small className="gym-superset-label">Суперсет</small>}
+                  </span>
                   <span id={description} className="sr-only">Отмечено {count} из {positions.length}</span>
                   <span className="gym-exercise-count" data-done={count > 0 && count === positions.length} aria-hidden="true">
                     {count} / {positions.length}

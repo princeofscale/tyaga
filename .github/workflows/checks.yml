@@ -52,8 +52,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      # Hosted Ubuntu includes Chromium libraries; the tests use the headless shell.
-      - run: npx playwright install chromium --only-shell
+      # The lock-screen test needs full Chromium's notification service as well as the usual shell.
+      - run: npx playwright install chromium
       - id: playwright
         run: node scripts/e2e-shard.mjs ${{ matrix.shard }} ${{ strategy.job-total }}
       - uses: actions/upload-artifact@v7

@@ -51,6 +51,24 @@ public class LockScreenSetsTest {
     private String token() { return LockScreenSets.token(intent()); }
     private JSONArray events() throws Exception { return LockScreenSets.events(context, "alice"); }
 
+    @Test public void waitingCardTimesTheSessionButNeverOffersToLogAnEmptySet() throws Exception {
+        LockScreenSets.sync(context, plan("alice", row("s1", 75)), start);
+        String previous = token();
+        JSONObject waiting = plan("alice").put("waiting", true).put("clockStart", start + 500);
+        LockScreenSets.sync(context, waiting, start + 1000);
+        assertEquals("Тренировка идёт", card().extras.getCharSequence(Notification.EXTRA_TITLE));
+        assertTrue(card().extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER));
+        assertEquals(start + 500, card().when);
+        assertTrue(card().actions == null || card().actions.length == 0);
+        assertFalse(LockScreenSets.complete(context, previous, start + 2000));
+        assertEquals(0, events().length());
+        LockScreenSets.sync(context, plan("alice", row("s1", 75)), start + 3000);
+        assertEquals("Подход выполнен", card().actions[0].title);
+        assertTrue(LockScreenSets.complete(context, token(), start + 4000));
+        assertEquals(start + 79000, card().when);
+        assertTrue(card().extras.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN));
+    }
+
     @Test public void actualAndroidActionWorksWithNoActivityOrWebViewAndIsPrivate() throws Exception {
         JSONObject step = row("one", 90);
         assertFalse(LockScreenSets.sync(context, plan("alice", step, row("two", 60)), start));

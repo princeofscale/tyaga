@@ -106,7 +106,8 @@ final class LockScreenSets {
         }
         boolean unchanged = sameSession(old, fresh) && old.optLong("expiresAt") > now && old.optJSONArray("steps") != null &&
             steps.toString().equals(old.getJSONArray("steps").toString());
-        if (expires <= now || steps.length() == 0) {
+        boolean waiting = input.optBoolean("waiting") && steps.length() == 0;
+        if (expires <= now || (steps.length() == 0 && !waiting)) {
             if (fresh.getString("accountId").equals(old.optString("accountId"))) {
                 commit(prefs(c).edit().remove(PLAN));
                 hide(c);
@@ -114,10 +115,12 @@ final class LockScreenSets {
             retireOtherRest(c, fresh, false);
             return false;
         }
+        long clockStart = Math.max(fresh.getLong("startedAt"), Math.min(now, input.optLong("clockStart", fresh.getLong("startedAt"))));
         JSONObject next = fresh.put("steps", steps).put("expiresAt", expires)
+            .put("waiting", waiting).put("clockStart", clockStart)
             .put("token", unchanged ? old.getString("token") : UUID.randomUUID().toString())
             .put("lastTap", sameSession(old, fresh) ? old.optLong("lastTap", 0) : 0);
-        if (!unchanged || old.optLong("expiresAt") != expires)
+        if (!unchanged || old.optLong("expiresAt") != expires || old.optLong("clockStart") != clockStart || old.optBoolean("waiting") != waiting)
             commit(prefs(c).edit().putString(PLAN, next.toString()));
         retireOtherRest(c, fresh, true);
         show(c, next, now);
@@ -350,13 +353,18 @@ final class LockScreenSets {
             card.setContentTitle(row.getString("label")).setContentText(detail)
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(detail))
                 .addAction(0, "Подход выполнен", button(c, p.getString("token")));
+        } else if (p.optBoolean("waiting")) {
+            card.setContentTitle("Тренировка идёт").setContentText("Открой Тягу и заполни следующий подход");
         } else card.setContentTitle("Подход записан").setContentText("Продолжить или завершить тренировку — в приложении");
         JSONObject timer = RestTimerReceiver.timer(c);
         if (sameSession(p, timer) && timer.optLong("until") > now) {
             card.setSubText("Отдых").setWhen(timer.getLong("until")).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true);
             // After the alarm fires +30 belongs to the rest notice, never to both notifications.
             if (!timer.optBoolean("extendedNotice")) card.addAction(0, "+30 с", RestTimerReceiver.more(c, timer, true));
-        } else if (row != null) card.setSubText("Следующий подход");
+        } else {
+            card.setSubText(row == null ? "Тренировка" : "Следующий подход")
+                .setWhen(p.optLong("clockStart", p.getLong("startedAt"))).setShowWhen(true).setUsesChronometer(true);
+        }
         if (p.has("undoId")) {
             String undoId = p.getString("undoId");
             Intent undo = new Intent(c, RestTimerReceiver.class).setAction(UNDO).setData(Uri.fromParts(SCHEME, undoId, null));

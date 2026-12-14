@@ -338,7 +338,7 @@ export function WorkoutHeader({
                     }}
                   >
                     <Bell size={16} aria-hidden="true" />
-                    <span>Уведомления отдыха</span>
+                    <span>Уведомления отдыха{notificationState?.lockSetsSupported && " и экран блокировки"}</span>
                     <small>
                       {notificationState?.enabled && notificationState.permission ? "Вкл" : "Выкл"}
                     </small>

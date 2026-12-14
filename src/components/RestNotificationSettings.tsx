@@ -38,9 +38,11 @@ export default function RestNotificationSettings({ accountId }: { accountId: str
         .catch((e) => setError((e as Error).message));
     read();
     document.addEventListener("visibilitychange", read);
+    navigator.serviceWorker?.addEventListener("controllerchange", read);
     window.addEventListener("tyaga:rest-settings", read);
     return () => {
       document.removeEventListener("visibilitychange", read);
+      navigator.serviceWorker?.removeEventListener("controllerchange", read);
       window.removeEventListener("tyaga:rest-settings", read);
     };
   }, []);
@@ -130,7 +132,20 @@ export default function RestNotificationSettings({ accountId }: { accountId: str
             <AndroidRestChannels state={state} lockSets={lockSets} busy={busy} onToggle={() => void toggleLockSets()}
               onError={setError} />
           )}
-          {(isWebLocal || isWebPush) && <p className="tiny">На сайте доступны напоминания. Запись подхода без разблокировки — в Android-приложении.</p>}
+          {(isWebLocal || isWebPush) && (
+            state.lockSetsSupported && state.lockChannelEnabled !== false ? (
+              <section className="lock-set-settings" aria-label="Запись подходов">
+                <label>
+                  <input type="checkbox" checked={lockSets} disabled={busy || (!lockSets && !state.enabled)} onChange={() => void toggleLockSets()} />
+                  Подходы на экране блокировки
+                </label>
+                <p role="status">{!state.enabled ? "Сначала включи уведомления" : lockSets
+                  ? "Заполни подход заранее. Нажми «Подход выполнен» в уведомлении — начнётся отдых."
+                  : "Упражнение, вес и повторы будут видны в уведомлении. Отметить подход сможет и другой человек с телефоном."}</p>
+                <p>Разверни уведомление, чтобы увидеть кнопку. Браузер или телефон может потребовать разблокировку. Вместо обратного отсчёта сайт показывает время окончания отдыха.</p>
+              </section>
+            ) : <p className="tiny">Здесь доступны напоминания без кнопки подхода. Для записи с экрана блокировки нужен браузер с кнопками в уведомлениях или приложение Android.</p>
+          )}
           {state.enabled && isWebLocal ? (
             <button type="button" className="button secondary" disabled={busy} onClick={() => void toggle(true)}>
               Подключить фоновый push

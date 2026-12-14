@@ -9,6 +9,8 @@ import { SetCompleteness, type MissingField } from "../domain/SetCompleteness";
 import { ManualSetEdits } from "../domain/ManualSetEdits";
 import Modal from "./Modal";
 import { WorkoutUndo } from "../domain/WorkoutUndo";
+import { exerciseBlock, exerciseOrderKey, moveExerciseBlock, undoExerciseMove, type ExerciseMoveUndo } from "../domain/WorkoutOrder";
+import { ExerciseGrip } from "./workout/ExerciseGrip";
 import { WorkoutInput } from "../domain/WorkoutInput";
 import { GymSetFields } from "./workout/GymSetFields";
 import { GymQuickActions } from "./workout/GymQuickActions";
@@ -261,6 +263,7 @@ export default function WorkoutView({
   }, [gymMode]);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
   const [reviewWorkoutId, setReviewWorkoutId] = useState<string | null>(null);
+  const [lastMove, setLastMove] = useState<ExerciseMoveUndo | null>(null);
   const [collapsedCards, setCollapsedCards] = useState<Record<string, boolean>>({});
   const [notesRevision, setNotesRevision] = useState(0);
   const noteEntry = draft && !readOnly ? draftEntry(draft.workout.exercises, draft.exerciseNote) : undefined;
@@ -1091,13 +1094,34 @@ export default function WorkoutView({
     }
   };
 
-  const moveExercise = (ei: number, dir: -1 | 1) => {
-    const target = ei + dir;
-    if (target < 0 || target >= w.exercises.length) return;
-    const exercises = [...w.exercises];
-    [exercises[ei], exercises[target]] = [exercises[target], exercises[ei]];
-    setWorkout({ ...w, exercises });
+  const applyOrder = (exercises: WorkoutExercise[], index: number, undo: ExerciseMoveUndo | null) => {
+    if (readOnly || saving || !canEdit()) return;
+    // Pin the implicit first unfinished set too: reordering must not start another exercise.
+    const selected = gymMode && flow.current(gymSetId);
+    if (selected && selected.set.id !== gymSetId) selectGymSet(selected.set.id);
+    update({ ...draft, workout: { ...w, exercises } });
+    setLastMove(undo);
+    setAnnouncement(undo ? `${entryName(exercises[index])}: место ${index + 1} из ${exercises.length}` : "Перенос отменён");
+    requestAnimationFrame(() => {
+      const handle = screenRef.current?.querySelectorAll<HTMLButtonElement>(".workout-grip")[index];
+      handle?.focus({ preventScroll: true });
+      handle?.scrollIntoView({ block: "nearest", behavior: "instant" });
+    });
   };
+  const moveExercise = (from: number, to: number) => {
+    const moved = moveExerciseBlock(w.exercises, from, to);
+    if (moved) applyOrder(moved.exercises, moved.undo.index, moved.undo);
+  };
+  const orderKey = exerciseOrderKey(w.exercises);
+  const undoMove = () => {
+    if (!lastMove) return;
+    const restored = undoExerciseMove(w.exercises, lastMove);
+    if (restored) applyOrder(restored, lastMove.previous.indexOf(lastMove.index), null);
+  };
+  const renderOrder = (index: number) => (
+    <ExerciseGrip key={orderKey} entries={w.exercises} index={index} onMove={moveExercise}
+      onUndo={lastMove?.order === orderKey && lastMove.index === index ? undoMove : undefined} />
+  );
 
   // R07-REQ04: у записи задним числом длительность задана, а не считается от «сейчас».
   const zone = w.timeZone ?? settings.timeZone;
@@ -1768,6 +1792,7 @@ export default function WorkoutView({
           <WorkoutGym
             flow={flow}
             current={gymCurrent}
+            renderOrder={renderOrder}
             onSelect={selectGymSet}
             editor={gymSet?.editor}
             guidance={({ entry, exerciseIndex }) => {
@@ -2169,9 +2194,10 @@ export default function WorkoutView({
             void notesRevision;
             return ExerciseNotesStore.get(we.exerciseId, accountId, we.machineInstanceId);
           })();
+          const block = exerciseBlock(w.exercises, ei);
           let working = 0;
           return (
-            <Fragment key={`${we.exerciseId}-${ei}`}>
+            <Fragment key={cardKey}>
               <article
                 className={`exercise-card ${allSetsDone ? "exercise-completed" : ""} ${we.supersetId ? "in-superset" : ""} ${isCollapsed ? "is-collapsed" : ""}`}
               >
@@ -2183,7 +2209,7 @@ export default function WorkoutView({
               )}
 
               <div className="exercise-card-head">
-               <span className="exercise-order" aria-hidden="true">{String(ei + 1).padStart(2, "0")}</span>
+               {renderOrder(ei)}
                <div className="exercise-head-left">
                   <div className="title-with-badges">
                     <h3>{entryName(we)}</h3>
@@ -2215,20 +2241,20 @@ export default function WorkoutView({
                       <button
                         type="button"
                         className="icon-button"
-                        disabled={ei === 0}
+                        disabled={block.first === 0}
                         aria-label={`Выше: ${entryName(we)}`}
-                        title="Переместить упражнение выше"
-                        onClick={() => moveExercise(ei, -1)}
+                        title={we.supersetId ? "Переместить суперсет выше" : "Переместить упражнение выше"}
+                        onClick={() => moveExercise(ei, block.first - 1)}
                       >
                         <ArrowUp size={16} aria-hidden="true" />
                       </button>
                       <button
                         type="button"
                         className="icon-button"
-                        disabled={ei === w.exercises.length - 1}
+                        disabled={block.last === w.exercises.length - 1}
                         aria-label={`Ниже: ${entryName(we)}`}
-                        title="Переместить упражнение ниже"
-                        onClick={() => moveExercise(ei, 1)}
+                        title={we.supersetId ? "Переместить суперсет ниже" : "Переместить упражнение ниже"}
+                        onClick={() => moveExercise(ei, block.last + 1)}
                       >
                         <ArrowDown size={16} aria-hidden="true" />
                       </button>
@@ -2297,7 +2323,9 @@ export default function WorkoutView({
                         patchExercise(ei, { supersetId: undefined });
                       } else {
                         const prevSS = w.exercises[ei - 1]?.supersetId;
-                        const targetSS = prevSS || `ss-${ei + 1}`;
+                        let serial = ei + 1;
+                        while (w.exercises.some((item) => item.supersetId === `ss-${serial}`)) serial++;
+                        const targetSS = prevSS || `ss-${serial}`;
                         const pairPrev = !prevSS && ei > 0;
                         setWorkout({
                           ...w,

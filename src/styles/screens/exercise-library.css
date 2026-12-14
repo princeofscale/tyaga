@@ -303,6 +303,16 @@
     border-color: var(--accent);
     color: var(--on-accent, #ffffff);
   }
+  .exlib-icon-btn.is-primary.is-undo {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    width: auto;
+    padding-inline: 9px;
+    font-size: 0.8125rem;
+    font-weight: 700;
+  }
   .exlib-icon-btn.is-fav {
     color: #f59e0b;
     background: color-mix(in oklab, #f59e0b 10%, var(--bg-card));
@@ -450,6 +460,86 @@
     }
     .exlib-actions {
       justify-content: flex-end;
+    }
+  }
+  .exlib-search-options, .exlib-search-source { display: none; }
+  @media (max-width: 760px) {
+    /* Keep the actions outside the scrolling results, including during an IME resize. */
+    dialog.modal[open]:has(> .exlib-screen.is-picker) {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr) auto;
+      grid-template-columns: minmax(0, 1fr);
+      block-size: calc(100dvh - var(--sat) - 12px);
+      max-block-size: calc(100dvh - var(--sat) - 12px);
+      padding: 8px 12px calc(8px + var(--sab));
+      overflow: hidden;
+    }
+    dialog.modal:has(> .exlib-screen.is-picker) > .modal-head {
+      position: static;
+      margin: 0 0 6px;
+      padding: 0 0 4px;
+    }
+    dialog.modal:has(> .exlib-screen.is-picker) > .modal-head h2 {
+      font-size: 1.25rem;
+      line-height: 1.15;
+    }
+    .exlib-screen.is-picker {
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scroll-padding-block-start: 60px;
+      align-content: start;
+      gap: 8px;
+      padding-bottom: 6px;
+    }
+    .exlib-screen.is-picker .exlib-controls { display: contents; }
+    .exlib-screen.is-picker .exlib-search {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      background: var(--surface);
+    }
+    .exlib-screen.is-picker + .modal-actions {
+      position: static;
+      margin: 0;
+      flex-wrap: nowrap;
+      padding: 8px 0 0;
+      gap: 8px;
+      background: none;
+    }
+    .exlib-screen.is-picker + .modal-actions .button { flex: none; min-height: 44px; }
+    .exlib-screen.is-picker + .modal-actions .muted { line-height: 1.2; }
+    .exlib-search-options {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: none;
+      gap: 3px;
+      min-width: 44px;
+      min-height: 44px;
+      border: 0;
+      background: none;
+      color: var(--ink);
+      border-radius: 9px;
+    }
+    .exlib-search-options[aria-expanded="true"] { background: var(--accent-soft); }
+    .exlib-screen[data-search-compact] { gap: 5px; }
+    .exlib-screen[data-search-compact] .exlib-search { min-block-size: 48px; gap: 4px; }
+    .exlib-screen[data-search-compact] .exlib-search-source { display: inline; }
+    .exlib-screen[data-search-compact] .exlib-controls > :not(.exlib-search),
+    .exlib-screen[data-search-compact] .exlib-meta-actions { display: none; }
+    .exlib-screen.is-picker .exlib-source { white-space: normal; overflow-wrap: anywhere; }
+  }
+  @container exercise-results (max-width: 425px) {
+    /* Put Add next to the name rather than below a variable number of tags. */
+    .is-picker .exlib-card { position: relative; padding: 8px 10px; }
+    .is-picker .exlib-card:has(.is-undo) { --picker-action-width: max(80px, 5.5rem); }
+    .is-picker .exlib-card-title-btn { margin-inline-end: calc(var(--picker-action-width, 44px) + 8px); }
+    .is-picker .exlib-actions .is-undo { width: var(--picker-action-width); padding-inline: 0; }
+    .is-picker .is-undo svg { display: none; }
+    .is-picker .exlib-actions .is-primary {
+      position: absolute;
+      inset-inline-end: 10px;
+      inset-block-start: 8px;
     }
   }
   @media (prefers-reduced-motion: reduce) {

@@ -670,6 +670,33 @@
     font-size: 0.6875rem;
     white-space: normal;
   }
+  /* Use the card padding before moving a previous result to its own line.
+     Six 44px targets plus five 2px gaps need at least 274px. */
+  .workout-screen .sets-table { container: set-table / inline-size; }
+  @container workout (width < 320px) {
+    .workout-screen .sets-table { margin-inline: -10px; }
+  }
+  @container set-table (width < calc(240px + 3.375rem)) {
+    .workout-screen :is(.sets-header, .set-row) {
+      grid-template-columns: 44px minmax(44px, 1fr) minmax(44px, 1.25fr) repeat(3, 44px);
+      gap: 2px;
+    }
+  }
+  @container set-table (width < max(274px, 16rem)) {
+    .workout-screen :is(.sets-header, .set-row) {
+      grid-template-columns: 44px minmax(44px, 1.35fr) minmax(44px, 1fr) minmax(44px, 0.8fr) 44px;
+      gap: 3px;
+    }
+    .workout-screen .sets-header > :nth-child(2),
+    .workout-screen .set-row .set-previous:disabled { display: none; }
+    .workout-screen .set-row .set-previous {
+      grid-column: 1 / -1;
+      grid-row: 2;
+      height: auto;
+      overflow-wrap: anywhere;
+    }
+    .workout-screen .set-row .set-previous::before { content: "Прошлый: "; }
+  }
   .workout-screen .set-quick-controls-dock {
     display: flex;
     flex-direction: column;
@@ -1025,7 +1052,12 @@
   }
   .workout-screen .workout-bottom-actions {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
+  }
+  .workout-screen .workout-bottom-actions .button {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   /* Two equal actions when text fits; enlarged text stacks naturally. */
   @container workout (min-width: 20rem) {
@@ -1034,7 +1066,6 @@
     }
     .workout-screen .workout-bottom-actions .button {
       font-size: .8125rem;
-      white-space: normal;
       text-align: center;
       padding: 6px;
       min-height: 48px;
@@ -1158,5 +1189,69 @@
     padding: 6px 12px;
     font-size: 0.84rem;
     gap: 6px;
+  }
+
+  .workout-screen .workout-order-tools {
+    display: contents;
+  }
+  /* Keep touch scrolling on the entire row except the explicit grip. */
+  .workout-screen .workout-grip {
+    display: grid;
+    place-items: center;
+    min-inline-size: 44px;
+    min-block-size: 48px;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--bg);
+    color: var(--text-soft);
+    font: 650 0.75rem/1.1 var(--font-mono);
+    touch-action: none;
+    cursor: grab;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+  .workout-screen .workout-grip:is(:focus-visible, :hover, [aria-expanded="true"], [data-drop], [data-drag]) {
+    color: var(--accent);
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .workout-screen .workout-grip > * { pointer-events: none; }
+  .workout-screen .workout-grip[data-drag] { cursor: grabbing; }
+  .workout-screen .workout-grip[data-drag]::after {
+    content: attr(data-drag);
+    position: fixed;
+    z-index: 45;
+    top: clamp(8px, calc(var(--drag-y) - 60px), calc(100dvh - 48px));
+    left: 50%;
+    translate: -50%;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: var(--accent);
+    color: var(--on-accent);
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .workout-screen :is(.gym-exercise-item, .exercise-card-head):has(.workout-grip[data-drop="before"]) {
+    box-shadow: 0 -3px var(--accent);
+  }
+  .workout-screen :is(.gym-exercise-item, .exercise-card-head):has(.workout-grip[data-drop="after"]) {
+    box-shadow: 0 3px var(--accent);
+  }
+  .workout-screen :is(.workout-order-picker, .workout-order-undo) {
+    display: flex;
+    grid-column: 1 / -1;
+    order: 1;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    min-block-size: 44px;
+    gap: 4px;
+    font: 600 0.85rem/1.3 var(--font-body);
+  }
+  .workout-screen .workout-order-picker > .icon-button {
+    min-inline-size: 44px;
+    min-block-size: 44px;
   }
 }

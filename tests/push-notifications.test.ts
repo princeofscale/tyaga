@@ -232,7 +232,7 @@ const origin = "https://tyaga.test";
 const phoneEndpoint = "https://fcm.googleapis.com/fcm/send/phone";
 const timer = { kind: "rest-done", accountId: "acc-1", workoutId: "w-1", until: 1_799_999_999_000, setId: "next-set", exerciseName: "Приседания со штангой" };
 
-type Note = { title: string; tag: string; data?: Record<string, unknown>; silent?: boolean; close: () => void };
+type Note = { title: string; tag: string; body?: string; actions?: { action: string; title: string }[]; data?: Record<string, unknown>; silent?: boolean; close: () => void };
 type FixtureWindow = { id: string; visibilityState: string; focused: boolean; postMessage: (message: unknown) => void; focus: () => Promise<void> };
 
 function serviceWorker() {
@@ -244,6 +244,7 @@ function serviceWorker() {
   const requests: Array<{ url: string; body: Record<string, unknown> }> = [];
   const stored = new Map<string, Response>();
   let responseStatus = 200;
+  let storageFull = false;
   let listeners = new Map<string, (event: unknown) => void>();
   const restart = () => {
     listeners = new Map();
@@ -256,7 +257,7 @@ function serviceWorker() {
       },
       caches: {
         open: async () => ({
-          put: async (key: string, response: Response) => { stored.set(key, response); },
+          put: async (key: string, response: Response) => { if (storageFull) throw new Error("quota"); stored.set(key, response); },
           match: async (key: string) => stored.get(key)?.clone(),
           delete: async (key: string) => stored.delete(key),
         }),
@@ -289,6 +290,12 @@ function serviceWorker() {
   };
   return {
     clock, shown, opened, windows, requests, restart, setStatus: (status: number) => { responseStatus = status; },
+    storageFull: (full: boolean) => { storageFull = full; },
+    rpc: async (data: Record<string, unknown>) => {
+      let reply: { events?: { id: string; completedAt: number; step: { setId: string } }[]; blocked?: boolean; cardOpen?: { step?: { setId: string } }; error?: string } = {};
+      await dispatch("message", { data, ports: [{ postMessage: (result: typeof reply) => { reply = result; } }] });
+      return reply;
+    },
     push: (data: unknown) => dispatch("push", { data: { json: () => data } }),
     post: (data: Record<string, unknown>, id?: string) => dispatch("message", { data, source: id ? { id } : undefined }),
     pending: async (accountId = timer.accountId) => {
@@ -377,6 +384,104 @@ test("open works after restart and +30 uses the browser endpoint and commits onl
   sw.restart();
   await sw.push({ ...timer, until: sw.clock.now });
   assert.equal(sw.shown.at(-1)?.title, "Отдых завершён");
+});
+
+const lockScope = { accountId: timer.accountId, workoutId: timer.workoutId, startedAt: timer.until - 5000 };
+const lockPlan = {
+  ...lockScope, expiresAt: timer.until + 1_000_000,
+  steps: ["s1", "s2"].map((setId, i) => ({ exerciseId: "bench", setId, label: "Жим · подход " + (i + 1),
+    detail: "62,5 кг × 8", signature: "test-" + setId, restSeconds: 90 })),
+};
+const publishLock = { type: "SYNC_LOCK_SETS", ...lockScope, plan: lockPlan, push: true };
+const getEvents = { type: "GET_LOCK_SETS", accountId: timer.accountId };
+
+test("Сайт: только кнопка отмечает подготовленный подход, сохраняет его до ACK и заводит push от момента нажатия без окон", async () => {
+  const sw = serviceWorker();
+  await sw.post({ type: "SET_WORKOUT_STATE", accountId: timer.accountId });
+  assert.equal((await sw.rpc(publishLock)).blocked, false);
+  const first = sw.shown.at(-1)!;
+  assert.equal(first.actions?.[0].title, "Подход выполнен");
+  assert.match(first.body!, /62,5 кг × 8/);
+  sw.restart();
+  await sw.click("complete", first.data);
+  const next = sw.shown.at(-1)!;
+  assert.match(next.title, /Жим · подход 2/);
+  assert.match(next.body!, /Отдых до/);
+  assert.equal(sw.opened.length, 0);
+  assert.equal(sw.requests.length, 1);
+  assert.equal(sw.requests[0].body.until, timer.until + 90_000);
+  assert.equal(sw.requests[0].body.setId, "s2");
+  assert.equal(sw.requests[0].body.endpoint, phoneEndpoint);
+  assert.doesNotMatch(JSON.stringify(sw.requests[0].body), /62,5|signature/);
+  sw.restart();
+  sw.clock.now += 4000;
+  await sw.click("complete", first.data);
+  assert.equal(sw.requests.length, 1);
+  assert.equal((await sw.rpc(publishLock)).blocked, true);
+  assert.equal((await sw.rpc({ ...getEvents, accountId: "other" })).events?.length, 0);
+  const events = (await sw.rpc(getEvents)).events!;
+  assert.equal(events.length, 1);
+  assert.equal(events[0].completedAt, timer.until);
+  assert.equal(events[0].step.setId, "s1");
+  await sw.click("", next.data);
+  assert.equal(sw.opened.length, 1);
+  assert.equal((await sw.rpc({ ...getEvents, type: "GET_REST_ACTION" })).cardOpen?.step?.setId, "s2");
+  await sw.rpc({ type: "ACK_LOCK_SETS", accountId: "other", ids: [events[0].id] });
+  assert.equal((await sw.rpc(getEvents)).events?.length, 1);
+  await sw.rpc({ type: "ACK_LOCK_SETS", accountId: timer.accountId, ids: [events[0].id] });
+  assert.equal((await sw.rpc(getEvents)).events?.length, 0);
+});
+
+test("Сайт: старый токен, истечение, выход и отказ хранилища не записывают подход и не запускают отдых", async () => {
+  for (const reason of ["clear", "expiry", "session", "change", "full"]) {
+    const sw = serviceWorker();
+    await sw.post({ type: "SET_WORKOUT_STATE", accountId: timer.accountId });
+    await sw.rpc(publishLock);
+    const note = sw.shown.at(-1)!;
+    if (reason === "clear") await sw.rpc({ type: "CLEAR_LOCK_SETS", ...lockScope });
+    if (reason === "expiry") sw.clock.now = lockPlan.expiresAt;
+    if (reason === "session") await sw.post({ type: "CLEAR_REST_SESSION", accountId: timer.accountId });
+    if (reason === "change") await sw.rpc({ ...publishLock, plan: { ...lockPlan, steps: lockPlan.steps.slice(1) } });
+    if (reason === "full") sw.storageFull(true);
+    sw.restart();
+    await sw.click("complete", note.data);
+    sw.restart();
+    assert.equal((await sw.rpc(getEvents)).events?.length, 0, reason);
+    assert.equal(sw.requests.length, 0, reason);
+    if (reason === "full") assert.match(sw.shown.at(-1)!.title, /не записан/i);
+  }
+});
+
+test("Сайт: недоступный push не стирает отметки и не мешает записать следующий подход", async () => {
+  const sw = serviceWorker();
+  await sw.post({ type: "SET_WORKOUT_STATE", accountId: timer.accountId });
+  await sw.rpc(publishLock);
+  sw.setStatus(503);
+  await sw.click("complete", sw.shown.at(-1)?.data);
+  assert.match(sw.shown.at(-1)!.body!, /без гарантии сигнала/);
+  const second = sw.shown.at(-1)!;
+  sw.restart();
+  sw.clock.now += 85_000;
+  await sw.click("complete", second.data);
+  assert.equal(sw.shown.at(-1)?.actions?.length ?? 0, 0);
+  assert.equal((await sw.rpc(getEvents)).events?.length, 2);
+});
+
+test("Сайт: отключение сигналов отзывает кнопку, не теряя отметку, выход удаляет личные данные", async () => {
+  const sw = serviceWorker();
+  await sw.post({ type: "SET_WORKOUT_STATE", accountId: timer.accountId });
+  await sw.rpc({ ...publishLock, push: false });
+  await sw.click("complete", sw.shown.at(-1)?.data);
+  const second = sw.shown.at(-1)!;
+  assert.equal(sw.requests.length, 0);
+  await sw.post({ type: "CLEAR_REST_SESSION", accountId: timer.accountId, discardEvents: false });
+  sw.restart();
+  sw.clock.now += 3000;
+  await sw.click("complete", second.data);
+  assert.equal((await sw.rpc(getEvents)).events?.length, 1);
+  await sw.post({ type: "CLEAR_REST_SESSION", accountId: timer.accountId, discardEvents: true });
+  sw.restart();
+  assert.equal((await sw.rpc(getEvents)).events?.length, 0);
 });
 
 test("ToolsHub renders Rest Notification entry matching E2E route", () => {

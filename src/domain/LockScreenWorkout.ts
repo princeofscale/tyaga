@@ -15,18 +15,21 @@ import { WorkoutIdleClock } from "./WorkoutIdleClock";
 import { WorkoutRestTimer } from "./WorkoutRestTimer";
 import { WorkoutSetRest, type WorkoutRestContext } from "./WorkoutSetRest";
 
-/** Android only confirms these displayed values: no input, guesses or independent planning in Java. */
+/** Only these exact values can be confirmed. Neither receiver plans sets or fills in gaps. */
 export type LockScreenStep = {
   exerciseId: string; setId: string; label: string; detail: string; signature: string; restSeconds: number;
 };
 export type LockScreenPlan = {
   accountId: string; workoutId: string; startedAt: number; expiresAt: number; steps: LockScreenStep[];
+  waiting?: boolean; clockStart?: number; restUntil?: number | null;
 };
 export type LockCardOpen = Omit<LockScreenPlan, "steps"> & { id: string; step?: LockScreenStep };
 export type LockScreenCompletion = Pick<LockScreenPlan, "accountId" | "workoutId" | "startedAt"> & {
   id: string; completedAt: number; step: LockScreenStep;
 };
 export type LockScreenOptions = {
+  /** Keep a navigation-only card when the selected set is still incomplete. */
+  includeWaiting?: boolean;
   settings: Pick<Settings, "restSeconds" | "timeZone">; history?: readonly Workout[]; routines?: Routine[]; selectedSetId?: string | null;
 };
 export type LockScreenApplyResult = { draft: Draft | null; rejectedIds: string[] };
@@ -124,8 +127,11 @@ export class LockScreenWorkout {
       position.set.done = true;
       position = transition?.position;
     }
-    return steps.length ? { accountId, workoutId: draft.workout.id, startedAt: draft.startedAt,
-      expiresAt: draft.activity.at + windowMs, steps } : null;
+    if (!steps.length && !options.includeWaiting) return null;
+    return { accountId, workoutId: draft.workout.id, startedAt: draft.startedAt,
+      expiresAt: draft.activity.at + windowMs, steps, ...(steps.length ? {} : { waiting: true }),
+      clockStart: Math.max(draft.startedAt, draft.clock.runningSince - draft.clock.elapsedMs),
+      restUntil: draft.pausedRest === null ? draft.restUntil : null };
   }
 
   /** The card opens a workout, never checks a row. A stale selection must not focus a recycled ID. */

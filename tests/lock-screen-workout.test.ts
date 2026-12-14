@@ -24,6 +24,19 @@ const plankEx: Exercise = { ...exerciseById("pushup")!, id: "custom:lock-plank",
   custom: { familyId: "lock-plank", declaredZones: ["core"] }, recording: { ...exerciseById("pushup")!.recording, loadMode: "bodyweight", type: "duration" } };
 const plank = (sets: SetEntry[]): WorkoutExercise => ({ exerciseId: plankEx.id, catalogRevision: 3, externalDefinition: plankEx, sets });
 
+test("An active workout may show its clock without arming a blank, paused or backdated row", () => {
+  const d = draft(entry("bench", [row("first", { weight: 0 }), row("second")]));
+  const visible = { includeWaiting: true };
+  const card = plan(d, visible, at(1))!;
+  assert.equal(card.waiting, true);
+  assert.deepEqual(card.steps, []);
+  assert.equal(card.clockStart, start);
+  assert.equal(plan({ ...d, clock: { elapsedMs: 10000, runningSince: null } }, visible, at(2)), null);
+  assert.equal(plan({ ...d, retro: true }, visible), null);
+  assert.equal(plan(d, visible, at(30)), null);
+  assert.equal(plan({ ...d, clock: { elapsedMs: M, runningSince: at(2) } }, visible, at(3))?.clockStart, at(1));
+});
+
 test("card navigation never needs a timer and validates the displayed step before focusing", () => {
   const d = draft(entry("bench", [row("first"), row("second")]));
   const snapshot = plan(d, { selectedSetId: "second" })!;
