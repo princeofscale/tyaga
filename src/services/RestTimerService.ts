@@ -4,7 +4,7 @@ import {
   type PluginListenerHandle,
 } from "@capacitor/core";
 import { ApiClient, ApiError } from "./ApiClient";
-import type { LockScreenCompletion, LockScreenPlan } from "../domain/LockScreenWorkout";
+import type { LockCardOpen, LockScreenCompletion, LockScreenPlan } from "../domain/LockScreenWorkout";
 
 export const lockSetPreference = {
   key: (accountId: string) => `tyaga-lock-sets:${accountId}`,
@@ -18,15 +18,20 @@ export const lockSetPreference = {
   },
 };
 
-type LockSetScope = { accountId: string; workoutId?: string; startedAt?: number; discardEvents?: boolean };
+type LockSetScope = { accountId: string; workoutId?: string; startedAt?: number; discardEvents?: boolean; keepRest?: boolean };
+export type RestSettingsKind = "notifications" | "exact" | "restChannel" | "lockChannel";
 
 export type RestAction = {
   id: string;
   type: "open" | "extend";
   accountId: string;
   workoutId: string;
+  startedAt?: number;
+  sourceSetId?: string;
   until: number;
   previousUntil?: number;
+  /** All exact predecessors since the last durable bridge acknowledgement. */
+  previousDeadlines?: number[];
   exerciseId?: string;
   setId?: string;
 };
@@ -40,10 +45,18 @@ export type RestTimerState = {
   channel?: "android" | "web-push" | "web-local";
   pushSubscribed?: boolean;
   lockSetsSupported?: boolean;
+  cardOpen?: LockCardOpen | null;
+  notificationsAllowed?: boolean;
+  restChannelEnabled?: boolean;
+  lockChannelEnabled?: boolean;
+  restSound?: boolean;
+  restVibration?: boolean;
 };
 
 export type RestTimerCommand = {
   inWorkout?: boolean;
+  startedAt?: number;
+  sourceSetId?: string;
   accountId: string;
   workoutId: string;
   until: number | null;
@@ -64,7 +77,7 @@ export interface RestTimerBridge {
   acknowledgeLockSets?(scope: { accountId: string; ids: string[] }): Promise<void>;
   clearLockSets?(scope: LockSetScope): Promise<void>;
   acknowledge(input: { id: string }): Promise<void>;
-  openSettings(input: { kind: "notifications" | "exact" }): Promise<void>;
+  openSettings(input: { kind: RestSettingsKind }): Promise<void>;
   test?: () => Promise<{ delivered: boolean; channel: string }>;
   addListener(event: "action", listener: () => void): Promise<PluginListenerHandle>;
 }
@@ -491,7 +504,7 @@ export class RestTimerService {
     return this.run(() => this.activeBridge().acknowledge({ id }));
   }
 
-  openSettings(kind: "notifications" | "exact") {
+  openSettings(kind: RestSettingsKind) {
     return this.activeBridge().openSettings({ kind });
   }
 

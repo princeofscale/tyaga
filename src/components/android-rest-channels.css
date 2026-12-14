@@ -1,0 +1,28 @@
+@layer product {
+  .android-rest-channels, .android-rest-channels > section {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    text-align: start;
+  }
+  .android-rest-channels > section {
+    padding-block: 14px 6px;
+    border-top: 1px solid var(--line);
+  }
+  .android-rest-channels > section p {
+    margin: 0;
+    color: var(--text-soft);
+    font-size: .875rem;
+    line-height: 1.45;
+  }
+  .android-rest-channels > section [role="status"] { color: var(--text); font-weight: 600; }
+  .android-rest-channels label, .android-rest-channels .button {
+    min-height: 48px;
+    height: auto;
+    white-space: normal;
+  }
+  .android-rest-channels label { display: flex; align-items: center; gap: 12px; font-weight: 650; }
+  .android-rest-channels input[type="checkbox"] { flex: 0 0 22px; width: 22px; height: 22px; accent-color: var(--accent); }
+}

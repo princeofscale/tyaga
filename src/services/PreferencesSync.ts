@@ -41,7 +41,7 @@ export class PreferencesSync {
 
   constructor(
     private readonly accountId: string,
-    private readonly client: Pick<ApiClient, "request"> = cloudAwareClient(),
+    private readonly client: Pick<ApiClient, "request"> = cloudAwareClient(accountId),
     private readonly adapter?: StorageLike | null,
   ) {
     this.metaKey = `tyaga-prefs-sync-v1:${accountId}`;
@@ -98,12 +98,9 @@ export class PreferencesSync {
         accountId: this.accountId,
         preferences,
       });
-      if (
-        res.accountId === this.accountId &&
-        PreferencesSync.writeSeq.get(this.accountId) === seq
-      ) {
-        this.writeMeta({ pending: false, updatedAt: res.updatedAt });
-      }
+      if (res.accountId !== this.accountId || PreferencesSync.writeSeq.get(this.accountId) !== seq)
+        return { ok: false, updatedAt: null };
+      this.writeMeta({ pending: false, updatedAt: res.updatedAt });
       return { ok: true, updatedAt: res.updatedAt };
     } catch {
       return { ok: false, updatedAt: null };
@@ -117,6 +114,7 @@ export class PreferencesSync {
   }> {
     const local = UserPreferences.readLocal(this.accountId, this.storage);
     const meta = this.readMeta();
+    const seq = PreferencesSync.writeSeq.get(this.accountId);
     try {
       const remote = await this.client.request<{
         accountId: string;
@@ -124,10 +122,16 @@ export class PreferencesSync {
         updatedAt: number | null;
       }>("/api/preferences");
 
-      if (remote.accountId !== this.accountId) {
+      if (remote.accountId !== this.accountId || seq !== PreferencesSync.writeSeq.get(this.accountId)) {
         return { synced: false, preferences: local, pushedLocal: false };
       }
 
+      // A settings edit can arrive while the hook is waiting for its initial GET.
+      const latest = UserPreferences.readLocal(this.accountId, this.storage);
+      if (JSON.stringify(latest) !== JSON.stringify(local)) {
+        const pushed = await this.push(latest);
+        return { synced: pushed.ok, preferences: latest, pushedLocal: pushed.ok };
+      }
       if (meta.pending) {
         const pushed = await this.push(local);
         return { synced: pushed.ok, preferences: local, pushedLocal: pushed.ok };

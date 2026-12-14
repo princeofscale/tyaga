@@ -194,8 +194,21 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 0.625rem;
   }
+  .workout-screen .gym-set-row:has(.set-previous + .gym-set-context) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .workout-screen .gym-set-row > .gym-set-context {
+    flex: 1 1 7rem;
+  }
+  .workout-screen .gym-set-row > :not(.set-previous, .gym-set-context) {
+    flex-basis: 100%;
+    min-inline-size: 0;
+  }
   .workout-screen .gym-set-row > .set-previous {
     justify-self: start;
+    block-size: auto;
     max-inline-size: 100%;
     min-block-size: 48px;
     min-inline-size: 48px;
@@ -322,6 +335,172 @@
     .workout-screen .gym-set-group-label { flex-basis: auto; }
     .workout-screen .gym-utility-btn { flex-wrap: wrap; }
     .workout-screen .gym-set-row > .set-previous { justify-self: stretch; }
+  }
+  /* Reserve the measured stack in the page, including safe area. The IME
+     accessory replaces it while editing, even in a visualViewport-only WebView. */
+  @media (max-width: 700px), (pointer: coarse) {
+    .workout-screen.is-gym-mode:not(:has(.gym-key-strip)) .workout-editor:has(.gym-set-check) {
+      padding-block-end: calc(var(--workout-dock-space) + var(--sab, 0px));
+    }
+    .workout-screen.is-gym-mode:not(:has(.gym-key-strip)) .workout-dock:not([data-unpinned]):has(.gym-set-check) {
+      position: fixed;
+      inset-inline: max(8px, var(--sal, 0px)) max(8px, var(--sar, 0px));
+      bottom: calc(8px + var(--sab, 0px));
+      width: auto;
+      margin-inline: auto;
+      gap: 6px;
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .workout-screen.is-gym-mode[data-release-header] .workout-bar {
+      position: static;
+    }
+    .workout-screen.is-gym-mode {
+      gap: 8px;
+    }
+  }
+  @container workout (max-width: 40rem) {
+    .workout-screen.is-gym-mode .workout-headline:not(:has(.room-badge)) {
+      align-items: center;
+      gap: 4px;
+      padding-block: 4px;
+    }
+    .workout-screen.is-gym-mode .workout-bar-title:not(:has(.room-badge)) {
+      flex-basis: min(6rem, 32%);
+    }
+    .workout-screen.is-gym-mode .workout-bar-title .workout-name-field > :is(.workout-name-copy, input) {
+      font-size: 1.125rem;
+      line-height: 1.15;
+      align-content: center;
+    }
+    .workout-screen.is-gym-mode .workout-head-buttons-cluster {
+      column-gap: 4px;
+    }
+    .workout-screen.is-gym-mode .workout-head-buttons-cluster > .cancel-workout-btn {
+      padding: 0;
+    }
+    .workout-screen.is-gym-mode .workout-head-buttons-cluster > .cancel-workout-btn span {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .workout-screen.is-gym-mode .workout-bar .workout-command-strip {
+      padding-block-start: 4px;
+      gap: 4px;
+    }
+    .workout-screen.is-gym-mode .workout-bar .workout-command-strip > .workout-session-progress {
+      grid-row: 3;
+    }
+    .workout-screen .workout-gym-layout,
+    .workout-screen .workout-gym-card,
+    .workout-screen .gym-set-row {
+      gap: 6px;
+    }
+    .workout-screen .gym-exercises {
+      padding: 0;
+    }
+    .workout-screen .workout-gym-card {
+      padding: 8px;
+    }
+    .workout-screen .gym-set-editor {
+      padding-block-start: 6px;
+    }
+    .workout-screen .gym-set-heading-top {
+      align-items: center;
+    }
+    .workout-screen .gym-set-heading h2 {
+      font-size: 1.35rem;
+    }
+    .workout-screen .gym-set-picker:has(.gym-set-group:only-child) {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .workout-screen .gym-set-picker .gym-active-set {
+      margin: 0;
+      min-width: 0;
+    }
+    .workout-screen .gym-set-picker:has(.gym-set-group:only-child) .gym-active-set > span {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .workout-screen .gym-set-picker .gym-set-group:only-child .gym-set-group-label {
+      display: none;
+    }
+    .workout-screen .gym-set-pills {
+      gap: 5px;
+    }
+    .workout-screen .gym-set-picker .gym-set-nav {
+      min-inline-size: 0;
+    }
+    .workout-screen .gym-set-fields {
+      gap: 6px;
+    }
+    .workout-screen .gym-set-fields input {
+      padding-inline: 5px;
+    }
+  }
+  .workout-screen .gym-thumb-controls {
+    gap: 6px;
+    margin-block-start: 6px;
+    padding-block-start: 0;
+    border: 0;
+    min-inline-size: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .workout-screen .gym-thumb-controls:empty {
+    display: none;
+  }
+  .workout-screen .gym-thumb-controls > div {
+    gap: 5px;
+  }
+  .workout-screen :is(.gym-thumb-weights, .gym-thumb-reps) .gym-thumb-label {
+    flex: 0 0 2.5rem;
+  }
+  .workout-screen .gym-quick-settings summary,
+  .workout-screen .gym-quick-options label:has(input) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-block-size: 48px;
+    color: var(--text-soft);
+    font: 600 0.8125rem/1.3 var(--font-body);
+    cursor: pointer;
+  }
+  .workout-screen .gym-quick-settings summary::-webkit-details-marker {
+    display: none;
+  }
+  .workout-screen .gym-quick-settings[open] summary {
+    color: var(--accent);
+  }
+  .workout-screen .gym-quick-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    align-items: end;
+    gap: 6px 12px;
+    padding-block: 6px;
+  }
+  .workout-screen .gym-quick-options :is(.select-trigger, select) {
+    min-block-size: 48px;
+    padding-block: 4px;
+  }
+  .workout-screen .gym-quick-options .select-trigger > span {
+    white-space: normal;
+  }
+  .workout-screen .gym-quick-options input[type="checkbox"] {
+    flex: none;
+    inline-size: 20px;
+    min-block-size: 20px;
+    margin: 0;
+    padding: 0;
+  }
+  .workout-screen .gym-set-fields input {
+    margin-block-start: 0;
   }
   .workout-screen .gym-set-check.button {
     min-block-size: 52px;

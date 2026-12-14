@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore, type RefObject } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { AnimatePresence, m } from "motion/react";
 import { Bell, RotateCcw, Trash2, X } from "lucide-react";
 import { WorkoutRestTimer } from "../../domain/WorkoutRestTimer";
@@ -15,7 +15,8 @@ type Props = {
   soundEnabled: boolean;
   reducedMotion: boolean | null;
   notificationState?: RestTimerState | null;
-  onEnableNotifications?: () => void;
+  record?: ReactNode;
+  onEnableNotifications?: () => Promise<void>;
   onUpdate: (draft: Draft) => void;
   onUndo: () => void;
   onAnnounce: (text: string) => void;
@@ -36,8 +37,11 @@ function useRestRunning(until: number | null) {
   return useSyncExternalStore(subscribe, () => until !== null && until > Date.now(), () => false);
 }
 
-/** Одна нижняя стопка: «Отменить удаление» и таймер отдыха идут друг под другом. */
+const dismissedKey = "tyaga_rest_notify_dismissed";
+
+/** Одна стопка: при появлении таймера и отмены запись остаётся на нижнем краю. */
 export function WorkoutUndoDock({
+  record,
   dockRef,
   draft,
   restSeconds,
@@ -51,6 +55,15 @@ export function WorkoutUndoDock({
   onAnnounce,
 }: Props) {
   const [notifyBusy, setNotifyBusy] = useState(false);
+  const [dismissedFor, setDismissedFor] = useState(() => {
+    try { return sessionStorage.getItem(dismissedKey); }
+    catch { return null; }
+  });
+  const dismissPrompt = () => {
+    setDismissedFor(draft.workout.id);
+    try { sessionStorage.setItem(dismissedKey, draft.workout.id); }
+    catch { /* Выбор останется в памяти до закрытия экрана. */ }
+  };
   const restRunning = useRestRunning(draft.restUntil);
   const lastRemoval = draft.removals?.at(-1);
   const [hidden, setHidden] = useState<WorkoutRemoval>();
@@ -70,9 +83,9 @@ export function WorkoutUndoDock({
   };
 
   return (
-    <>
-      {/* Предложение остаётся в потоке, не закрывая кнопки подходов над таймером. */}
-      {(restRunning || draft.pausedRest != null) &&
+    <div className="workout-dock" ref={dockRef}>
+      {!visible && (restRunning || draft.pausedRest != null) &&
+      dismissedFor !== draft.workout.id &&
       notificationState?.supported &&
       !(notificationState.enabled && notificationState.permission) &&
       onEnableNotifications ? (
@@ -83,7 +96,7 @@ export function WorkoutUndoDock({
             disabled={notifyBusy}
             onClick={() => {
               setNotifyBusy(true);
-              Promise.resolve(onEnableNotifications()).finally(() => setNotifyBusy(false));
+              void onEnableNotifications().finally(() => setNotifyBusy(false));
             }}
           >
             <Bell size={14} aria-hidden="true" />
@@ -91,10 +104,13 @@ export function WorkoutUndoDock({
               {notifyBusy ? "Подключаем уведомления…" : "Включить уведомление на телефон"}
             </span>
           </button>
+          <button type="button" className="icon-button" aria-label="Скрыть предложение уведомлений до конца тренировки"
+            onClick={dismissPrompt}>
+            <X size={18} aria-hidden="true" />
+          </button>
         </div>
       ) : null}
-      <div className="workout-dock" ref={dockRef}>
-        <div className="workout-toast-region" role="region" aria-label="Уведомления тренировки">
+      <div className="workout-toast-region" role="region" aria-label="Уведомления тренировки">
           <AnimatePresence initial={false}>
             {visible ? (
               <m.div
@@ -161,7 +177,7 @@ export function WorkoutUndoDock({
           onSkip={() => commitRest(WorkoutRestTimer.stop(draft))}
           onAnnounce={onAnnounce}
         />
-      </div>
-    </>
+      {record}
+    </div>
   );
 }

@@ -9,8 +9,10 @@ import {
   ChevronRight,
   Archive,
   Bell,
+  Smartphone,
 } from "lucide-react";
 import { m, useReducedMotion } from "motion/react";
+import { deviceJournal, deviceSections, type DeviceSection } from "../features/navigation/journalNavigation";
 
 export type ToolId =
   "backup" | "plate" | "orm" | "bodyweight" | "warmup" | "deload" | "supplements" | "rest_notifications" | "settings";
@@ -52,14 +54,35 @@ const groups = [
   },
 ] as const;
 
-export default function ToolsHub({ onChoose }: { onChoose: (id: ToolId) => void }) {
+export default function ToolsHub({ onChoose, onNavigate, onDeviceSettings }: {
+  onChoose: (id: ToolId) => void;
+  onNavigate?: (view: DeviceSection) => void;
+  onDeviceSettings?: () => void;
+}) {
   const reduced = useReducedMotion();
+  const showSections = deviceJournal && onNavigate;
   return (
     <div className="tools-hub">
+      {showSections && (
+        <nav className="device-sections" aria-label="Другие разделы">
+          {deviceSections.map((item) => (
+            <button type="button" key={item.id} onClick={() => onNavigate(item.id)}>
+              <item.icon size={20} aria-hidden="true" />
+              <b>{item.label}</b>
+            </button>
+          ))}
+          {onDeviceSettings && (
+            <button type="button" onClick={onDeviceSettings}>
+              <Smartphone size={20} aria-hidden="true" />
+              <b>Телефон и данные</b>
+            </button>
+          )}
+        </nav>
+      )}
       {groups.map((group) => (
         <section key={group.title}>
           <h3>{group.title}</h3>
-          {group.items.map((item) => (
+          {group.items.filter((item) => !showSections || item.id !== "supplements").map((item) => (
             <m.button
               key={item.id}
               className={`tool-${item.id}`}

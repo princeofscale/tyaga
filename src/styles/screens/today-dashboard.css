@@ -1,3 +1,4 @@
+@import "./device-navigation.css";
 
 @layer screens {
   .week-summary {
@@ -1012,6 +1013,73 @@
     .today-dashboard .session-item-value > b { font-size: 1.125rem; }
     .today-dashboard .session-item-value > span { margin-top: 0; }
   }
+  .device-quick-starts {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--journal-gap);
+  }
+  .device-quick-starts button,
+  .device-journal-status {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 48px;
+    min-width: 0;
+    padding: 9px 14px;
+    text-align: start;
+    color: var(--text);
+    font-size: .9375rem;
+    font-weight: 550;
+    line-height: 1.35;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .device-quick-starts button > span,
+  .device-journal-status > span {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+    gap: 2px;
+  }
+  .device-quick-starts svg,
+  .device-journal-status svg { flex: none; color: var(--accent-hover); }
+  .device-quick-starts small,
+  .device-journal-status {
+    color: var(--text-soft);
+    font-size: .8125rem;
+    font-weight: 450;
+  }
+  .device-journal-status { padding: 5px 6px; margin-block: -6px; }
+  .device-journal-status b { font-size: 1rem; color: var(--text); }
+  .device-journal-status svg,
+  .device-quick-starts .device-repeat svg:last-child { color: var(--muted); }
+  .device-journal-status.is-error svg:first-child { color: var(--warn); }
+  .device-journal-status:has(b),
+  .device-quick-starts :is(.device-repeat, section) {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+  }
+  .device-journal-status:has(b),
+  .device-quick-starts .device-repeat { padding: 12px 14px; margin: 0; }
+  .device-quick-starts h2 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 14px 5px;
+    font: 650 .875rem/1.35 var(--font-body);
+    color: var(--text-soft);
+  }
+  .device-quick-starts button + button { border-top: 1px solid var(--line); }
+  .today-training:has(.device-journal-status) .today-day-actions {
+    padding: 0;
+    border: 0;
+    background: none;
+    justify-content: center;
+  }
+  .today-training:has(.device-journal-status) .today-day-actions .plan-option { min-height: 48px; font-size: .9375rem; }
+
   @container today (max-width: 16rem) {
     .today-dashboard .plan-main :is(#plan-title, .plan-meta) { width: 100%; }
     .today-dashboard .training-hero .plan-plate { opacity: .35; }

@@ -78,6 +78,65 @@ public class LockScreenSetsTest {
         assertEquals(1, events().length());
     }
 
+    @Test public void undoRetractsOnlyLatestUnclaimedReceiptAndNeverReusesTokens() throws Exception {
+        LockScreenSets.sync(context, plan("alice", row("s1", 90), row("s2", 45)), start);
+        String first = token();
+        assertTrue(LockScreenSets.complete(context, first, start + 1000));
+        String second = token();
+        assertTrue(LockScreenSets.complete(context, second, start + 4000));
+        assertFalse(LockScreenSets.undo(context, first, start + 4100));
+        Intent revert = Shadows.shadowOf(card().actions[1].actionIntent).getSavedIntent();
+        assertEquals(LockScreenSets.UNDO, revert.getAction());
+        new RestTimerReceiver().onReceive(context, revert);
+        assertEquals(1, events().length());
+        assertEquals(first, events().getJSONObject(0).getString("id"));
+        assertEquals(start + 91000, RestTimerReceiver.timer(context).getLong("until"));
+        assertEquals(1, Shadows.shadowOf(alarms).getScheduledAlarms().size());
+        assertEquals("Жим · s2", card().extras.getCharSequence(Notification.EXTRA_TITLE));
+        assertNotEquals(second, token());
+        assertFalse(LockScreenSets.complete(context, second, start + 15000));
+        assertFalse(LockScreenSets.undo(context, second, start + 15000));
+        assertTrue(LockScreenSets.complete(context, token(), System.currentTimeMillis() + 3000));
+        assertEquals(2, events().length());
+    }
+
+    @Test public void undoBeforeDeliveryCancelsAlarmButBridgeClaimPermanentlyPreventsUndo() throws Exception {
+        LockScreenSets.sync(context, plan("alice", row("s1", 90)), start);
+        String old = token();
+        assertTrue(LockScreenSets.complete(context, old, start + 1000));
+        assertEquals(0, LockScreenSets.claimEvents(context, "bob").length());
+        assertTrue(LockScreenSets.undo(context, old, start + 3000));
+        assertEquals(0, events().length());
+        assertFalse(RestTimerReceiver.prefs(context).contains("timer"));
+        assertTrue(Shadows.shadowOf(alarms).getScheduledAlarms().isEmpty());
+        String latest = token();
+        assertTrue(LockScreenSets.complete(context, latest, start + 6000));
+        assertEquals(1, LockScreenSets.claimEvents(context, "alice").length());
+        assertFalse(LockScreenSets.undo(context, latest, start + 7000));
+        // WebView can die before acknowledging: it must see the exact same event on retry.
+        assertEquals(latest, LockScreenSets.claimEvents(context, "alice").getJSONObject(0).getString("id"));
+        assertEquals(1, card().actions.length);
+        assertEquals("+30 с", card().actions[0].title);
+    }
+
+    @Test public void tappingCardOpensOnlyItsCurrentStepEvenWhenThereIsNoRest() throws Exception {
+        LockScreenSets.sync(context, plan("alice", row("s1", 90)), start);
+        Intent open = Shadows.shadowOf(card().contentIntent).getSavedIntent();
+        assertTrue(LockScreenSets.captureOpen(context, new Intent(open), start + 50));
+        JSONObject request = new JSONObject(RestTimerReceiver.prefs(context).getString(LockScreenSets.OPEN_RECEIPT, "{}"));
+        assertEquals("s1", request.getJSONObject("step").getString("setId"));
+        assertEquals(start, request.getLong("startedAt"));
+        assertFalse(RestTimerReceiver.prefs(context).contains("action"));
+        assertFalse(RestTimerReceiver.prefs(context).contains("timer"));
+        LockScreenSets.acknowledgeOpen(context, "another-action");
+        assertTrue(RestTimerReceiver.prefs(context).contains(LockScreenSets.OPEN_RECEIPT));
+        LockScreenSets.acknowledgeOpen(context, request.getString("id"));
+        assertFalse(RestTimerReceiver.prefs(context).contains(LockScreenSets.OPEN_RECEIPT));
+        LockScreenSets.sync(context, plan("alice", row("s2", 90)), start + 100);
+        assertFalse(LockScreenSets.captureOpen(context, open, start + 200));
+        assertEquals(0, events().length());
+    }
+
     @Test public void repeatedTapsNeverMarkTheSameRowOrNextRowTwiceAndAckIsScoped() throws Exception {
         JSONObject p = plan("alice", row("s1", 15), row("s2", 45));
         LockScreenSets.sync(context, p, start);
@@ -94,7 +153,9 @@ public class LockScreenSetsTest {
         assertTrue(LockScreenSets.complete(context, second, start + 5000));
         assertEquals(start + 50_000, RestTimerReceiver.timer(context).getLong("until"));
         assertEquals(1, Shadows.shadowOf(alarms).getScheduledAlarms().size());
-        assertTrue(card().actions == null || card().actions.length == 0);
+        assertEquals(2, card().actions.length);
+        assertEquals("+30 с", card().actions[0].title);
+        assertEquals("Отменить отметку", card().actions[1].title);
         assertEquals(2, events().length());
         assertEquals(0, LockScreenSets.events(context, "bob").length());
         LockScreenSets.acknowledge(context, "bob", new JSONArray().put(first).put(second));
@@ -141,6 +202,20 @@ public class LockScreenSetsTest {
         Shadows.shadowOf(RuntimeEnvironment.getApplication()).denyPermissions(Manifest.permission.POST_NOTIFICATIONS);
         assertFalse(LockScreenSets.complete(context, bob, start+6000));
         assertEquals(0, LockScreenSets.events(context,"bob").length());
+    }
+
+    @Test public void revokingJustTheCardKeepsPendingReceiptAndRunningRestAndDoesNotConvertADoubleTap() throws Exception {
+        LockScreenSets.sync(context, plan("alice", row("s1", 75)), start);
+        assertTrue(LockScreenSets.complete(context, token(), start + 1000));
+        JSONObject timer = RestTimerReceiver.timer(context);
+        assertFalse(LockScreenSets.mayExtend(context, timer, start + 1100));
+        assertTrue(LockScreenSets.mayExtend(context, timer, start + 4000));
+        LockScreenSets.clear(context, "alice", "w", start, false, true);
+        assertNull(card());
+        assertFalse(LockScreenSets.mayExtend(context, timer, start + 5000));
+        assertEquals(1, events().length());
+        assertEquals(start + 76000, RestTimerReceiver.timer(context).getLong("until"));
+        assertEquals(1, Shadows.shadowOf(alarms).getScheduledAlarms().size());
     }
 
     @Test public void revokingJustTheButtonPreservesTheLastRestUntilExplicitFinish() throws Exception {

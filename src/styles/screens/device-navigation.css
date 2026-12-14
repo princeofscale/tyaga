@@ -1,0 +1,66 @@
+@layer product {
+  .device-sidebar .nav-item.device-start {
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 720;
+    border-radius: 14px;
+  }
+  .device-sidebar .nav-item.device-start svg { color: currentColor; stroke-width: 2.25; }
+  .device-sidebar .device-start:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
+  .device-sidebar .nav-item span:not(.journal-tab-marker) {
+    max-width: 100%;
+    min-width: 0;
+    white-space: normal;
+    hyphens: auto;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+  @media (max-width: 960px) {
+    .app-shell:has(> .device-sidebar) {
+      /* The bar's two 4px insets and top border are outside the measured nav. */
+      --tabbar: calc(var(--device-nav-height, 52px) + 9px);
+    }
+    .device-sidebar nav {
+      grid-template-columns: minmax(48px, 1fr) minmax(48px, 1fr) minmax(48px, 1.4fr) minmax(48px, 1.1fr) minmax(48px, .75fr);
+      padding-inline: 0;
+    }
+    .device-sidebar .nav-item {
+      min-width: 0;
+      min-height: 52px;
+      padding: 5px 0;
+      gap: 3px;
+      line-height: 1.15;
+    }
+    .device-sidebar .nav-item span:not(.journal-tab-marker) {
+      font-size: clamp(.75rem, 3.25vw, .875rem);
+      letter-spacing: -.025em;
+    }
+    .device-sidebar .nav-item svg { width: 21px; height: 21px; flex: none; }
+    .app-shell:has(> .device-sidebar) .resume-pill {
+      width: max-content;
+      max-width: calc(100% - 24px);
+      padding: 8px 14px;
+      font-size: .875rem;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      color: var(--text);
+      border-radius: 16px;
+    }
+  }
+
+  .tools-hub .device-sections {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(8.75rem, 100%), 1fr));
+    gap: 8px;
+  }
+  .tools-hub .device-sections button[type] {
+    min-height: 54px;
+    min-width: 0;
+    padding: 10px 8px;
+    gap: 8px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+  }
+  .tools-hub .device-sections button > svg:first-child { padding: 0; background: none; color: var(--accent-hover); }
+  .tools-hub .device-sections b { font-size: .875rem; overflow-wrap: anywhere; min-width: 0; }
+}

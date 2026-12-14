@@ -24,6 +24,11 @@ export default function AccountGate() {
     try {
       const session = await api<AccountState>("/api/auth/session");
       // Копия профиля нужна только для запуска без связи; без входа её не бывает.
+      if (!session.profile && import.meta.env.MODE === "device") {
+        // Unlike a web session, the single local profile has no user-facing login.
+        // Restart the backend for renewal rather than wiping an offline outbox.
+        throw new Error("Локальная сессия истекла");
+      }
       if (session.profile) {
         offlineSnapshot.saveSession(session.profile);
         deviceAccountData.purgeOthers(session.profile.id);
@@ -36,6 +41,12 @@ export default function AccountGate() {
       setError("");
     }
     catch (e) {
+      if (import.meta.env.MODE === "device") {
+        // If a form is already mounted, keep its in-memory edits and let the
+        // owner decide when it is safe to restart the local backend.
+        setError("Не удалось подтвердить локальный профиль. Не очищай данные. Сохрани черновик перед перезапуском приложения.");
+        return;
+      }
       // Отбрасываем офлайн-копию только при явном отказе доступа (401/403), но не при временной ошибке хранилища (503).
       const unauthorized = e instanceof ApiError && (e.status === 401 || e.status === 403);
       if (unauthorized) {
@@ -49,6 +60,12 @@ export default function AccountGate() {
   }, []);
   // Выход: на устройстве не остаётся ничего личного (черновик, журнал веса, офлайн-копия, облачный токен).
   const logout = useCallback(() => {
+    // The device database is the original journal, not a server cache. A
+    // WebView restart can renew the local session without erasing any records.
+    if (import.meta.env.MODE === "device") {
+      location.reload();
+      return;
+    }
     const previous = lastAccount.current;
     if (previous) void import("../services/RestTimerService").then(({ restTimerService }) => restTimerService.clearSession(previous, true)).catch(() => {});
     disconnectCloud();
@@ -72,11 +89,17 @@ export default function AccountGate() {
       <h1>Тяга</h1>
       {error ? <>
         <p role="alert">{error}</p>
-        <button type="button" className="button primary" onClick={() => void refresh()}>Повторить</button>
+        <button type="button" className="button primary" onClick={() => import.meta.env.MODE === "device" ? location.reload() : void refresh()}>Повторить</button>
       </> : <p role="status">Открываем твой журнал…</p>}
     </main>
   );
   return <>
+    {import.meta.env.MODE === "device" && error && (
+      <div className="inline-error" role="alert">
+        <p>{error}</p>
+        <button type="button" className="button secondary" onClick={() => void refresh()}>Проверить ещё раз</button>
+      </div>
+    )}
     {state.profile ? <AppErrorBoundary key={state.profile.id} onLogout={logout}><LiveRoomProvider key={state.profile.id}><Suspense fallback={
       <main className="account-loading auth-loading steel-auth-loading">
         <span className="auth-loading-mark" aria-hidden="true"><Dumbbell size={28} /></span>

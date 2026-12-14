@@ -46,7 +46,7 @@ export class OfflineMutationQueue {
   }
 
   static isRetryable(error: unknown): boolean {
-    if (error instanceof ApiError) return error.status >= 500 || error.status === 408 || error.status === 429;
+    if (error instanceof ApiError) return !error.deviceWriteFailed && (error.status >= 500 || error.status === 408 || error.status === 429);
     return !(error instanceof Error && error.name === "AbortError");
   }
 

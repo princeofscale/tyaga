@@ -1,4 +1,5 @@
-import { memo, useEffect, useState } from "react";
+import { memo } from "react";
+import { useNow } from "../../lib/useNow";
 import { Clock, Pause, Play } from "lucide-react";
 import { BackdatedWorkout } from "../../domain/BackdatedWorkout";
 import { elapsedMs, type Draft } from "../../lib/draft";
@@ -12,21 +13,7 @@ export const WorkoutAutoDuration = memo(function WorkoutAutoDuration({
   manualClock: boolean;
 }) {
   const running = !manualClock && draft.clock.runningSince !== null;
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (!running) return;
-    const sync = () => setNow(Date.now());
-    const id = setInterval(sync, 1000);
-    const onVis = () => {
-      if (document.visibilityState === "visible") sync();
-    };
-    document.addEventListener("visibilitychange", onVis);
-    return () => {
-      clearInterval(id);
-      document.removeEventListener("visibilitychange", onVis);
-    };
-  }, [running]);
+  const now = useNow(running);
 
   const elapsedSec = Math.floor(elapsedMs(draft, now) / 1000);
   const autoMin = Math.max(0, Math.round(elapsedSec / 60));
@@ -75,23 +62,7 @@ export const WorkoutLiveClock = memo(function WorkoutLiveClock({
   onTogglePause: () => void;
 }) {
   const running = !manualClock && draft.clock.runningSince !== null;
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    if (!running) return;
-    const sync = () => setNow(Date.now());
-    const id = setInterval(sync, 1000);
-    const onVis = () => {
-      if (document.visibilityState === "visible") sync();
-    };
-    document.addEventListener("visibilitychange", onVis);
-    window.addEventListener("focus", sync);
-    return () => {
-      clearInterval(id);
-      document.removeEventListener("visibilitychange", onVis);
-      window.removeEventListener("focus", sync);
-    };
-  }, [running]);
+  const now = useNow(running);
 
   const valueText = manualClock
     ? BackdatedWorkout.durationText(draft)

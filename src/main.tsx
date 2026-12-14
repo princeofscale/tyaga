@@ -1,7 +1,6 @@
 import "./styles/layers.css";
 import React from "react";
 import { createRoot } from "react-dom/client";
-import { LazyMotion, MotionConfig } from "motion/react";
 import "@fontsource-variable/jetbrains-mono/wght.css";
 import "./styles/fonts.css";
 import "./styles/tokens.css";
@@ -9,27 +8,33 @@ import "./styles/base.css";
 import "./styles/layout.css";
 import "./styles/auth.css";
 import "./styles/screens.css";
-import AccountGate from "./components/AccountGate";
-const loadMotionFeatures = () =>
-  import("./lib/motionFeatures").then((module) => module.default);
-const backend =
-  import.meta.env.MODE === "device"
-    ? import("./device/localBackend")
-        .then((m) => m.installLocalBackend())
-        .then(() => import("./device/cloudSync"))
-        .then((m) => m.startCloudSync())
-    : Promise.resolve();
-void backend.catch(console.error).finally(() =>
-  createRoot(document.getElementById("root")!).render(
-    <React.StrictMode>
-      <LazyMotion features={loadMotionFeatures}>
-        <MotionConfig reducedMotion="user">
-          <AccountGate />
-        </MotionConfig>
-      </LazyMotion>
-    </React.StrictMode>,
-  ),
-);
+import "./styles/phone.css";
+import "./components/android-rest-channels.css";
+import { handleAndroidBack } from "./device/back";
+import Journal from "./components/Journal";
+
+const root = createRoot(document.getElementById("root")!);
+async function boot() {
+  if (import.meta.env.MODE === "device") {
+    window.addEventListener("tyaga:back", handleAndroidBack);
+    try {
+      const { installLocalBackend } = await import("./device/localBackend");
+      await installLocalBackend();
+    } catch (error) {
+      // Do not run auth/cache cleanup against a partially opened or missing DB.
+      console.error("Не удалось открыть журнал на устройстве", error);
+      root.render(<main className="account-loading auth-loading steel-auth-loading">
+        <h1>Журнал не открылся</h1>
+        <p role="alert">Не удалось открыть хранилище телефона. Проверь свободное место и повтори запуск. Не очищай данные приложения.</p>
+        <button type="button" className="button primary" onClick={() => location.reload()}>Повторить запуск</button>
+      </main>);
+      return;
+    }
+    void import("./device/cloudSync").then((m) => m.startCloudSync()).catch(console.error);
+  }
+  root.render(<React.StrictMode><Journal /></React.StrictMode>);
+}
+void boot();
 
 // Оболочка и каталог открываются без сети после первого входа (R03-REQ04). Не для Android-сборки и не для dev.
 if (import.meta.env.PROD && import.meta.env.MODE !== "device" && "serviceWorker" in navigator) {

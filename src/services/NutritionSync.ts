@@ -8,6 +8,7 @@ import { cloudAwareClient } from "./CloudApiClient";
 
 type SyncMeta = {
   pending: boolean;
+  pendingCheckins?: NutritionCheckinRecord[];
   updatedAt: number | null;
 };
 
@@ -36,7 +37,7 @@ export class NutritionSync {
 
   constructor(
     private readonly accountId: string,
-    private readonly client: Pick<ApiClient, "request"> = cloudAwareClient(),
+    private readonly client: Pick<ApiClient, "request"> = cloudAwareClient(accountId),
     private readonly adapter?: StorageLike | null,
   ) {
     this.metaKey = `tyaga-nutrition-sync-v5:${accountId}`;
@@ -56,6 +57,7 @@ export class NutritionSync {
       const parsed = JSON.parse(raw) as Partial<SyncMeta>;
       return {
         pending: Boolean(parsed.pending),
+        pendingCheckins: Array.isArray(parsed.pendingCheckins) ? parsed.pendingCheckins : [],
         updatedAt: typeof parsed.updatedAt === "number" ? parsed.updatedAt : null,
       };
     } catch {
@@ -79,7 +81,8 @@ export class NutritionSync {
   }
 
   hasPending(): boolean {
-    return this.readMeta().pending;
+    const meta = this.readMeta();
+    return meta.pending || !!meta.pendingCheckins?.length;
   }
 
   async push(state: NutritionState): Promise<{ ok: boolean; updatedAt: number | null }> {
@@ -95,11 +98,13 @@ export class NutritionSync {
         accountId: this.accountId,
         state,
       });
-      if (
-        res.accountId === this.accountId &&
-        NutritionSync.writeSeq.get(this.accountId) === seq
-      ) {
-        this.writeMeta({ pending: false, updatedAt: res.updatedAt });
+      if (res.accountId !== this.accountId || NutritionSync.writeSeq.get(this.accountId) !== seq)
+        return { ok: false, updatedAt: null };
+      this.writeMeta({ ...this.readMeta(), pending: false, updatedAt: res.updatedAt });
+      // Repeat only unsent snapshots. Do not send an obsolete profile along with them.
+      for (const checkin of this.readMeta().pendingCheckins ?? []) {
+        if (NutritionSync.writeSeq.get(this.accountId) !== seq || !await this.sendCheckin(checkin, seq))
+          return { ok: false, updatedAt: null };
       }
       return { ok: true, updatedAt: res.updatedAt };
     } catch {
@@ -110,6 +115,7 @@ export class NutritionSync {
   async pull(store: NutritionStore, fallbackTodayIso: string): Promise<NutritionPullResult> {
     const localRaw = store.readRaw(fallbackTodayIso);
     const meta = this.readMeta();
+    const seq = NutritionSync.writeSeq.get(this.accountId);
     try {
       const remote = await this.client.request<{
         accountId: string;
@@ -117,11 +123,11 @@ export class NutritionSync {
         updatedAt: number | null;
       }>("/api/nutrition");
 
-      if (remote.accountId !== this.accountId) {
+      if (remote.accountId !== this.accountId || seq !== NutritionSync.writeSeq.get(this.accountId)) {
         return { status: "local", state: localRaw, pushedLocal: false };
       }
 
-      if (meta.pending && localRaw) {
+      if ((meta.pending || meta.pendingCheckins?.length) && localRaw) {
         const pushed = await this.push(localRaw);
         return {
           status: pushed.ok ? "synced" : "local",
@@ -132,7 +138,7 @@ export class NutritionSync {
 
       if (remote.state) {
         const saved = store.save(remote.state);
-        this.writeMeta({ pending: false, updatedAt: remote.updatedAt ?? Date.now() });
+        this.writeMeta({ ...meta, pending: false, updatedAt: remote.updatedAt ?? Date.now() });
         return { status: "synced", state: saved, pushedLocal: false };
       }
 
@@ -180,13 +186,17 @@ export class NutritionSync {
   }
 
   async listCheckins(): Promise<NutritionCheckinRecord[]> {
+    const seq = NutritionSync.writeSeq.get(this.accountId);
     try {
       const res = await this.client.request<{
         accountId: string;
         checkins: NutritionCheckinRecord[];
       }>("/api/nutrition/checkins");
-      if (res.accountId === this.accountId && Array.isArray(res.checkins)) {
-        return this.writeLocalCheckins(res.checkins);
+      if (res.accountId === this.accountId && Array.isArray(res.checkins) && seq === NutritionSync.writeSeq.get(this.accountId)) {
+        // A cloud list is paginated. An absent date is not a deletion of a local snapshot.
+        const byDate = new Map(this.readLocalCheckins().map((entry) => [entry.checkinDate, entry]));
+        for (const entry of [...res.checkins, ...(this.readMeta().pendingCheckins ?? [])]) byDate.set(entry.checkinDate, entry);
+        return this.writeLocalCheckins([...byDate.values()]);
       }
     } catch {
       // Offline fallback uses local cache
@@ -198,30 +208,32 @@ export class NutritionSync {
     checkin: NutritionCheckinRecord,
     currentState: NutritionState,
   ): Promise<{ ok: boolean; checkins: NutritionCheckinRecord[] }> {
-    const nextLocal = this.writeLocalCheckins([
-      { ...checkin, createdAt: checkin.createdAt ?? Date.now() },
-      ...this.readLocalCheckins().filter((c) => c.checkinDate !== checkin.checkinDate),
-    ]);
+    const seq = (NutritionSync.writeSeq.get(this.accountId) ?? 0) + 1;
+    NutritionSync.writeSeq.set(this.accountId, seq);
+    const snapshot = { ...checkin, createdAt: checkin.createdAt ?? Date.now() };
+    const add = (list: NutritionCheckinRecord[]) => [snapshot, ...list.filter((c) => c.checkinDate !== snapshot.checkinDate)];
+    const meta = this.readMeta();
+    this.writeMeta({ ...meta, pending: true, pendingCheckins: add(meta.pendingCheckins ?? []) });
+    this.writeLocalCheckins(add(this.readLocalCheckins()));
+    const ok = await this.sendCheckin(snapshot, seq, currentState);
+    return { ok, checkins: this.readLocalCheckins() };
+  }
+
+  private async sendCheckin(checkin: NutritionCheckinRecord, seq: number, state?: NutritionState): Promise<boolean> {
     try {
-      const res = await this.client.request<{
-        accountId: string;
-        checkin: NutritionCheckinRecord;
-      }>("/api/nutrition/checkins", "POST", {
-        accountId: this.accountId,
-        checkin,
-        state: currentState,
+      const res = await this.client.request<{ accountId: string; checkin: NutritionCheckinRecord }>(
+        "/api/nutrition/checkins", "POST", { accountId: this.accountId, checkin, state },
+      );
+      if (res.accountId !== this.accountId || res.checkin.checkinDate !== checkin.checkinDate ||
+          NutritionSync.writeSeq.get(this.accountId) !== seq) return false;
+      const meta = this.readMeta();
+      this.writeMeta({
+        pending: state ? false : meta.pending,
+        pendingCheckins: meta.pendingCheckins?.filter((c) => c.checkinDate !== checkin.checkinDate),
+        updatedAt: res.checkin.createdAt ?? Date.now(),
       });
-      if (res.accountId === this.accountId) {
-        this.writeMeta({ pending: false, updatedAt: res.checkin.createdAt ?? Date.now() });
-        const synced = this.writeLocalCheckins([
-          res.checkin,
-          ...nextLocal.filter((c) => c.checkinDate !== res.checkin.checkinDate),
-        ]);
-        return { ok: true, checkins: synced };
-      }
-    } catch {
-      // Keep cached locally
-    }
-    return { ok: false, checkins: nextLocal };
+      this.writeLocalCheckins([res.checkin, ...this.readLocalCheckins().filter((c) => c.checkinDate !== checkin.checkinDate)]);
+      return true;
+    } catch { return false; }
   }
 }

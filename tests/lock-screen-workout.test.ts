@@ -24,6 +24,26 @@ const plankEx: Exercise = { ...exerciseById("pushup")!, id: "custom:lock-plank",
   custom: { familyId: "lock-plank", declaredZones: ["core"] }, recording: { ...exerciseById("pushup")!.recording, loadMode: "bodyweight", type: "duration" } };
 const plank = (sets: SetEntry[]): WorkoutExercise => ({ exerciseId: plankEx.id, catalogRevision: 3, externalDefinition: plankEx, sets });
 
+test("card navigation never needs a timer and validates the displayed step before focusing", () => {
+  const d = draft(entry("bench", [row("first"), row("second")]));
+  const snapshot = plan(d, { selectedSetId: "second" })!;
+  const open = { ...snapshot, id: "open-card", step: snapshot.steps[0] };
+  assert.equal(d.restUntil, null);
+  assert.deepEqual(LockScreenWorkout.cardTarget(d, account, open, at(1)), {
+    focus: { id: "open-card", exerciseId: "bench", setId: "second" },
+  });
+  assert.equal(LockScreenWorkout.cardTarget(d, "other", open, at(1)), null);
+  assert.equal(LockScreenWorkout.cardTarget({ ...d, startedAt: d.startedAt + 1 }, account, open, at(1)), null);
+  assert.equal(LockScreenWorkout.cardTarget(d, account, open, at(30)), null);
+  assert.equal(LockScreenWorkout.cardTarget(d, account, { ...open, step: { ...open.step, signature: "wrong" } }, at(1)), null);
+  assert.equal(d.workout.exercises[0].sets[1].done, false);
+  const next = LockScreenWorkout.apply(d, account, [completion(d)], at(6))!;
+  assert.equal(LockScreenWorkout.cardTarget(next, account, open, at(6))?.focus?.setId, "second");
+  assert.equal(LockScreenWorkout.cardTarget(next, account, { ...open, step: undefined }, at(6))?.focus?.setId, "second");
+  next.workout.exercises[0].sets[1].weight++;
+  assert.equal(LockScreenWorkout.cardTarget(next, account, open, at(6)), null);
+});
+
 test("lock screen displays exact values/units, seconds and RIR, without inventing fields", () => {
   const d = draft(entry("flat-db-press", [row("dumbbells", { weight: 21.25, rir: 0 })]),
     entry("pullup-assisted", [row("assist", { weight: 0, assistanceKg: 12.5 })]),

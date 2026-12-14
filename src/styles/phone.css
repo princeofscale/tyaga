@@ -1,0 +1,39 @@
+@layer tokens, base, layout, components, screens, utilities;
+
+@layer utilities {
+  .device-settings, .device-settings > section {
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .device-settings > section { gap: 8px; }
+  .device-settings > section > label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 48px;
+    cursor: pointer;
+  }
+  .device-settings > section input[role="switch"] {
+    margin-inline-start: auto;
+    width: 22px;
+    height: 22px;
+    accent-color: var(--accent);
+    flex: none;
+  }
+  .device-settings .button { min-height: 48px; height: auto; white-space: normal; }
+  .device-settings .tiny { margin: 0; color: var(--muted); }
+
+  /* Keep animationend events for sheets with guarded close, but don't spend
+     frames drawing decorative motion, blur or looping effects. */
+  html[data-power-saver], html[data-power-saver] *,
+  html[data-power-saver] *::before, html[data-power-saver] *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0s !important;
+    transition-duration: 0s !important;
+    scroll-behavior: auto !important;
+    backdrop-filter: none !important;
+  }
+}

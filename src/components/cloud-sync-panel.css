@@ -1,0 +1,39 @@
+.cloud-panel.cloud-phone {
+  min-width: 0;
+  margin: 0 0 1.25rem;
+  border: 0;
+  padding: 0 0 1.25rem;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.cloud-phone .account-tabs,
+.cloud-phone .account-form { margin: 0; gap: .625rem; }
+.cloud-phone .account-form, .cloud-phone .account-form label { grid-template-columns: minmax(0, 1fr); }
+.cloud-phone .account-tabs button, .cloud-phone button.text-button { min-height: 44px; }
+.cloud-phone .account-tabs button, .cloud-phone .cloud-actions button {
+  white-space: normal;
+  text-align: center;
+  justify-content: center;
+  min-width: 0;
+  max-width: 100%;
+}
+.cloud-phone .account-form label.cloud-consent,
+.cloud-phone label.cloud-consent {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: .625rem;
+  padding-block: .4rem;
+  min-height: 44px;
+  font-size: .875rem;
+  line-height: 1.45;
+  color: var(--text);
+}
+.cloud-phone .cloud-consent input[type="checkbox"] {
+  width: 21px;
+  height: 21px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.cloud-phone .cloud-code { user-select: text; -webkit-user-select: text; }

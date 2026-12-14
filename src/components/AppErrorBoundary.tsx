@@ -34,15 +34,23 @@ export default class AppErrorBoundary extends Component<Props, State> {
       <main className="app-error">
         <section className="panel tab-error app-error-panel" role="alert">
           <h1>Не удалось открыть приложение</h1>
-          <p>Данные, сохранённые в аккаунте, не потеряны. Попробуй ещё раз; если не помогает — выйди и войди снова. При выходе несохранённая тренировка на этом устройстве пропадёт.</p>
+          {import.meta.env.MODE === "device" ? (
+            <p>Попробуй ещё раз или перезапусти приложение. Не очищай данные: журнал может храниться только на этом телефоне.</p>
+          ) : (
+            <p>Данные, сохранённые в аккаунте, не потеряны. Попробуй ещё раз; если не помогает — выйди и войди снова. При выходе несохранённая тренировка на этом устройстве пропадёт.</p>
+          )}
           {this.state.error ? <p className="error-banner">{this.state.error}</p> : null}
           <div className="tab-error-actions">
             <button type="button" className="button primary" disabled={this.state.busy} onClick={() => this.setState({ failed: false, error: "" })}>
               Попробовать снова
             </button>
-            <button type="button" className="button secondary" disabled={this.state.busy} onClick={() => void this.signOut()}>
-              Выйти из аккаунта
-            </button>
+            {import.meta.env.MODE === "device" ? (
+              <button type="button" className="button secondary" onClick={() => location.reload()}>Перезапустить приложение</button>
+            ) : (
+              <button type="button" className="button secondary" disabled={this.state.busy} onClick={() => void this.signOut()}>
+                Выйти из аккаунта
+              </button>
+            )}
           </div>
         </section>
       </main>

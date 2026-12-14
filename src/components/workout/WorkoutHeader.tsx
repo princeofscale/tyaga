@@ -10,6 +10,7 @@ import {
   Repeat2,
   RotateCcw,
   Sun,
+  Vibrate,
   Volume2,
   VolumeX,
   X,
@@ -43,6 +44,8 @@ type Props = {
   manualClock: boolean;
   soundEnabled: boolean;
   onToggleSound: () => void;
+  vibrationEnabled: boolean;
+  onToggleVibration: () => void;
   onToggleRepeatRir?: () => void;
   wakeLockSupported: boolean;
   keepAwake: boolean;
@@ -95,6 +98,8 @@ export function WorkoutHeader({
   manualClock,
   soundEnabled,
   onToggleSound,
+  vibrationEnabled,
+  onToggleVibration,
   onToggleRepeatRir,
   wakeLockSupported,
   keepAwake,
@@ -251,6 +256,17 @@ export function WorkoutHeader({
                   {soundEnabled ? <Volume2 size={16} aria-hidden="true" /> : <VolumeX size={16} aria-hidden="true" />}
                   <span>Звук таймера</span>
                   <small>{soundEnabled ? "Вкл" : "Выкл"}</small>
+                </button>
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={vibrationEnabled}
+                  className="workout-more-item"
+                  onClick={onToggleVibration}
+                >
+                  <Vibrate size={16} aria-hidden="true" />
+                  <span>Вибрация в зале</span>
+                  <small>{vibrationEnabled ? "Вкл" : "Выкл"}</small>
                 </button>
                 {!draft.editing && !readOnly && onToggleRepeatRir ? (
                   <button

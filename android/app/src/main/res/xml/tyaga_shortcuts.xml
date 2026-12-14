@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="tyaga_workout" android:enabled="true"
+        android:icon="@drawable/ic_shortcut_workout"
+        android:shortcutShortLabel="@string/tyaga_shortcut_workout"
+        android:shortcutLongLabel="@string/tyaga_shortcut_workout_long">
+        <intent android:action="app.tyaga.journal.LAUNCH_WORKOUT"
+            android:targetPackage="app.tyaga.journal" android:targetClass="app.tyaga.journal.WidgetLaunchActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="tyaga_weight" android:enabled="true"
+        android:icon="@drawable/ic_shortcut_weight" android:shortcutShortLabel="@string/tyaga_shortcut_weight">
+        <intent android:action="app.tyaga.journal.LAUNCH_WEIGHT"
+            android:targetPackage="app.tyaga.journal" android:targetClass="app.tyaga.journal.WidgetLaunchActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="tyaga_progress" android:enabled="true"
+        android:icon="@drawable/ic_shortcut_progress" android:shortcutShortLabel="@string/tyaga_shortcut_progress">
+        <intent android:action="app.tyaga.journal.LAUNCH_PROGRESS"
+            android:targetPackage="app.tyaga.journal" android:targetClass="app.tyaga.journal.WidgetLaunchActivity" />
+    </shortcut>
+</shortcuts>

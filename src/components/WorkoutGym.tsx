@@ -5,9 +5,9 @@ import { entryName } from "../lib/model";
 
 type Props = {
   flow: WorkoutFlow;
-  selected: string | null;
+  current?: WorkoutSetPosition;
   onSelect: (setId: string) => void;
-  editor: (position: WorkoutSetPosition) => ReactNode;
+  editor: ReactNode;
   guidance?: (position: WorkoutSetPosition) => ReactNode;
   onAddSet: (exerciseIndex: number, warmup: boolean) => void;
   onRemoveSet: (position: WorkoutSetPosition) => void;
@@ -83,12 +83,11 @@ function SetGroup({ positions, warmup, selected, onSelect }: {
   );
 }
 
-export default function WorkoutGym({ flow, selected, onSelect, editor, guidance, onAddSet, onRemoveSet, onRemoveExercise, onAddExercise, onCycleSetKind }: Props) {
+export default function WorkoutGym({ flow, current, onSelect, editor, guidance, onAddSet, onRemoveSet, onRemoveExercise, onAddExercise, onCycleSetKind }: Props) {
   const [expanded, setExpanded] = useState(false);
   const listId = useId();
   const disclosure = useRef<HTMLButtonElement>(null);
   const addWorking = useRef<HTMLButtonElement>(null);
-  const current = flow.current(selected);
   if (!current) return null;
 
   const { exerciseIndex, entry, set } = current;
@@ -151,7 +150,7 @@ export default function WorkoutGym({ flow, selected, onSelect, editor, guidance,
         </ol>
       </nav>
 
-      <section className="workout-gym-card" aria-label="Текущий подход">
+      <section className="workout-gym-card">
         <div className="gym-set-heading" aria-live="polite" aria-atomic="true">
           <div className="gym-set-heading-top">
             <h2>{entryName(entry)}</h2>
@@ -166,7 +165,9 @@ export default function WorkoutGym({ flow, selected, onSelect, editor, guidance,
               <span>Убрать</span>
             </button>
           </div>
-          <div className="gym-active-set" data-warmup={set.warmup} data-kind={resolvedKind(set)}>
+        </div>
+        <div className="gym-set-picker">
+          <div className="gym-active-set" aria-live="polite" aria-atomic="true" data-warmup={set.warmup} data-kind={resolvedKind(set)}>
             {set.warmup && <Flame size={15} aria-hidden="true" />}
             <span>{setLabel(current)}</span>
             {set.done && <span className="gym-set-done"><Check size={14} aria-hidden="true" /> Выполнен</span>}
@@ -183,12 +184,12 @@ export default function WorkoutGym({ flow, selected, onSelect, editor, guidance,
               </button>
             ) : null}
           </div>
+          <div className="gym-set-nav">
+            <SetGroup positions={group.positions.filter(({ set }) => set.warmup)} warmup selected={set.id} onSelect={onSelect} />
+            <SetGroup positions={group.positions.filter(({ set }) => !set.warmup)} warmup={false} selected={set.id} onSelect={onSelect} />
+          </div>
         </div>
-        <div className="gym-set-nav">
-          <SetGroup positions={group.positions.filter(({ set }) => set.warmup)} warmup selected={set.id} onSelect={onSelect} />
-          <SetGroup positions={group.positions.filter(({ set }) => !set.warmup)} warmup={false} selected={set.id} onSelect={onSelect} />
-        </div>
-        {editor(current)}
+        {editor}
         <div className="gym-next-set" data-state={next?.wrapped ? "skipped" : next ? "next" : set.done ? "complete" : "last"}>
           {next ? (
             <>

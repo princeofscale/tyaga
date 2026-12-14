@@ -34,6 +34,14 @@ public class RestTimerReceiverTest {
     private JSONObject timer(long until) throws Exception {
         return new JSONObject().put("accountId","owner").put("workoutId","workout").put("until",until).put("exerciseId","bench").put("setId","next-set");
     }
+    @Test public void testNotificationReflectsPermissionAtTheTimeOfPosting() {
+        Shadows.shadowOf(RuntimeEnvironment.getApplication()).denyPermissions(Manifest.permission.POST_NOTIFICATIONS);
+        assertFalse(RestTimerReceiver.showTest(context));
+        assertNull(Shadows.shadowOf(notifications).getNotification(RestTimerReceiver.TEST_NOTICE));
+        Shadows.shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.POST_NOTIFICATIONS);
+        assertTrue(RestTimerReceiver.showTest(context));
+        assertNotNull(Shadows.shadowOf(notifications).getNotification(RestTimerReceiver.TEST_NOTICE));
+    }
     @Test public void deadlineIsDurableAndCancellationRemovesAlarmAndAction() throws Exception {
         JSONObject timer=timer(System.currentTimeMillis()+60000);
         RestTimerReceiver.schedule(context,timer);
@@ -66,6 +74,48 @@ public class RestTimerReceiverTest {
         receiver.onReceive(context,new Intent(RestTimerReceiver.FIRE).putExtra("until",until));
         assertEquals("Отдых продлён на 30 секунд",Shadows.shadowOf(notifications).getNotification(RestTimerReceiver.NOTICE).extras.getCharSequence(Notification.EXTRA_TITLE));
     }
+    @Test public void twoOfflineExtensionsAndOpenKeepExactHistoryUntilCorrectAcknowledgement() throws Exception {
+        long initial = System.currentTimeMillis() - 1500;
+        RestTimerReceiver.schedule(context, timer(initial).put("timerId", "a").put("sourceSetId", "source"));
+        RestTimerReceiver receiver = new RestTimerReceiver();
+        receiver.onReceive(context, new Intent(RestTimerReceiver.FIRE).putExtra("until", initial).putExtra("lockAlarmId", "a"));
+        Intent first = Shadows.shadowOf(Shadows.shadowOf(notifications).getNotification(RestTimerReceiver.NOTICE).actions[0].actionIntent).getSavedIntent();
+        receiver.onReceive(context, first);
+        JSONObject once = new JSONObject(RestTimerReceiver.prefs(context).getString("action", "{}"));
+        long next = once.getLong("until");
+        receiver.onReceive(context, first);
+        assertEquals(next, RestTimerReceiver.timer(context).getLong("until"));
+        Intent second = Shadows.shadowOf(Shadows.shadowOf(notifications).getNotification(RestTimerReceiver.NOTICE).actions[0].actionIntent).getSavedIntent();
+        receiver.onReceive(context, second);
+        JSONObject twice = RestTimerReceiver.timer(context);
+        assertEquals(next + 30000, twice.getLong("until"));
+        assertEquals(2, twice.getJSONArray("previousDeadlines").length());
+        assertEquals(initial, twice.getJSONArray("previousDeadlines").getLong(0));
+        assertEquals(next, twice.getJSONArray("previousDeadlines").getLong(1));
+        RestTimerReceiver.action(context, twice, "open");
+        RestTimerReceiver.acknowledge(context, once.getString("id"));
+        JSONObject opened = new JSONObject(RestTimerReceiver.prefs(context).getString("action", "{}"));
+        assertEquals("open", opened.getString("type"));
+        assertEquals("source", opened.getString("sourceSetId"));
+        assertTrue(RestTimerReceiver.containsDeadline(opened, initial));
+        RestTimerReceiver.acknowledge(context, opened.getString("id"));
+        assertFalse(RestTimerReceiver.prefs(context).contains("action"));
+        assertFalse(RestTimerReceiver.timer(context).has("previousDeadlines"));
+        assertEquals(1, Shadows.shadowOf(alarms).getScheduledAlarms().size());
+    }
+
+    @Test public void sameDeadlineDifferentTimerRejectsStaleActionAndSettingsOpenIndependentChannels() throws Exception {
+        long until = System.currentTimeMillis() + 30000;
+        JSONObject stale = timer(until).put("timerId", "old");
+        Intent action = Shadows.shadowOf(RestTimerReceiver.more(context, stale, false)).getSavedIntent();
+        RestTimerReceiver.schedule(context, timer(until).put("timerId", "new"));
+        new RestTimerReceiver().onReceive(context, action);
+        assertEquals(until, RestTimerReceiver.timer(context).getLong("until"));
+        assertFalse(RestTimerReceiver.prefs(context).contains("action"));
+        assertEquals(RestTimerReceiver.CHANNEL, RestTimerPlugin.settingsIntent(context, "restChannel").getStringExtra(android.provider.Settings.EXTRA_CHANNEL_ID));
+        assertEquals(LockScreenSets.CHANNEL, RestTimerPlugin.settingsIntent(context, "lockChannel").getStringExtra(android.provider.Settings.EXTRA_CHANNEL_ID));
+    }
+
     @Test public void backgroundDoesNotReannounceAnOldOrAlreadyDeliveredAlarm() throws Exception {
         RestTimerReceiver receiver = new RestTimerReceiver();
         long stale = System.currentTimeMillis() - 181000;

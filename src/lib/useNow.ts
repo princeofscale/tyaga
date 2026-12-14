@@ -1,5 +1,26 @@
 import { useEffect, useState } from "react";
 
+// Only paints stop in the background. Elapsed time and rest deadlines are
+// derived from absolute timestamps, never the number of callback invocations.
+function visibleInterval(sync: () => void, step: number) {
+  let id: number | undefined;
+  const refresh = () => {
+    window.clearInterval(id);
+    if (document.visibilityState === "visible") {
+      sync();
+      id = window.setInterval(sync, step);
+    }
+  };
+  refresh();
+  document.addEventListener("visibilitychange", refresh);
+  window.addEventListener("focus", refresh);
+  return () => {
+    window.clearInterval(id);
+    document.removeEventListener("visibilitychange", refresh);
+    window.removeEventListener("focus", refresh);
+  };
+}
+
 /**
  * Текущее время для интерфейса. Пока `active`, компонент перерисовывается каждые `step` мс
  * (обратный отсчёт отдыха); иначе — только вместе с остальными обновлениями, но время всегда свежее.
@@ -8,8 +29,7 @@ export function useNow(active: boolean, step = 1000) {
   const [, tick] = useState(0);
   useEffect(() => {
     if (!active) return;
-    const id = window.setInterval(() => tick((n) => n + 1), step);
-    return () => window.clearInterval(id);
+    return visibleInterval(() => tick((n) => n + 1), step);
   }, [active, step]);
   return Date.now();
 }
@@ -22,18 +42,7 @@ export function useLiveClock(stepMs = 60_000, enabled = true): Date {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     if (!enabled) return;
-    const sync = () => setNow(new Date());
-    const id = window.setInterval(sync, stepMs);
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") sync();
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    window.addEventListener("focus", sync);
-    return () => {
-      window.clearInterval(id);
-      document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("focus", sync);
-    };
+    return visibleInterval(() => setNow(new Date()), stepMs);
   }, [stepMs, enabled]);
   return now;
 }

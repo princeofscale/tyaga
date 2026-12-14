@@ -1,9 +1,13 @@
 import type { Settings, Workout, Routine } from "../lib/types";
 export class ApiError extends Error {
+  get deviceWriteFailed(): boolean {
+    return this.status === 507 && this.data.code === "device_write_failed";
+  }
   constructor(
     message: string,
     public status: number,
     public data: {
+      code?: string;
       current?: Workout | null;
       settings?: Settings;
       currentRoutine?: Routine | null;

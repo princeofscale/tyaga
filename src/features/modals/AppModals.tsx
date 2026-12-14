@@ -44,6 +44,7 @@ import { VolumeReferencesEditor } from "../../components/VolumeReferencesEditor"
 import { VolumeReferences } from "../../domain/VolumeReferences";
 import { TimeZoneField } from "../../components/TimeZoneField";
 import ToolsHub from "../../components/ToolsHub";
+import { DeviceSettings } from "../../components/DeviceSettings";
 import {
   AccountProfileForm,
   BodyweightModal,
@@ -64,6 +65,7 @@ import type { ProductView } from "../navigation/AppChrome";
 export type AppModalId =
   | "machines"
   | "tools"
+  | "device"
   | "backup"
   | "rest_notifications"
   | "picker"
@@ -902,6 +904,7 @@ export function AppModals({
               account={account}
               hasDraft={!!draft}
               queued={pendingCount}
+              workoutCount={workouts.length}
               onChange={(p) => {
                 onAccountChange(p);
                 void onReload();
@@ -955,9 +958,20 @@ export function AppModals({
         </Modal>
       )}
 
+      {import.meta.env.MODE === "device" && modal === "device" && (
+        <Modal title="Телефон и данные" onClose={() => setModal(null)}>
+          <DeviceSettings displayName={account.displayName} workoutCount={workouts.length} onOpen={setModal} />
+        </Modal>
+      )}
+
       {modal === "tools" && (
         <Modal title="Инструменты и настройки" onClose={() => setModal(null)}>
           <ToolsHub
+            onDeviceSettings={import.meta.env.MODE === "device" ? () => setModal("device") : undefined}
+            onNavigate={(view) => {
+              setModal(null);
+              onNavigate(view);
+            }}
             onChoose={(id) => {
               if (id === "settings") onOpenSettings();
               else if (id === "supplements") {

@@ -6,6 +6,7 @@ import {
   type RestTimerState,
 } from "../services/RestTimerService";
 import { useAndroidApkAvailable } from "../lib/androidApk";
+import { AndroidRestChannels } from "./AndroidRestChannels";
 
 export default function RestNotificationSettings({ accountId }: { accountId: string }) {
   const [lockSets, setLockSets] = useState(() => lockSetPreference.enabled(accountId));
@@ -15,7 +16,7 @@ export default function RestNotificationSettings({ accountId }: { accountId: str
     try {
       lockSetPreference.set(accountId, !lockSets);
       setLockSets(!lockSets);
-      if (lockSets) await restTimerService.clearLockSets({ accountId });
+      if (lockSets) await restTimerService.clearLockSets({ accountId, keepRest: true });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось изменить настройку экрана блокировки");
     } finally {
@@ -74,7 +75,7 @@ export default function RestNotificationSettings({ accountId }: { accountId: str
           ? "Тестовый push отправлен через сервер на это устройство."
           : res.channel === "web-local"
             ? "Тест вкладки отправлен. Он не проверяет фоновый push."
-            : "Тестовое уведомление отправлено.",
+            : "Проверка отправлена в канал отдыха. Карточку подходов она не проверяет.",
       );
     } catch (e) {
       setError((e as Error).message);
@@ -111,12 +112,12 @@ export default function RestNotificationSettings({ accountId }: { accountId: str
               ? "Web Push подключён. При наличии сети уведомление придёт, даже если ты открыл другое приложение или заблокировал экран."
               : isWebLocal
                 ? "Фоновый push не подключён. Пока вкладка работает, она может подать сигнал, но телефон может её приостановить. Для фоновых уведомлений нужен сайт по HTTPS и поддержка Web Push; на iPhone открой сайт с экрана «Домой»."
-                : "Телефон сообщит об окончании отдыха, даже если ты открыл другое приложение. Интернет не нужен. Из уведомления можно вернуться к подходу или добавить 30 секунд."}
+                : "Таймер работает без интернета. В уведомлении можно добавить 30 секунд или вернуться к тренировке."}
           </p>
           <p role="status">
-            {state.enabled && state.permission
-              ? "Уведомления включены"
-              : "Уведомления выключены"}
+            {isAndroidChannel && state.notificationsAllowed === false ? "Нет разрешения Android на уведомления"
+              : state.enabled && (state.notificationsAllowed ?? state.permission)
+                ? "Уведомления включены" : "Уведомления выключены"}
           </p>
           <button
             className="button primary"
@@ -125,15 +126,9 @@ export default function RestNotificationSettings({ accountId }: { accountId: str
           >
             {state.enabled ? "Выключить уведомления" : "Включить уведомления"}
           </button>
-          {state.lockSetsSupported && (
-            <div className="lock-set-settings">
-              <label>
-                <input type="checkbox" checked={lockSets} disabled={busy || (!lockSets && !(state.enabled && state.permission))}
-                  onChange={() => void toggleLockSets()} /> Подходы на экране блокировки
-              </label>
-              <p className="tiny">В уведомлении будут видны упражнение, вес и повторы. Нажми «Подход выполнен» — отметится показанный подход и сразу начнётся отдых. Если цифры другие, измени их в тренировке.</p>
-              <p className="tiny">Нужны включённые уведомления и показ их содержимого на экране блокировки. Кнопку сможет нажать и другой человек с твоим телефоном.</p>
-            </div>
+          {isAndroidChannel && (
+            <AndroidRestChannels state={state} lockSets={lockSets} busy={busy} onToggle={() => void toggleLockSets()}
+              onError={setError} />
           )}
           {(isWebLocal || isWebPush) && <p className="tiny">На сайте доступны напоминания. Запись подхода без разблокировки — в Android-приложении.</p>}
           {state.enabled && isWebLocal ? (
@@ -157,7 +152,7 @@ export default function RestNotificationSettings({ accountId }: { accountId: str
               {statusMessage}
             </p>
           ) : null}
-          {isAndroidChannel && !state.permission ? (
+          {isAndroidChannel && !(state.notificationsAllowed ?? state.permission) ? (
             <button
               className="text-button"
               onClick={() =>

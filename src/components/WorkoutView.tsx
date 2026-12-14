@@ -11,6 +11,8 @@ import Modal from "./Modal";
 import { WorkoutUndo } from "../domain/WorkoutUndo";
 import { WorkoutInput } from "../domain/WorkoutInput";
 import { GymSetFields } from "./workout/GymSetFields";
+import { GymQuickActions } from "./workout/GymQuickActions";
+import { readGymActions, writeGymActions } from "./workout/gymActionSettings";
 import { WorkoutRestTimer } from "../domain/WorkoutRestTimer";
 import { WorkoutFlow, type WorkoutSetPosition } from "../domain/WorkoutFlow";
 import { SetPropagation, type SetFollowers } from "../domain/SetPropagation";
@@ -223,6 +225,7 @@ export default function WorkoutView({
   } | null>(null);
   const appliedReadiness = readinessApplied && readinessApplied.workoutId === workoutId ? readinessApplied.level : null;
   const [preferGym, setPreferGym] = useState(savedGymMode);
+  const [gymActions, setGymActions] = useState(readGymActions);
   const [gymSelection, setGymSelection] = useState<{ key: string; setId: string | null } | null>(null);
   // An explicit choice in this tab takes precedence over the shared draft's last edit.
   const gymKey = draft ? gymSelectionKey(accountId, draft.workout.id, draft.startedAt) : null;
@@ -339,6 +342,7 @@ export default function WorkoutView({
   const screenRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLElement>(null);
   const pinRef = useRef<HTMLDivElement>(null);
+  const gymRowRef = useRef<HTMLDivElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
   // Кто пойдёт за правкой поля: определяется один раз, когда поле получило фокус, а не после каждой цифры.
   const followersRef = useRef<SetFollowers | null>(null);
@@ -347,10 +351,12 @@ export default function WorkoutView({
     ExerciseLibrary.preload();
   }, []);
   const [soundEnabled, setSoundEnabled] = useState(() => !audioHaptics.isMuted());
+  const [vibrationEnabled, setVibrationEnabled] = useState(() => audioHaptics.isVibrationEnabled());
 
   useEffect(() => {
     audioHaptics.setMuted(!soundEnabled);
-  }, [soundEnabled]);
+    audioHaptics.setVibrationEnabled(vibrationEnabled);
+  }, [soundEnabled, vibrationEnabled]);
 
   // Причина отказа при сохранении лежит над подходами. Человек в этот момент внизу страницы, поэтому показываем её сами.
   // Зависимость от saving перезапускает эффект на каждую попытку, даже если текст ошибки не изменился.
@@ -537,10 +543,15 @@ export default function WorkoutView({
         Math.round(pin.getBoundingClientRect().top - bar.getBoundingClientRect().top),
       );
       bar.style.setProperty("--bar-collapse", `${collapse}px`);
-      screen.style.setProperty("--workout-header-space", `${pin.offsetHeight + 12}px`);
-      // Large text and a simultaneous undo + rest must still leave room to reach the editor.
-      const unpin = dock.offsetHeight + pin.offsetHeight > window.innerHeight * 0.65;
+      // При крупном тексте сначала освобождаем шапку, а не действие записи.
+      const limit = window.innerHeight * 0.65;
+      const crowded = dock.offsetHeight + pin.offsetHeight > limit;
+      const phone = window.matchMedia("(max-width: 700px), (pointer: coarse)").matches;
+      const releaseHeader = phone && !!gymRowRef.current && crowded;
+      const unpin = crowded && (!releaseHeader || dock.offsetHeight > limit);
+      screen.toggleAttribute("data-release-header", releaseHeader);
       dock.toggleAttribute("data-unpinned", unpin);
+      screen.style.setProperty("--workout-header-space", `${releaseHeader ? 12 : pin.offsetHeight + 12}px`);
       screen.style.setProperty("--workout-dock-space", `${unpin ? 12 : dock.offsetHeight + 12}px`);
     };
     measure();
@@ -946,9 +957,7 @@ export default function WorkoutView({
 
   /** Weight and reps can follow the edit. Effort follows only on explicit request. */
   const changeSet = (ei: number, si: number, patch: Partial<SetEntry>, propagate = false) => {
-    if (patch.done && soundEnabled) {
-      audioHaptics.playSetDone();
-    }
+    if (patch.done) audioHaptics.playSetDone();
 
     const targetEx = w.exercises[ei];
     const targetSet = targetEx.sets[si];
@@ -1062,15 +1071,11 @@ export default function WorkoutView({
   const bumpWeight = (ei: number, si: number, delta: number) => {
     const s = w.exercises[ei].sets[si];
     const spec = exerciseForEntry(w.exercises[ei])!.recording;
-    if (spec.loadMode === "assisted_bodyweight") {
-      const cur = s.assistanceKg ?? 0;
-      const next = WorkoutInput.shiftLoad(cur, delta);
-      changeSet(ei, si, { assistanceKg: next }, true);
-    } else {
-      const cur = s.weight;
-      const next = WorkoutInput.shiftLoad(cur, delta);
-      changeSet(ei, si, { weight: next }, true);
-    }
+    const assisted = spec.loadMode === "assisted_bodyweight";
+    const current = assisted ? s.assistanceKg ?? 0 : s.weight;
+    const next = WorkoutInput.shiftLoad(current, delta);
+    if (next !== current) audioHaptics.vibrateLight();
+    changeSet(ei, si, assisted ? { assistanceKg: next } : { weight: next }, true);
   };
 
   const bumpReps = (ei: number, si: number, delta: number) => {
@@ -1378,9 +1383,43 @@ export default function WorkoutView({
       else if (field === "distance") changeSet(ei, si, { distanceKm: WorkoutInput.shiftLoad(set.distanceKm ?? 0, delta) });
       else bumpReps(ei, si, delta);
     };
-    return (
+    const check = (
+      <button
+        type="button"
+        className={gym ? `button ${set.done ? "secondary" : "primary"} gym-set-check` : "set-check"}
+        disabled={saving || readOnly}
+        aria-label={`${toggleLabel}: ${name}`}
+        aria-pressed={set.done}
+        onPointerDown={gym ? event => {
+          // Do not collapse the IME strip between pointerdown and click.
+          if (gymRowRef.current?.contains(document.activeElement)) event.preventDefault();
+        } : undefined}
+        onKeyDown={gym ? event => {
+          if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
+        } : undefined}
+        onClick={(event) => {
+          event.stopPropagation();
+          const row = gym ? gymRowRef.current : event.currentTarget.closest<HTMLElement>(".set-row");
+          if (row?.dataset.setId === set.id) toggleSet(row, event.detail > 1 || (event.nativeEvent as PointerEvent).pointerType === "touch");
+        }}
+      >
+        <svg className="set-check-feedback" aria-hidden="true" width="22" height="22" viewBox="0 0 24 24"
+          fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+          <m.path
+            d="M4 12l5 5L20 6"
+            initial={false}
+            variants={setCheckFeedback}
+            animate={set.done && !reducedMotion ? "complete" : "idle"}
+            transition={{ duration: reducedMotion ? 0 : 0.2, ease: "easeOut" }}
+          />
+        </svg>
+        {gym && (set.done ? toggleLabel : "Записать подход")}
+      </button>
+    );
+    const editor = (
       <div key={gym ? undefined : set.id} className={gym ? "gym-set-editor" : "set-row-wrapper"}>
         <div
+          ref={gym ? gymRowRef : undefined}
           data-exercise-id={entry.exerciseId}
           data-set-id={set.id}
           data-testid={gym ? undefined : "set-row"}
@@ -1431,31 +1470,10 @@ export default function WorkoutView({
           )}
           {gym && startPrompt}
           {gym && missing && <p id={hintId} className="set-hint" role="alert">{SetCompleteness.message(missing, set)}</p>}
-          {gym ? <GymSetFields key={set.id} done={set.done} timed={timed} weightStep={step}
+          {gym ? <GymSetFields key={set.id} done={set.done} timed={timed}
+            weightStep={gymActions.weightStep ?? step} repsStep={timed ? gymActions.timeStep : gymActions.repStep}
             onShift={shiftField} onRecord={set.done ? validate : toggleSet}>{fields}</GymSetFields> : fields}
-          <button
-            type="button"
-            className={gym ? `button ${set.done ? "secondary" : "primary"} gym-set-check` : "set-check"}
-            aria-label={`${toggleLabel}: ${name}`}
-            aria-pressed={set.done}
-            onClick={(event) => {
-              event.stopPropagation();
-              const row = event.currentTarget.closest<HTMLElement>(".set-row, .gym-set-row");
-              if (row) toggleSet(row, event.detail > 1 || (event.nativeEvent as PointerEvent).pointerType === "touch");
-            }}
-          >
-            <svg className="set-check-feedback" aria-hidden="true" width="22" height="22" viewBox="0 0 24 24"
-              fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-              <m.path
-                d="M4 12l5 5L20 6"
-                initial={false}
-                variants={setCheckFeedback}
-                animate={set.done && !reducedMotion ? "complete" : "idle"}
-                transition={{ duration: reducedMotion ? 0 : 0.2, ease: "easeOut" }}
-              />
-            </svg>
-            {gym && (set.done ? toggleLabel : "Записать подход")}
-          </button>
+          {!gym && check}
         </div>
         {(() => {
           const prHit = prDetector.checkSet(entry, set);
@@ -1471,61 +1489,20 @@ export default function WorkoutView({
             </div>
           );
         })()}
-        {gym ? (() => {
-          const repDeltas = timed ? [-15, -5, 5, 15] : [-2, -1, 1, 2];
-          return (
-            <div className="gym-thumb-controls" aria-label="Быстрая правка одной рукой">
-              {!noLoad ? (
-                <div className="gym-thumb-weights">
-                  {[-step * 2, -step, step, step * 2].map((delta) => (
-                    <button
-                      key={delta}
-                      type="button"
-                      className="gym-thumb-btn"
-                      onClick={() => bumpWeight(ei, si, delta)}
-                    >
-                      {delta < 0 ? `−${inputNumber(Math.abs(delta))}` : `+${inputNumber(delta)}`}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-              <div className="gym-thumb-reps">
-                <span className="gym-thumb-label">{timed ? "Сек" : "Повт"}</span>
-                {repDeltas.map((delta) => (
-                  <button
-                    key={delta}
-                    type="button"
-                    className="gym-thumb-btn"
-                    aria-label={
-                      timed
-                        ? `${delta < 0 ? "Уменьшить" : "Увеличить"} время на ${Math.abs(delta)} с`
-                        : `${delta < 0 ? "Уменьшить" : "Увеличить"} повторы на ${Math.abs(delta)}`
-                    }
-                    onClick={() => bumpReps(ei, si, delta)}
-                  >
-                    {delta < 0 ? `−${Math.abs(delta)}` : `+${delta}`}
-                  </button>
-                ))}
-              </div>
-              {!timed ? (
-                <div className="gym-thumb-rir">
-                  <span className="gym-thumb-label">Запас повторов · RIR{repeatRir ? " · с повтором" : ""}</span>
-                  {[0, 1, 2, 3, 4].map((r) => (
-                    <button
-                      key={r}
-                      type="button"
-                      className={`gym-thumb-rir-btn${set.rir === r ? " active" : ""}`}
-                      aria-pressed={set.rir === r}
-                      onClick={() => changeSet(ei, si, { rir: set.rir === r ? null : r }, true)}
-                    >
-                      {r}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-          );
-        })() : null}
+        {gym && (
+          <GymQuickActions
+            settings={gymActions}
+            onChange={value => { setGymActions(value); writeGymActions(value); }}
+            equipmentStep={step}
+            loadLabel={noLoad ? undefined : loadLabel}
+            timed={timed}
+            repeatRir={repeatRir}
+            rir={set.rir}
+            onWeight={delta => bumpWeight(ei, si, delta)}
+            onReps={delta => bumpReps(ei, si, delta)}
+            onRir={rir => changeSet(ei, si, { rir }, true)}
+          />
+        )}
         {!gym && startPrompt}
         {liveV2 && set.done && target && (
           <div className="v2-set-context">
@@ -1545,7 +1522,10 @@ export default function WorkoutView({
         {isActive ? quickControls : null}
       </div>
     );
+    return { editor, check };
   };
+  const gymCurrent = gymMode ? flow.current(gymSetId) : undefined;
+  const gymSet = gymCurrent && renderSet(gymCurrent.entry, gymCurrent.exerciseIndex, gymCurrent.setIndex, true, gymCurrent.number - 1);
   const revealSet = ({ entry, set, exerciseIndex }: WorkoutSetPosition, field?: MissingField) => {
     if (gymMode) selectGymSet(set.id);
     else {
@@ -1555,9 +1535,13 @@ export default function WorkoutView({
     }
     if (field) setNeeds({ setId: set.id, field });
     requestAnimationFrame(() => {
-      const selector = field ? `[data-set-field="${field}"]` : ".gym-set-check, .set-check";
       const row = screenRef.current?.querySelector(`[data-set-id="${CSS.escape(set.id)}"]`);
-      row?.querySelector<HTMLElement>(selector)?.focus();
+      if (gymMode && !field) {
+        row?.scrollIntoView({ block: "center", behavior: "instant" });
+        dockRef.current?.querySelector<HTMLButtonElement>(".gym-set-check")?.focus({ preventScroll: true });
+      } else {
+        row?.querySelector<HTMLElement>(field ? `[data-set-field="${field}"]` : ".set-check")?.focus();
+      }
     });
   };
   const finish = () => {
@@ -1608,11 +1592,13 @@ export default function WorkoutView({
         manualClock={manualClock}
         soundEnabled={soundEnabled}
         onToggleSound={() => setSoundEnabled((v) => !v)}
+        vibrationEnabled={vibrationEnabled}
+        onToggleVibration={() => setVibrationEnabled((v) => !v)}
         onToggleRepeatRir={isLaidV2 ? undefined : () => {
           update({ ...draft, repeatRir: !draft.repeatRir });
           onToast?.(draft.repeatRir ? "Новые правки RIR — только для выбранного подхода" : "До конца тренировки RIR переносится в следующие одинаковые подходы");
         }}
-        wakeLockSupported={wakeLock.supported}
+        wakeLockSupported={wakeLock.supported && !wakeLock.saver}
         keepAwake={keepAwake}
         onToggleWakeLock={() =>
           setKeepAwake((v) => {
@@ -1662,6 +1648,11 @@ export default function WorkoutView({
       {error ? (
         <p className="inline-error" role="alert" ref={errorRef}>
           {error}
+          {import.meta.env.MODE === "device" && !readOnly && (
+            <button type="button" className="button secondary" disabled={saving} onClick={finish}>
+              Повторить сохранение
+            </button>
+          )}
         </p>
       ) : null}
       {persistence === "failed" ? (
@@ -1675,15 +1666,14 @@ export default function WorkoutView({
         </div>
       ) : null}
       {undoError && <p className="form-error" role="alert">{undoError}</p>}
+      <section className="workout-editor" aria-label={gymSet ? "Текущий подход" : undefined}>
       <fieldset
         key={readOnly ? "read-only" : "editable"}
         className="workout-main"
         disabled={saving || readOnly}
         aria-label="Поля тренировки"
-        onClickCapture={(event) => {
-          if (gymMode && event.target instanceof Element && !event.target.closest(".gym-set-check")) {
-            lastGymMark.current = null;
-          }
+        onClickCapture={() => {
+          if (gymMode) lastGymMark.current = null;
         }}
         onKeyDown={(event) => {
           if (readOnly || event.nativeEvent.isComposing) return;
@@ -1777,9 +1767,9 @@ export default function WorkoutView({
         {gymMode ? (
           <WorkoutGym
             flow={flow}
-            selected={gymSetId}
+            current={gymCurrent}
             onSelect={selectGymSet}
-            editor={({ entry, exerciseIndex, setIndex, number }) => renderSet(entry, exerciseIndex, setIndex, true, number - 1)}
+            editor={gymSet?.editor}
             guidance={({ entry, exerciseIndex }) => {
               const exDef = exerciseForEntry(entry);
               const isLaidTopLift = !!activeLaidPlan && entry.exerciseId === activeLaidPlan.liftExerciseId;
@@ -2713,7 +2703,7 @@ export default function WorkoutView({
                     </button>
                   </div>
                 )}
-                {we.sets.map((s, si) => renderSet(we, ei, si, false, s.warmup ? 0 : working++, quickControls))}
+                {we.sets.map((s, si) => renderSet(we, ei, si, false, s.warmup ? 0 : working++, quickControls).editor)}
               </div>
               <div className="set-actions">
                 <button
@@ -2800,6 +2790,7 @@ export default function WorkoutView({
         )}
       </fieldset>
       <WorkoutUndoDock
+        record={gymSet?.check}
         dockRef={dockRef}
         draft={draft}
         restSeconds={smartRestMeta?.seconds ?? restSeconds}
@@ -2816,6 +2807,10 @@ export default function WorkoutView({
               onOpenRestNotifications?.();
             } else if (next.enabled && next.permission) {
               onToast?.(next.channel === "web-push" ? "Фоновый push подключён" : "Уведомления отдыха включены");
+            } else if (next.channel === "android") {
+              // A denied Android permission or a muted channel can resolve
+              // normally; don't leave a tap with no feedback or way forward.
+              onOpenRestNotifications?.();
             }
           } catch (e) {
             onToast?.(e instanceof Error ? e.message : "Не удалось включить уведомления");
@@ -2826,6 +2821,7 @@ export default function WorkoutView({
         onUndo={undoRemoval}
         onAnnounce={setAnnouncement}
       />
+      </section>
       <span className="sr-only" role="status" aria-live="polite">
         {announcement}
       </span>

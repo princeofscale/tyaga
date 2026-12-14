@@ -39,20 +39,27 @@ export const WorkoutRestBar = memo(function WorkoutRestBar({
     lastTickSecond.current = null;
     if (paused || restUntil === null) return;
     const deadline = restUntil;
-    const id = setInterval(sync, 500);
+    let timer: number | undefined;
     function sync() {
       const time = Date.now();
       setNow(time);
-      // Keep the expired deadline in the draft for the notification's +30 action.
-      if (time >= deadline) clearInterval(id);
+      // Draw only at changes to the displayed second. Keep an expired
+      // deadline in the draft for the notification's +30 action.
+      const left = deadline - time;
+      if (left > 0) timer = window.setTimeout(sync, left % 1000 || 1000);
     }
-    sync();
-    const onVis = () => {
-      if (document.visibilityState === "visible") sync();
-    };
+    function onVis() {
+      window.clearTimeout(timer);
+      if (document.visibilityState !== "visible") return;
+      // Do not play a second alarm on return from a native notification,
+      // or chime when opening a previously finished rest from history.
+      if (deadline <= Date.now()) announcedTimer.current = deadline;
+      sync();
+    }
+    onVis();
     document.addEventListener("visibilitychange", onVis);
     return () => {
-      clearInterval(id);
+      window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVis);
     };
   }, [paused, restUntil]);
@@ -60,14 +67,14 @@ export const WorkoutRestBar = memo(function WorkoutRestBar({
   const remaining = WorkoutRestTimer.remaining({ restUntil, pausedRest }, now);
 
   useEffect(() => {
-    const audible = soundEnabled && document.visibilityState === "visible";
+    const visible = document.visibilityState === "visible";
     if (!paused && restUntil !== null && remaining === 0 && announcedTimer.current !== restUntil) {
       announcedTimer.current = restUntil;
       onAnnounce("Отдых завершён");
-      if (audible) audioHaptics.playTimerAlert();
+      if (visible) audioHaptics.playTimerAlert();
     } else if (remaining > 0) {
       onAnnounce("");
-      if (!paused && remaining <= 3 && audible && lastTickSecond.current !== remaining) {
+      if (!paused && remaining <= 3 && visible && soundEnabled && lastTickSecond.current !== remaining) {
         lastTickSecond.current = remaining;
         audioHaptics.playCountdownTick();
       }

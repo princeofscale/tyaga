@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { dismissTopLayer } from "../device/back";
 import { profileId } from "../features/navigation/profileRoute";
 import type { Draft } from "../lib/draft";
 import type { ProductView } from "../features/navigation/AppChrome";
@@ -32,6 +33,13 @@ export function useHistoryNavigation({
   const ignoringPop = useRef(false);
   const [backPops, setBackPops] = useState(0);
 
+  // WebView can retain the history marker on reload, but not the open menu
+  // or editor it represented. At the root the next Back belongs to Android.
+  useEffect(() => {
+    if (import.meta.env.MODE === "device" && history.state?.tyagaBack && !backEntry.current && !profileId(location.pathname)) {
+      history.replaceState(null, "");
+    }
+  }, []);
   const wasProfile = useRef(profile);
   useEffect(() => {
     // Profile entries are real URLs. Keep their detail sheets on a separate back step.
@@ -58,6 +66,11 @@ export function useHistoryNavigation({
     const onPop = () => {
       if (ignoringPop.current) {
         ignoringPop.current = false;
+        return;
+      }
+      if (import.meta.env.MODE === "device" && backEntry.current && dismissTopLayer()) {
+        backEntry.current = false;
+        setBackPops((n) => n + 1);
         return;
       }
       const id = profileId(location.pathname);
@@ -114,6 +127,6 @@ export function useHistoryNavigation({
     }
     url.searchParams.delete("tab");
     url.searchParams.delete("action");
-    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    window.history.replaceState(history.state, "", url.pathname + url.search + url.hash);
   }, [draft]);
 }

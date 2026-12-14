@@ -44,6 +44,8 @@ import { useLiveRoom } from "./lib/liveRoomContext";
 import { useLiveBroadcast } from "./lib/useLiveBroadcast";
 import { useDraftTabs } from "./lib/useDraftTabs";
 import { useLiveClock } from "./lib/useNow";
+import { usePowerSaver } from "./device/powerSaver";
+import { useAndroidWidget } from "./hooks/useAndroidWidget";
 import { useHistoryNavigation } from "./hooks/useHistoryNavigation";
 import { useJournalExport } from "./hooks/useJournalExport";
 import { usePendingWorkouts } from "./hooks/usePendingWorkouts";
@@ -168,7 +170,8 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
   const [draft, setDraft] = useState<Draft | null>(() => readDraft(draftKey));
   const releasedDraftId = useLiveBroadcast(draft, draftKey);
 
-  const reduceMotion = useReducedMotion();
+  const systemMotion = useReducedMotion();
+  const reduceMotion = usePowerSaver() || systemMotion;
   const enter = (delay: number) =>
     reduceMotion
       ? {}
@@ -782,16 +785,20 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     account.id,
     draft,
     editTimedDraft,
-    () => go("workout"),
+    () => {
+      setModal((current) => current === "rest_notifications" || current === "tools" ? null : current);
+      go("workout");
+    },
     view === "workout" && !workoutReadOnly,
     tabs.role === "owner",
     tabs.commitExternal,
     warn,
+    !loading && !demo && !loadError,
   );
 
   const [selectedLockSet, setSelectedLockSet] = useState<string | null>(null);
   const lockSetOptions = useMemo(() => ({ settings, history: workouts, routines: product.routines, selectedSetId: selectedLockSet }), [settings, workouts, product.routines, selectedLockSet]);
-  const lockSets = useLockScreenSets({ accountId: account.id, draft, owner: tabs.role === "owner", loaded: !loading && !demo,
+  const lockSets = useLockScreenSets({ accountId: account.id, draft, owner: tabs.role === "owner", loaded: !loading && !demo && !loadError,
     durable: persistence === "saved", timer: restNotification.state, options: lockSetOptions, commit: tabs.commitExternal, warn });
 
   const start = (ids: string[] = [], name?: string, template?: Workout, retro = false) => {
@@ -1050,6 +1057,25 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     setMuscleFilter("all");
     setModal("picker");
   };
+
+  // The phone's central action, launcher and card must agree on which
+  // session to resume. Never replace a draft, even one recovered by openPicker.
+  const startFree = () => {
+    if (draft) go("workout");
+    else if (import.meta.env.MODE === "device") openPicker();
+    else start();
+  };
+  const startToday = () => {
+    if (!draft && todaySlot) start([], undefined, programWorkout(todaySlot.routine, todaySlot));
+    else startFree();
+  };
+  useAndroidWidget({
+    accountId: account.id, ready: !loading && !demo && !loadError, draft, todayPlan, today, timeZone,
+    blocked: Boolean(modal || detail || exerciseDetail || selectedConflict || conflict || deleteId || saving),
+    onBlocked: () => warn("Сначала закончи ввод или закрой окно, затем нажми ярлык ещё раз."),
+    onToday: startToday, onWorkout: startFree,
+    onWeight: () => go("progress", "bodyweight"), onProgress: () => go("progress", "analytics"),
+  });
 
   const discardDraft = () => {
     if (!tabs.closeDraft()) return;
@@ -1390,6 +1416,9 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     >
       <AppSidebar
         view={view}
+        onStartWorkout={startToday}
+        hasDraft={hasDraft}
+        workoutDisabled={loading || !!loadError}
         reduceMotion={reduceMotion}
         onNavigate={go}
         onOpenTools={() => setModal("tools")}
@@ -1600,14 +1629,13 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                         goal: weekGoal,
                         totalZones: currentLoads.length,
                       }}
-                      onStart={() => {
-                        if (draft) go("workout");
-                        else if (todaySlot)
-                          start([], undefined, programWorkout(todaySlot.routine, todaySlot));
-                        else start();
-                      }}
+                      onStart={startToday}
+                      favorites={product.favorites}
+                      onRepeat={(workout) => start([], undefined, repeatWorkout(workout, settings.timeZone))}
+                      onStartExercise={(exerciseId) => start([exerciseId])}
+                      onRestoreJournal={() => setModal("device")}
                       onOpenWorkout={setDetail}
-                      onEmpty={() => start()}
+                      onEmpty={startFree}
                       onPrograms={() => go("programs")}
                       onProgress={() => {
                         setWeekOffset(0);

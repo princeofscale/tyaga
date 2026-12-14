@@ -26,7 +26,7 @@ import { useNow } from "../../lib/useNow";
 import { friendsApi } from "../../services/FriendsApi";
 import { profilePath } from "../navigation/profileRoute";
 import plate from "../../assets/tyaga-plate.webp";
-import { ProfileRhythm } from "./ProfileRhythm";
+import { ProfileRhythm } from "./ProfileRhythm.tsx";
 import { profileWeekLabel, type ProfileWeek } from "./profileRhythm";
 import "./athlete.css";
 

@@ -15,6 +15,7 @@
     "test": "tsx --test tests/*.test.ts",
     "test:fast": "tsx --test tests/biomechanics-audit.test.ts tests/smart-coach.test.ts tests/supplements.test.ts tests/anatomy-subheads.test.ts tests/analytics-kernel.test.ts tests/exercise-alternatives.test.ts tests/personal-records.test.ts tests/muscle-readiness.test.ts tests/volume-landmarks.test.ts tests/deload.test.ts tests/laid-auto-maxes.test.ts tests/laid-week-order.test.ts tests/model.test.ts tests/program.test.ts tests/session-report.test.ts tests/shared-programs.test.ts tests/strength-total.test.ts tests/theme.test.ts tests/history-insights.test.ts",
     "test:e2e": "playwright test",
+    "test:device": "playwright test --config playwright.device.config.ts",
     "test:e2e:visual": "TYAGA_PLAYWRIGHT_MODE=visual playwright test tests/e2e/design.spec.ts tests/e2e/visual-extra.spec.ts",
     "lint": "eslint . --max-warnings=0",
     "check:migrations": "node scripts/check-migrations.mjs",

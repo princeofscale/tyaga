@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useDeferredValue, useMemo, useState, type ReactNode } from "react";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -30,12 +30,14 @@ import { LaidDupPlan } from "../domain/LaidDupPlan";
 import { SupplementsStore, type SupplementsState } from "../domain/Supplements";
 import { elapsedMs, type Draft } from "../lib/draft";
 import { calendarWeek, dateWindowLabel, entryName, exerciseForEntry, fmt, localDate, workingSets, type Muscle, type Routine, type Settings, type Workout } from "../lib/model";
-import { useLiveClock, useStorageRevision } from "../lib/useNow";
+import { useLiveClock, useNow, useStorageRevision } from "../lib/useNow";
+import { deviceJournal } from "../features/navigation/journalNavigation";
 import { quantity, quantityWord } from "../lib/quantity";
 import plate from "../assets/tyaga-plate.webp";
 import WeeklyActivityBar from "./WeeklyActivityBar";
 import WorkoutPreviewCard from "./WorkoutPreviewCard";
 import JointGuardCard from "./JointGuardCard";
+import { DeviceJournalStatus, DeviceQuickStarts } from "./DeviceToday";
 
 function formatClock(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
@@ -50,23 +52,9 @@ function formatClock(seconds: number): string {
 
 /** Изолированный живой таймер на карточке «В работе», чтобы не перерисовывать весь экран каждую секунду. */
 function LiveDraftChip({ draft, timeZone }: { draft: Draft; timeZone?: string }) {
-  const [now, setNow] = useState(() => Date.now());
   const manual = BackdatedWorkout.manualDuration(draft, timeZone);
   const running = !manual && draft.clock.runningSince !== null;
-
-  useEffect(() => {
-    if (!running) return;
-    const tick = () => setNow(Date.now());
-    const id = setInterval(tick, 1000);
-    const onVis = () => {
-      if (document.visibilityState === "visible") tick();
-    };
-    document.addEventListener("visibilitychange", onVis);
-    return () => {
-      clearInterval(id);
-      document.removeEventListener("visibilitychange", onVis);
-    };
-  }, [running]);
+  const now = useNow(running);
 
   const text = manual
     ? BackdatedWorkout.durationText(draft)
@@ -103,6 +91,10 @@ type Props = {
   deload?: DeloadPlanRecord | null;
   load: { done: number; goal: number; totalZones?: number };
   onStart: () => void;
+  favorites: readonly string[];
+  onRepeat: (workout: Workout) => void;
+  onStartExercise: (exerciseId: string) => void;
+  onRestoreJournal: () => void;
   onOpenWorkout: (workout: Workout) => void;
   onEmpty: () => void;
   onPrograms: () => void;
@@ -136,6 +128,10 @@ export default function TodayDashboard({
   deload,
   load,
   onStart,
+  favorites,
+  onRepeat,
+  onStartExercise,
+  onRestoreJournal,
   onOpenWorkout,
   onEmpty,
   onPrograms,
@@ -155,8 +151,13 @@ export default function TodayDashboard({
   const active = draft ?? plan;
   const finished = active ? undefined : completed;
   const status = draft ? "В работе" : plan ? "По программе" : finished ? "Выполнено" : hasPrograms ? "День отдыха" : "Без программы";
-  const title = active?.name ?? finished?.name ?? (hasPrograms ? "Сегодня нет плана" : "Тренировка без плана");
-  const primaryLabel = draft ? "Продолжить тренировку" : plan ? "Начать тренировку" : finished ? "Посмотреть запись" : "Выбрать программу";
+  const title = active?.name ?? finished?.name ?? (deviceJournal ? "Быстрый старт" : hasPrograms ? "Сегодня нет плана" : "Тренировка без плана");
+  const primary = active || deviceJournal
+    ? { label: draft ? "Продолжить тренировку" : "Начать тренировку", icon: Play, action: onStart }
+    : finished
+      ? { label: "Посмотреть запись", icon: ClipboardCheck, action: () => onOpenWorkout(finished) }
+      : { label: "Выбрать программу", icon: LayoutList, action: onPrograms };
+  const showStats = !deviceJournal || workouts.length > 0;
   const plannedSets = plan?.exercises.reduce(
     (sum, exercise) => sum + exercise.sets.filter((set) => !set.warmup).length,
     0,
@@ -195,7 +196,7 @@ export default function TodayDashboard({
     [workouts, timeZone, effectiveNow],
   );
   const coach = useMemo(() => {
-    if (!showInsights) return null;
+    if (!showInsights || !showStats) return null;
     void storeRev;
     return SmartCoach.analyze(
       workouts,
@@ -207,7 +208,7 @@ export default function TodayDashboard({
       deload,
       { currentBodyweightKg: bodyMassKg && bodyMassKg > 0 ? bodyMassKg : undefined, volumeReferences },
     );
-  }, [workouts, routines, todayKey, timeZone, readinessNow, accountId, deload, bodyMassKg, volumeReferences, storeRev, showInsights]);
+  }, [workouts, routines, todayKey, timeZone, readinessNow, accountId, deload, bodyMassKg, volumeReferences, storeRev, showInsights, showStats]);
   const supSummary = useMemo(
     () => (supplements ? SupplementsStore.summary(supplements, todayKey) : null),
     [supplements, todayKey],
@@ -230,7 +231,8 @@ export default function TodayDashboard({
   const trackedGroups = localLoad.filter((group) => group.hasRecentLoad).length;
   const weekWindow = calendarWeek(todayKey);
   const showSupplementsCard = Boolean(onOpenSupplements && supSummary && supSummary.total > 0);
-  const smartCardCount = (onOpenCoach ? 1 : 0) + (showSupplementsCard ? 1 : 0);
+  const showCoachCard = showStats && onOpenCoach;
+  const smartCardCount = (showCoachCard ? 1 : 0) + (showSupplementsCard ? 1 : 0);
 
   return (
     <div className="today-dashboard">
@@ -262,9 +264,11 @@ export default function TodayDashboard({
                   </>
                   : finished
                     ? `${finished.exercises.length} упр. · ${workingSets([finished])} раб. подх.`
-                    : hasPrograms
-                      ? "Расписание и следующая тренировка в программах."
-                      : "Выбери программу или добавь упражнения вручную."}
+                    : deviceJournal
+                      ? "Выбери первое упражнение и запиши подход."
+                      : hasPrograms
+                        ? "Расписание и следующая тренировка в программах."
+                        : "Выбери программу или добавь упражнения вручную."}
             </p>
             {draft && draftTotalSets > 0 ? (
               <div className="hero-draft-progress" aria-hidden="true">
@@ -281,10 +285,10 @@ export default function TodayDashboard({
                 className="button primary plan-start"
                 whileTap={reduceMotion ? undefined : { scale: 0.975 }}
                 transition={{ type: "spring", stiffness: 500, damping: 36 }}
-                onClick={() => finished ? onOpenWorkout(finished) : active ? onStart() : onPrograms()}
+                onClick={primary.action}
               >
-                {active ? <Play size={17} fill="currentColor" aria-hidden="true" /> : finished ? <ClipboardCheck size={17} aria-hidden="true" /> : <LayoutList size={17} aria-hidden="true" />}
-                {primaryLabel}
+                <primary.icon size={17} fill={primary.icon === Play ? "currentColor" : "none"} aria-hidden="true" />
+                {primary.label}
               </m.button>
             </div>
             {todayLaid ? (
@@ -305,16 +309,38 @@ export default function TodayDashboard({
           </div>
         </section>
 
+        {deviceJournal && (
+          <DeviceJournalStatus empty={!draft && !workouts.length} onOpen={onRestoreJournal} />
+        )}
+        {deviceJournal && !active && (
+          <DeviceQuickStarts
+            accountId={accountId}
+            workouts={workouts}
+            favorites={favorites}
+            today={todayKey}
+            timeZone={timeZone}
+            now={effectiveNow}
+            onRepeat={onRepeat}
+            onStartExercise={onStartExercise}
+          />
+        )}
         {!draft && (
           <div className="today-day-actions" role="group" aria-label="Другие действия">
-            {finished && (
-              <button type="button" className="text-button plan-option" onClick={onPrograms}>
-                <LayoutList size={17} aria-hidden="true" /> К программам
+            {deviceJournal && finished && (
+              <button type="button" className="text-button plan-option" onClick={() => onOpenWorkout(finished)}>
+                <ClipboardCheck size={17} aria-hidden="true" /> Посмотреть запись
               </button>
             )}
-            <button type="button" className="text-button plan-option" onClick={onEmpty}>
-              <Plus size={17} aria-hidden="true" /> {plan || finished ? "Пустая тренировка" : "Начать тренировку"}
-            </button>
+            {(finished || (deviceJournal && !plan)) && (
+              <button type="button" className="text-button plan-option" onClick={onPrograms}>
+                <LayoutList size={17} aria-hidden="true" /> {finished ? "К программам" : "Выбрать программу"}
+              </button>
+            )}
+            {(!deviceJournal || plan) && (
+              <button type="button" className="text-button plan-option" onClick={onEmpty}>
+                <Plus size={17} aria-hidden="true" /> {plan || finished ? "Пустая тренировка" : "Начать тренировку"}
+              </button>
+            )}
           </div>
         )}
 
@@ -421,7 +447,7 @@ export default function TodayDashboard({
           </section>
         ) : null}
 
-        <section className="today-readiness" aria-labelledby="readiness-title">
+        {showStats && <section className="today-readiness" aria-labelledby="readiness-title">
           <details className="today-readiness-disclosure">
             <summary className="today-readiness-summary">
               <div className="today-readiness-summary-copy">
@@ -462,11 +488,11 @@ export default function TodayDashboard({
               </div>
             </div>
           </details>
-        </section>
+        </section>}
 
         {smartCardCount > 0 ? (
           <div className={`today-smart-row${smartCardCount === 1 ? " is-single" : ""}`}>
-            {onOpenCoach ? (
+            {showCoachCard ? (
               <m.button
                 type="button"
                 className="today-smart-card is-coach-link"
@@ -517,8 +543,8 @@ export default function TodayDashboard({
       </div>
 
       <div className="today-rail">
-        <WeeklyActivityBar workouts={workouts} timeZone={timeZone} today={todayKey} />
-        <button type="button" className="week-summary" onClick={onProgress}>
+        {showStats && <WeeklyActivityBar workouts={workouts} timeZone={timeZone} today={todayKey} />}
+        {showStats && <button type="button" className="week-summary" onClick={onProgress}>
           <span className="week-summary-title">
             Текущая неделя (Пн–Вс): {dateWindowLabel(weekWindow)} <ArrowUpRight size={17} aria-hidden="true" />
           </span>
@@ -540,9 +566,9 @@ export default function TodayDashboard({
               </small>
             </span>
           </span>
-        </button>
+        </button>}
 
-        <button
+        {showStats && <button
           type="button"
           className="today-telemetry-card"
           onClick={onProgressOverview ?? onProgress}
@@ -576,12 +602,12 @@ export default function TodayDashboard({
               transition={{ duration: reduceMotion ? 0 : 0.42, ease: [0.22, 1, 0.36, 1] }}
             />
           </span>
-        </button>
+        </button>}
 
         <JointGuardCard accountId={accountId} />
       </div>
 
-      <section className="recent-panel" aria-labelledby="recent-title">
+      {(!deviceJournal || hasRecent) && <section className="recent-panel" aria-labelledby="recent-title">
         <div className="today-section-head">
           <h2 id="recent-title">Последние тренировки</h2>
           {hasRecent ? (
@@ -591,7 +617,7 @@ export default function TodayDashboard({
           ) : null}
         </div>
         {hasRecent ? recent : <p className="today-empty">Здесь появятся завершённые тренировки</p>}
-      </section>
+      </section>}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { BodyweightTracker } from "../domain/BodyweightTracker";
 import { localDate } from "../lib/calendar";
 import { Suspense, useState, useEffect, useCallback, type FormEvent } from "react";
 import { CloudSyncPanel } from "./chunks";
+import { cloudState } from "../device/cloudSync";
 import Modal from "./Modal";
 import RecoveryCodeModal from "./RecoveryCodeModal";
 import { TimeZoneField } from "./TimeZoneField";
@@ -12,7 +13,6 @@ import { api } from "../services/ApiClient";
 import { signOutAccount } from "../services/signOut";
 import { useAndroidApkAvailable } from "../lib/androidApk";
 import type { AccountProfile, SessionDevice } from "../lib/account";
-import { cloudState } from "../device/cloudSync";
 import {
   THEMES,
   applyTheme,
@@ -30,6 +30,7 @@ export function AccountProfileForm({
   onLogout,
   hasDraft,
   queued = 0,
+  workoutCount,
 }: {
   account: AccountProfile;
   onChange: (p: AccountProfile) => void;
@@ -38,6 +39,7 @@ export function AccountProfileForm({
   hasDraft: boolean;
   /** Завершённые без связи тренировки, которые ещё не ушли на сервер: при выходе тоже пропадут. */
   queued?: number;
+  workoutCount: number;
 }) {
   const journal = useBodyweight();
   const apkAvailable = useAndroidApkAvailable();
@@ -192,15 +194,14 @@ export function AccountProfileForm({
         </span>
         <div>
           <b>{account.displayName}</b>
-          <p>
-            {!onDevice
-              ? account.email
-              : cloudState()
-                ? `Синхронизируется с ${cloudState()!.email}`
-                : "Данные хранятся только на этом телефоне"}
-          </p>
+          {!onDevice && <p>{account.email}</p>}
         </div>
       </div>
+      {onDevice && (
+        <Suspense fallback={<p role="status">Загружаем настройки облака…</p>}>
+          <CloudSyncPanel displayName={account.displayName} workoutCount={workoutCount} />
+        </Suspense>
+      )}
       <form onSubmit={save} className="account-form">
         <label>
           Имя
@@ -273,17 +274,7 @@ export function AccountProfileForm({
           ))}
         </div>
       </div>
-      {onDevice ? (
-        <>
-          <Suspense fallback={null}>
-            <CloudSyncPanel displayName={account.displayName} />
-          </Suspense>
-          <p className="tiny">
-            Без облака резервная копия — Инструменты → Резервная копия: иначе
-            данные пропадут при удалении приложения.
-          </p>
-        </>
-      ) : (
+      {!onDevice && (
         <>
           <details className="password-details">
             <summary>Изменить пароль</summary>

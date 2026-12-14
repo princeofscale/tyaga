@@ -21,8 +21,24 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/tyaga_shortcuts" />
         </activity>
+
+        <!-- Static launcher shortcuts clear their first activity's task. Never clear the WebView task. -->
+        <activity android:name=".WidgetLaunchActivity" android:exported="false"
+            android:taskAffinity="" android:noHistory="true" android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.NoDisplay" />
+
+        <receiver android:name=".AndroidWidgetProvider" android:exported="false"
+            android:label="@string/tyaga_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/tyaga_widget" />
+        </receiver>
 
         <receiver android:name=".RestTimerReceiver" android:exported="false" />
 

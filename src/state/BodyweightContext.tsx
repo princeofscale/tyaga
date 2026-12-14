@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { BodyweightJournal } from "../services/BodyweightJournal";
 import { weightClient } from "../services/BodyweightApi";
-import { cloudState } from "../device/cloudSync";
+import { cloudState, weightCacheBinding } from "../device/cloudSync";
 import { BodyweightContext } from "./bodyweightStore";
 
 /** One account-bound journal serves the profile, workout defaults, backup and weight screen. */
@@ -17,24 +17,27 @@ export function BodyweightProvider({
   const [cloud, setCloud] = useState(() =>
     import.meta.env.MODE === "device" ? cloudState() : null,
   );
-  const binding =
-    import.meta.env.MODE === "device" ? (cloud?.email ?? "") : undefined;
-  const cloudToken = cloud?.token;
+  const binding = import.meta.env.MODE === "device" ? weightCacheBinding(accountId) : undefined;
+  const cloudToken = cloud?.accountId === accountId ? cloud.token : undefined;
   const journal = useMemo(() => {
-    void cloudToken;
-    return new BodyweightJournal(accountId, timeZone, weightClient(), binding);
+    // A cached email selects the same outbox in airplane mode, but never authorizes a request.
+    const client = binding === undefined || cloudToken ? weightClient() : {
+      async request(): Promise<never> { throw new Error("Журнал веса ждёт подключения к облаку"); },
+    };
+    return new BodyweightJournal(accountId, timeZone, client, binding);
   }, [accountId, timeZone, binding, cloudToken]);
   useEffect(() => {
     const changed = () =>
       setCloud(import.meta.env.MODE === "device" ? cloudState() : null);
     window.addEventListener("tyaga:cloud", changed);
+    changed();
     return () => window.removeEventListener("tyaga:cloud", changed);
   }, []);
   useEffect(() => {
     const sync = () => {
       if (
         document.visibilityState === "visible" &&
-        (import.meta.env.MODE !== "device" || cloudState())
+        (import.meta.env.MODE !== "device" || cloudState()?.accountId === accountId)
       )
         void journal.sync();
     };
@@ -58,6 +61,6 @@ export function BodyweightProvider({
       window.removeEventListener("tyaga:synced", sync);
       document.removeEventListener("visibilitychange", sync);
     };
-  }, [journal]);
+  }, [accountId, journal]);
   return <BodyweightContext.Provider value={journal}>{children}</BodyweightContext.Provider>;
 }

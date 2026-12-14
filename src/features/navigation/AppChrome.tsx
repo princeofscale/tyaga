@@ -1,19 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef } from "react";
+import { useNow } from "../../lib/useNow";
 import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import {
-  BarChart3,
-  CalendarDays,
   Check,
   ChevronRight,
-  Dumbbell,
-  History,
-  House,
   Pill,
   LayoutGrid,
+  RotateCcw,
   TriangleAlert,
-  Users,
   X,
 } from "lucide-react";
+import { browserTabs, deviceJournal, deviceSections, deviceTabs } from "./journalNavigation";
 import type { AccountProfile } from "../../lib/account";
 import { elapsedMs, type Draft } from "../../lib/draft";
 import { BackdatedWorkout } from "../../domain/BackdatedWorkout";
@@ -38,32 +35,10 @@ function Wordmark() {
   </>;
 }
 
-const NAV = [
-  { id: "overview", label: "Сегодня", icon: House },
-  { id: "history", label: "История", icon: History },
-  { id: "progress", label: "Прогресс", icon: BarChart3 },
-  { id: "programs", label: "Программы", icon: CalendarDays },
-  { id: "library", label: "Упражнения", icon: Dumbbell },
-  { id: "friends", label: "Друзья", icon: Users },
-] as const;
-
 function ResumePillClock({ draft, timeZone }: { draft: Draft; timeZone?: string }) {
-  const [now, setNow] = useState(() => Date.now());
   const manual = BackdatedWorkout.manualDuration(draft, timeZone);
   const running = !manual && draft.clock.runningSince !== null;
-  useEffect(() => {
-    if (!running) return;
-    const tick = () => setNow(Date.now());
-    const id = setInterval(tick, 1000);
-    const onVis = () => {
-      if (document.visibilityState === "visible") tick();
-    };
-    document.addEventListener("visibilitychange", onVis);
-    return () => {
-      clearInterval(id);
-      document.removeEventListener("visibilitychange", onVis);
-    };
-  }, [running]);
+  const now = useNow(running);
   if (manual) return <b>{BackdatedWorkout.durationText(draft)}</b>;
   const totalSec = Math.floor(elapsedMs(draft, now) / 1000);
   const h = Math.floor(totalSec / 3600);
@@ -83,14 +58,37 @@ export function AppSidebar({
   reduceMotion,
   onNavigate,
   onOpenTools,
+  onStartWorkout,
+  hasDraft,
+  workoutDisabled,
 }: {
   view: ProductView;
   reduceMotion: boolean | null;
   onNavigate: (v: ProductView) => void;
   onOpenTools: () => void;
+  onStartWorkout: () => void;
+  hasDraft?: boolean;
+  workoutDisabled?: boolean;
 }) {
+  const nav = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const bar = nav.current;
+    const shell = bar?.closest<HTMLElement>(".app-shell");
+    if (!deviceJournal || !bar || !shell || typeof ResizeObserver === "undefined") return;
+    // При крупном шрифте подписи переносятся. Нижний отступ нужен и странице, и таймеру.
+    const observer = new ResizeObserver(() => {
+      shell.style.setProperty("--device-nav-height", `${bar.offsetHeight}px`);
+    });
+    observer.observe(bar);
+    return () => {
+      observer.disconnect();
+      shell.style.removeProperty("--device-nav-height");
+    };
+  }, []);
+  const tabs = deviceJournal ? deviceTabs : browserTabs;
+  const active = deviceJournal && deviceSections.some((item) => item.id === view) ? "more" : view;
   return (
-    <m.aside className="sidebar" layoutRoot layoutScroll>
+    <m.aside className={deviceJournal ? "sidebar device-sidebar" : "sidebar"} layoutRoot layoutScroll>
       <a
         className="brand"
         href="#"
@@ -102,16 +100,23 @@ export function AppSidebar({
         <Wordmark />
       </a>
       <LayoutGroup id="journal-nav">
-        <m.nav aria-label="Основная навигация" layoutScroll>
-          {NAV.map((item) => (
+        <m.nav ref={nav} aria-label="Основная навигация" layoutScroll>
+          {tabs.map((item) => (
             <button
               type="button"
-              className={`nav-item ${view === item.id ? "active" : ""}`}
+              className={`nav-item${active === item.id ? " active" : ""}${item.id === "workout" ? " device-start" : ""}`}
               key={item.id}
-              onClick={() => onNavigate(item.id)}
-              aria-current={view === item.id ? "page" : undefined}
+              disabled={item.id === "workout" && workoutDisabled}
+              onClick={() => {
+                if (item.id === "workout") onStartWorkout();
+                else if (item.id === "more") onOpenTools();
+                else onNavigate(item.id);
+              }}
+              aria-current={active === item.id ? "page" : undefined}
+              aria-description={item.id === "workout" && hasDraft ? "Продолжить начатую тренировку" : undefined}
+              aria-haspopup={item.id === "more" ? "dialog" : undefined}
             >
-              {view === item.id && (
+              {active === item.id && (
                 <m.span
                   className="journal-tab-marker"
                   aria-hidden="true"
@@ -122,27 +127,31 @@ export function AppSidebar({
                   }}
                 />
               )}
-              <item.icon size={20} aria-hidden="true" />
+              {item.id === "workout" && hasDraft
+                ? <RotateCcw size={20} aria-hidden="true" />
+                : <item.icon size={20} aria-hidden="true" />}
               <span>{item.label}</span>
             </button>
           ))}
         </m.nav>
       </LayoutGroup>
-      <div className="sidebar-bottom">
-        <button
-          type="button"
-          className={`nav-item ${view === "supplements" ? "active" : ""}`}
-          aria-current={view === "supplements" ? "page" : undefined}
-          onClick={() => onNavigate("supplements")}
-        >
-          <Pill size={20} aria-hidden="true" />
-          <span>Добавки</span>
-        </button>
-        <button type="button" className="nav-item" onClick={onOpenTools}>
-          <LayoutGrid size={20} aria-hidden="true" />
-          <span>Ещё</span>
-        </button>
-      </div>
+      {!deviceJournal && (
+        <div className="sidebar-bottom">
+          <button
+            type="button"
+            className={`nav-item ${view === "supplements" ? "active" : ""}`}
+            aria-current={view === "supplements" ? "page" : undefined}
+            onClick={() => onNavigate("supplements")}
+          >
+            <Pill size={20} aria-hidden="true" />
+            <span>Добавки</span>
+          </button>
+          <button type="button" className="nav-item" onClick={onOpenTools}>
+            <LayoutGrid size={20} aria-hidden="true" />
+            <span>Ещё</span>
+          </button>
+        </div>
+      )}
     </m.aside>
   );
 }
@@ -173,14 +182,16 @@ export function AppTopbar({
           <Wordmark />
         </a>
         <div className="journal-topbar-actions">
-          <button
-            type="button"
-            className="button secondary journal-more"
-            aria-haspopup="dialog"
-            onClick={onOpenTools}
-          >
-            <LayoutGrid size={18} aria-hidden="true" /> Ещё
-          </button>
+          {!deviceJournal && (
+            <button
+              type="button"
+              className="button secondary journal-more"
+              aria-haspopup="dialog"
+              onClick={onOpenTools}
+            >
+              <LayoutGrid size={18} aria-hidden="true" /> Ещё
+            </button>
+          )}
           <button
             type="button"
             className="profile-button journal-profile"

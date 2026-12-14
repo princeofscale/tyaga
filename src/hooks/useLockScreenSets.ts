@@ -32,9 +32,9 @@ export function useLockScreenSets(input: Input) {
   useEffect(() => {
     if (!timer?.lockSetsSupported || !loaded || !owner) return;
     let live = true;
-    const current = () => live && !frozen.current && latest.current.owner && latest.current.accountId === accountId;
+    const current = () => live && !frozen.current && latest.current.owner && latest.current.loaded && latest.current.accountId === accountId;
     void enqueue(async () => {
-      if (!current()) return;
+      if (!current() || (draft && document.visibilityState === "hidden")) return;
       if (draft) {
         if (await receiveLockSets(restTimerService, accountId, commit, current, reject)) {
           // commitExternal triggers a render; only a plan built from that new draft may replace the native cursor.
@@ -43,16 +43,17 @@ export function useLockScreenSets(input: Input) {
         }
       }
       if (!current()) return;
-      const plan = draft && durable && timer.enabled && timer.permission && lockSetPreference.enabled(accountId)
-        ? LockScreenWorkout.plan(draft, accountId, options) : null;
-      if (draft && timer.enabled && timer.permission && lockSetPreference.enabled(accountId)) {
+      const canPublish = timer.enabled && (timer.notificationsAllowed ?? timer.permission) && timer.lockChannelEnabled !== false;
+      if (draft && lockSetPreference.enabled(accountId)) {
+        const plan = durable && canPublish
+          ? LockScreenWorkout.plan(draft, accountId, options) : null;
         // Empty steps revoke only the button, not the running rest after the final prepared set.
         const snapshot = plan ?? { accountId, workoutId: draft.workout.id, startedAt: draft.startedAt, expiresAt: Date.now(), steps: [] };
         // A tap may have arrived after getLockSetEvents. Native never overwrites an unacknowledged cursor.
         const { blocked } = await restTimerService.publishLockSets(snapshot);
         if (blocked && current()) refresh((n) => n + 1);
       } else {
-        await restTimerService.clearLockSets({ accountId, ...(draft ? { workoutId: draft.workout.id, startedAt: draft.startedAt } : {}) });
+        await restTimerService.clearLockSets({ accountId, ...(draft ? { workoutId: draft.workout.id, startedAt: draft.startedAt, keepRest: true } : {}) });
       }
       if (current()) setError("");
     }).catch((e) => { if (current()) setError(e instanceof Error ? e.message : "Не удалось обновить подход на экране блокировки"); });

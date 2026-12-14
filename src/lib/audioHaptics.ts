@@ -4,13 +4,20 @@
  */
 
 const STORAGE_KEY_MUTED = "tyaga_sound_muted";
+const VIBRATION_KEY = "tyaga_gym_vibration";
 
 export class AudioHapticsEngine {
   private muted = false;
+  private vibration = true;
+  private context: AudioContext | null = null;
 
   constructor() {
     try {
-      this.muted = typeof localStorage !== "undefined" && localStorage.getItem(STORAGE_KEY_MUTED) === "1";
+      if (typeof localStorage !== "undefined") {
+        this.muted = localStorage.getItem(STORAGE_KEY_MUTED) === "1";
+        const preference = localStorage.getItem(VIBRATION_KEY);
+        this.vibration = preference === null ? !this.muted : preference === "1";
+      }
     } catch {
       // Storage can be blocked; keep the in-memory default.
     }
@@ -31,6 +38,15 @@ export class AudioHapticsEngine {
     }
   }
 
+  public isVibrationEnabled(): boolean {
+    return this.vibration;
+  }
+
+  public setVibrationEnabled(enabled: boolean): void {
+    this.vibration = enabled;
+    try { localStorage.setItem(VIBRATION_KEY, enabled ? "1" : "0"); } catch { /* session only */ }
+  }
+
   public toggleMute(): boolean {
     this.setMuted(!this.muted);
     return this.muted;
@@ -41,7 +57,9 @@ export class AudioHapticsEngine {
     try {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof window.AudioContext }).webkitAudioContext;
       if (!AudioCtx) return null;
-      return new AudioCtx();
+      if (!this.context || this.context.state === "closed") this.context = new AudioCtx();
+      if (this.context.state === "suspended") void this.context.resume().catch(() => {});
+      return this.context;
     } catch {
       return null;
     }
@@ -77,7 +95,7 @@ export class AudioHapticsEngine {
   public playSetDone(): void {
     const ctx = this.getAudioContext();
     if (!ctx) {
-      this.vibrateLight();
+      this.vibrateSuccess();
       return;
     }
     try {
@@ -176,8 +194,8 @@ export class AudioHapticsEngine {
 
   public vibrateLight(): void {
     try {
-      if (typeof navigator !== "undefined" && navigator.vibrate) {
-        navigator.vibrate(35);
+      if (this.vibration && typeof navigator !== "undefined" && navigator.vibrate) {
+        navigator.vibrate(16);
       }
     } catch {
       // ignored
@@ -186,7 +204,7 @@ export class AudioHapticsEngine {
 
   public vibrateSuccess(): void {
     try {
-      if (typeof navigator !== "undefined" && navigator.vibrate) {
+      if (this.vibration && typeof navigator !== "undefined" && navigator.vibrate) {
         navigator.vibrate([40, 30, 60]);
       }
     } catch {
@@ -196,7 +214,7 @@ export class AudioHapticsEngine {
 
   public vibrateAlert(): void {
     try {
-      if (typeof navigator !== "undefined" && navigator.vibrate) {
+      if (this.vibration && typeof navigator !== "undefined" && navigator.vibrate) {
         navigator.vibrate([120, 80, 180]);
       }
     } catch {

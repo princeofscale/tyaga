@@ -8,16 +8,19 @@ type Props = {
   done: boolean;
   timed: boolean;
   weightStep: number;
+  repsStep: number;
   onShift: (field: MissingField, delta: number) => void;
   onRecord: (row: HTMLElement) => boolean;
 };
 
 /** A single editor. The accessory bar uses its real inputs and its normal validation/commit path. */
-export function GymSetFields({ children, done, timed, weightStep, onShift, onRecord }: Props) {
+export function GymSetFields({ children, done, timed, weightStep, repsStep, onShift, onRecord }: Props) {
   const [input, setInput] = useState<HTMLInputElement | null>(null);
   const strip = useRef<HTMLDivElement>(null);
   const field = input?.dataset.setField as MissingField | undefined;
-  const step = field === "weight" || field === "assistance" ? weightStep : field === "duration" ? 5 : field === "distance" ? 0.1 : 1;
+  const step = field === "weight" || field === "assistance" ? weightStep
+    : field === "duration" || field === "reps" ? repsStep
+    : field === "distance" ? 0.1 : 1;
 
   // Some WebViews resize the page for the IME; mobile browsers can resize only the visual viewport.
   useLayoutEffect(() => {

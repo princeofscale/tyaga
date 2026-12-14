@@ -22,6 +22,7 @@ export type LockScreenStep = {
 export type LockScreenPlan = {
   accountId: string; workoutId: string; startedAt: number; expiresAt: number; steps: LockScreenStep[];
 };
+export type LockCardOpen = Omit<LockScreenPlan, "steps"> & { id: string; step?: LockScreenStep };
 export type LockScreenCompletion = Pick<LockScreenPlan, "accountId" | "workoutId" | "startedAt"> & {
   id: string; completedAt: number; step: LockScreenStep;
 };
@@ -125,6 +126,26 @@ export class LockScreenWorkout {
     }
     return steps.length ? { accountId, workoutId: draft.workout.id, startedAt: draft.startedAt,
       expiresAt: draft.activity.at + windowMs, steps } : null;
+  }
+
+  /** The card opens a workout, never checks a row. A stale selection must not focus a recycled ID. */
+  static cardTarget(draft: Draft, accountId: string, open: LockCardOpen, now = Date.now()) {
+    if (!idValid(open.id) || open.accountId !== accountId || draft.workout.id !== open.workoutId || draft.startedAt !== open.startedAt ||
+        !this.live(draft, now) || draft.idleReview || !timeValid(open.expiresAt) || open.expiresAt <= now ||
+        open.expiresAt > now + windowMs || (draft.clock.runningSince === null && !draft.restored)) return null;
+    const flow = new WorkoutFlow(draft.workout.exercises);
+    if (new Set(flow.positions.map(p => p.set.id)).size !== flow.positions.length) return null;
+    const step = open.step;
+    let target: WorkoutSetPosition | undefined;
+    if (step) {
+      target = flow.positions.find(p => p.set.id === step.setId && p.entry.exerciseId === step.exerciseId);
+      if (!target || target.set.done || this.step(target, step.restSeconds, this.usesV2(draft.workout))?.signature !== step.signature) return null;
+    } else {
+      // The final prepared row can precede an unfilled one; focus it, not the finished set.
+      target = flow.positions.find(p => !p.set.done && p.set.id === draft.restFocus?.setId && p.entry.exerciseId === draft.restFocus.exerciseId)
+        ?? flow.positions.find(p => !p.set.done);
+    }
+    return { focus: target ? { exerciseId: target.entry.exerciseId, setId: target.set.id, id: open.id } : null };
   }
 
   /** A duplicate is consumed without touching timers. An incompatible/stale event never marks a replacement row. */

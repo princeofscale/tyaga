@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tyaga_widget_name">Тяга · Тренировка</string>
+    <string name="tyaga_widget_description">Сегодняшний план, возврат к тренировке и таймер отдыха</string>
+    <string name="tyaga_widget_today">ТЯГА · СЕГОДНЯ</string>
+    <string name="tyaga_widget_plan">Начать по плану</string>
+    <string name="tyaga_widget_open">Начать тренировку</string>
+    <string name="tyaga_widget_resume">Продолжить</string>
+    <string name="tyaga_widget_in_progress">Тренировка</string>
+    <string name="tyaga_widget_rest">ТЯГА · ОТДЫХ</string>
+    <string name="tyaga_widget_paused">Отдых на паузе</string>
+    <string name="tyaga_widget_edit">К черновику</string>
+    <string name="tyaga_shortcut_workout">Тренировка</string>
+    <string name="tyaga_shortcut_workout_long">Начать или продолжить</string>
+    <string name="tyaga_shortcut_weight">Вес тела</string>
+    <string name="tyaga_shortcut_progress">Прогресс</string>
+</resources>

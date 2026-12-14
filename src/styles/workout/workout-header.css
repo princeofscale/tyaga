@@ -1449,6 +1449,18 @@
     font-variant-numeric: tabular-nums;
     color: var(--muted);
   }
+  .workout-screen .workout-editor {
+    display: flex;
+    flex-direction: column;
+    gap: inherit;
+    min-inline-size: 0;
+  }
+  .workout-screen .workout-bar:has(.workout-more-menu) {
+    z-index: 40;
+  }
+  .workout-screen .workout-toast-region:empty {
+    display: none;
+  }
   .workout-screen .workout-toast-region {
     display: grid;
     width: 100%;

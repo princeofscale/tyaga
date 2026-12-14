@@ -30,8 +30,16 @@
     animation: none;
   }
   .rest-notify-strip {
-    width: min(100%, 38rem);
-    margin-inline: auto;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px;
+    background: var(--surface);
+    border-radius: 10px;
+  }
+  .workout-screen .rest-notify-strip > button {
+    min-inline-size: 48px;
+    min-block-size: 48px;
   }
   .rest-notify-cta {
     display: inline-flex;
@@ -251,6 +259,32 @@
       grid-column: 1 / -1;
       flex-wrap: wrap;
       justify-content: flex-end;
+    }
+  }
+  @container workout (max-width: 40rem) {
+    .workout-screen.is-gym-mode .workout-dock .workout-undo {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 6px;
+      padding: 4px 4px 4px 12px;
+    }
+    .workout-screen.is-gym-mode .workout-undo-actions {
+      grid-column: auto;
+    }
+    .workout-screen.is-gym-mode .workout-undo-icon,
+    .workout-screen.is-gym-mode .workout-undo-sub {
+      display: none;
+    }
+    .workout-screen.is-gym-mode .workout-undo-btn {
+      min-inline-size: 48px;
+      padding-inline: 8px;
+    }
+    .workout-screen.is-gym-mode .workout-undo-title {
+      font-size: 0.8125rem;
+    }
+  }
+  @container workout (max-width: 16rem) {
+    .workout-screen.is-gym-mode .workout-undo-btn span {
+      display: none;
     }
   }
   .workout-screen .readiness-label {

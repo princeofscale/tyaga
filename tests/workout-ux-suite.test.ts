@@ -220,9 +220,9 @@ test("WorkoutGym renders D and M badges and type switcher without breaking exist
   const html = renderToStaticMarkup(
     createElement(WorkoutGym, {
       flow,
-      selected: "d1",
+      current: flow.current("d1"),
       onSelect: () => {},
-      editor: () => createElement("div", null, "editor"),
+      editor: createElement("div", null, "editor"),
       onAddSet: () => {},
       onRemoveSet: () => {},
       onRemoveExercise: () => {},
