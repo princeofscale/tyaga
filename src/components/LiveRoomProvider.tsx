@@ -4,6 +4,7 @@ import { ApiError } from "../services/ApiClient";
 import { CLOUD_URL, cloudState } from "../device/cloudSync";
 import type { LiveRoom, LiveState } from "../lib/liveRoom";
 import { LiveRoomContext, type LiveRoomApiState } from "../lib/liveRoomContext";
+import { withRequestDeadline } from "../lib/requestDeadline";
 import { liveRoomApi } from "../services/LiveRoomApi";
 import "../styles/together.css";
 
@@ -90,7 +91,7 @@ export function LiveRoomProvider({ children }: { children: ReactNode }) {
     const mine = epoch.current;
     const startedAt = performance.now();
     try {
-      const reply = await liveRoomApi.current(AbortSignal.timeout(LIVE_REQUEST_TIMEOUT_MS));
+      const reply = await withRequestDeadline(LIVE_REQUEST_TIMEOUT_MS, (signal) => liveRoomApi.current(signal));
       if (epoch.current !== mine) return;
       setRoom(reply.room);
       pollOk();
@@ -133,7 +134,7 @@ export function LiveRoomProvider({ children }: { children: ReactNode }) {
       const startedAt = performance.now();
       lastPush.current = LivePushPolicy.mark(state, Date.now());
       try {
-        const reply = await liveRoomApi.push(state, AbortSignal.timeout(LIVE_REQUEST_TIMEOUT_MS));
+        const reply = await withRequestDeadline(LIVE_REQUEST_TIMEOUT_MS, (signal) => liveRoomApi.push(state, signal));
         if (epoch.current === mine) setRoom(reply.room);
         unsent.current = null;
         sendOk();

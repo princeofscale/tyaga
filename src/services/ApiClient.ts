@@ -1,4 +1,5 @@
 import type { Settings, Workout, Routine } from "../lib/types";
+import { withRequestDeadline } from "../lib/requestDeadline";
 export class ApiError extends Error {
   get deviceWriteFailed(): boolean {
     return this.status === 507 && this.data.code === "device_write_failed";
@@ -28,47 +29,47 @@ export class ApiClient {
     signal?: AbortSignal,
     extraHeaders?: Record<string, string>,
   ): Promise<T> {
-    const requestSignal = signal
-      ? AbortSignal.any([signal, AbortSignal.timeout(15000)])
-      : AbortSignal.timeout(15000);
-    let response: Response;
-    try {
-      const headers: Record<string, string> = {
-        ...(method === "GET" ? {} : { "Content-Type": "application/json" }),
-        ...(extraHeaders ?? {}),
+    return withRequestDeadline(15_000, async (requestSignal) => {
+      let response: Response;
+      try {
+        const headers: Record<string, string> = {
+          ...(method === "GET" ? {} : { "Content-Type": "application/json" }),
+          ...(extraHeaders ?? {}),
+        };
+        response = await this.transport(path, {
+          method,
+          signal: requestSignal,
+          headers,
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        throw new Error(
+          "Запрос не завершился. Введённые данные остаются в форме; можно повторить запрос.",
+          { cause: error },
+        );
+      }
+      let data: T & {
+        error?: string;
+        current?: Workout | null;
+        settings?: Settings;
       };
-      response = await this.transport(path, {
-        method,
-        signal: requestSignal,
-        headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-    } catch (error) {
-      if (signal?.aborted) throw error;
-      throw new Error(
-        "Запрос не завершился. Введённые данные остаются в форме; можно повторить запрос.",
-        { cause: error },
-      );
-    }
-    let data: T & {
-      error?: string;
-      current?: Workout | null;
-      settings?: Settings;
-    };
-    try {
-      data = await response.json();
-    } catch {
-      throw new Error("Сервис временно недоступен. Попробуй ещё раз.");
-    }
-    if (response.status === 401 && this.expireLocalSession && !path.startsWith("/api/auth/") && typeof window !== "undefined")
-      window.dispatchEvent(new Event("tyaga:auth-expired"));
-    if (!response.ok)
-      throw new ApiError(
-        data.error ?? "Не удалось выполнить запрос",
-        response.status,
-        data,
-      );
-    return data;
+      try {
+        data = await response.json();
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        throw new Error("Сервис временно недоступен. Попробуй ещё раз.", { cause: error });
+      }
+      if (response.status === 401 && this.expireLocalSession && !path.startsWith("/api/auth/") && typeof window !== "undefined")
+        window.dispatchEvent(new Event("tyaga:auth-expired"));
+      if (!response.ok)
+        throw new ApiError(
+          data.error ?? "Не удалось выполнить запрос",
+          response.status,
+          data,
+        );
+      return data;
+    }, signal);
   }
 }
 export const apiClient = new ApiClient();

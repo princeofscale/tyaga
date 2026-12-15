@@ -120,6 +120,8 @@ import {
 } from "./features/navigation/AppChrome";
 import type { AppModalId } from "./features/modals/AppModals";
 
+const onDevice = import.meta.env.MODE === "device";
+
 type AppProps = {
   account: AccountProfile;
   onAccountChange: (p: AccountProfile) => void;
@@ -358,9 +360,8 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
           product: productData,
         });
       } catch (e) {
-        if (e instanceof Error && e.name !== "AbortError") {
-          const copy =
-            e instanceof ApiError || signal?.aborted ? null : offlineSnapshot.data(account.id);
+        if (!signal?.aborted && e instanceof Error && e.name !== "AbortError") {
+          const copy = e instanceof ApiError ? null : offlineSnapshot.data(account.id);
           if (copy) {
             hasLoadedRef.current = true;
             exerciseCatalog.register([
@@ -375,7 +376,11 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
             setSettings({ ...copy.settings, timeZone: copy.settings.timeZone ?? account.timeZone ?? browserTimeZone() });
             setDemo(false);
             setOfflineData(true);
-          } else setLoadError(e.message);
+          } else {
+            setLoadError(onDevice && !(e instanceof ApiError)
+              ? "Не удалось загрузить журнал с телефона. Повтори загрузку. Не очищай данные приложения."
+              : e.message);
+          }
         }
       } finally {
         if (!signal?.aborted && !background) setLoading(false);
@@ -392,7 +397,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
   }, [load]);
 
   useEffect(() => {
-    if (!offlineData) return;
+    if (!offlineData || onDevice) return;
     const back = () => void load();
     window.addEventListener("online", back);
     return () => window.removeEventListener("online", back);
@@ -414,9 +419,9 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
   }, [flushMutations]);
 
   useEffect(() => {
-    if (loading || demo || offlineData) return;
+    if (loading || loadError || demo || offlineData) return;
     offlineSnapshot.saveData(account.id, { workouts: stored, settings, product });
-  }, [loading, demo, offlineData, stored, settings, product, account.id]);
+  }, [loading, loadError, demo, offlineData, stored, settings, product, account.id]);
 
   const [update, setUpdate] = useState<InstallableRelease | null>(null);
   const [dismissedUpdate, setDismissedUpdate] = useState<number | null>(null);
@@ -1117,6 +1122,10 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
           );
           return;
         }
+        if (onDevice) {
+          if (e instanceof ApiError) throw e;
+          throw new Error("Не удалось записать тренировку на телефоне. Черновик остался на месте; повтори сохранение.", { cause: e });
+        }
         const needSignIn = PendingWorkouts.needsSignIn(e);
         if ((PendingWorkouts.isRetryable(e) || needSignIn) && pending.enqueue(workout)) {
           if (!tabs.closeDraft()) {
@@ -1304,7 +1313,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
   };
 
   const { exportHistory, exportCsv, exportDraft, checkpoint } = useJournalExport({
-    autoBackupReady: !loading && !demo && !loadError && !importBusy,
+    autoBackupReady: !loading && !demo && !loadError && !offlineData && !importBusy,
     account,
     workouts,
     settings,
@@ -1484,13 +1493,17 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
               <div className="offline-banner" role="status">
                 <Info size={18} />
                 <span>
-                  Нет связи: показаны данные с этого устройства.
-                  {draft
-                    ? " Начатая тренировка хранится на устройстве; нажми «Завершить» — без связи она встанет в очередь и уйдёт сама."
-                    : ""}
+                  {onDevice ? "Не удалось загрузить журнал с телефона. Показана последняя сохранённая копия." : (
+                    <>
+                      Нет связи: показаны данные с этого устройства.
+                      {draft
+                        ? " Начатая тренировка хранится на устройстве; нажми «Завершить» — без связи она встанет в очередь и уйдёт сама."
+                        : ""}
+                    </>
+                  )}
                 </span>
                 <button className="text-button" onClick={() => void load()}>
-                  Обновить
+                  {onDevice ? "Повторить загрузку" : "Обновить"}
                 </button>
               </div>
             ) : null}
