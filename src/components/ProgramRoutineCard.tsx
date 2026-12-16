@@ -41,7 +41,7 @@ export default function ProgramRoutineCard({
   const laidLift =
     periodization &&
     LaidDupPlan.dayLiftExerciseId(periodization.day, periodization.substitutions, periodization.version);
-  const days = routine.days.length ? routine.days.map((day) => DAY_NAMES[day]).join(" · ") : "Без расписания";
+  const days = routine.eightDayCycle ? `День ${routine.eightDayCycle.day} из 8` : routine.days.length ? routine.days.map((day) => DAY_NAMES[day]).join(" · ") : "Без расписания";
   const [expanded, setExpanded] = useState(false);
   const remaining = routine.exercises.length - 4;
   return (

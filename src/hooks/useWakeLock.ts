@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 type WakeLockSentinelLike = {
   released?: boolean;
@@ -12,6 +12,57 @@ type NavigatorWithWakeLock = Navigator & {
   };
 };
 
+/** Own a single screen lock, even when the OS resumes a tab during an outstanding request. */
+export function startWakeLockSession(
+  page: EventTarget & { readonly visibilityState: DocumentVisibilityState },
+  request: () => Promise<WakeLockSentinelLike>,
+  setActive: (active: boolean) => void,
+) {
+  let sentinel: WakeLockSentinelLike | null = null;
+  let pending: Promise<WakeLockSentinelLike> | null = null;
+  const release = () => {
+    pending = null;
+    const current = sentinel;
+    sentinel = null;
+    setActive(false);
+    if (current && !current.released) void current.release().catch(() => {});
+  };
+  const acquire = async () => {
+    if (pending || (sentinel && !sentinel.released)) return;
+    let attempt: Promise<WakeLockSentinelLike> | null = null;
+    try {
+      attempt = pending = request();
+      const lock = await attempt;
+      if (pending !== attempt || page.visibilityState !== "visible" || lock.released) {
+        if (!lock.released) void lock.release().catch(() => {});
+        return;
+      }
+      sentinel = lock;
+      setActive(true);
+      lock.addEventListener?.("release", () => {
+        if (sentinel === lock) {
+          sentinel = null;
+          setActive(false);
+        }
+      });
+    } catch {
+      if (pending === attempt) setActive(false);
+    } finally {
+      if (pending === attempt) pending = null;
+    }
+  };
+  const onVisibility = () => {
+    if (page.visibilityState === "visible") void acquire();
+    else release();
+  };
+  page.addEventListener("visibilitychange", onVisibility);
+  onVisibility();
+  return () => {
+    page.removeEventListener("visibilitychange", onVisibility);
+    release();
+  };
+}
+
 /**
  * Опциональный Screen Wake Lock для активной тренировки в PWA:
  * не превращает страницу в фоновый сервис, но удерживает экран включённым,
@@ -22,55 +73,10 @@ export function useWakeLock(enabled: boolean) {
     typeof navigator !== "undefined" &&
     typeof (navigator as NavigatorWithWakeLock).wakeLock?.request === "function";
   const [active, setActive] = useState(false);
-  const sentinelRef = useRef<WakeLockSentinelLike | null>(null);
 
   useEffect(() => {
-    if (!supported || !enabled) {
-      const current = sentinelRef.current;
-      sentinelRef.current = null;
-      setActive(false);
-      if (current && !current.released) void current.release().catch(() => {});
-      return;
-    }
-
-    let cancelled = false;
-
-    const acquire = async () => {
-      if (cancelled || document.visibilityState !== "visible") return;
-      try {
-        const lock = await (navigator as NavigatorWithWakeLock).wakeLock!.request("screen");
-        if (cancelled) {
-          void lock.release().catch(() => {});
-          return;
-        }
-        sentinelRef.current = lock;
-        setActive(true);
-        lock.addEventListener?.("release", () => {
-          if (sentinelRef.current === lock) {
-            sentinelRef.current = null;
-            setActive(false);
-          }
-        });
-      } catch {
-        if (!cancelled) setActive(false);
-      }
-    };
-
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") void acquire();
-    };
-
-    void acquire();
-    document.addEventListener("visibilitychange", onVisibility);
-
-    return () => {
-      cancelled = true;
-      document.removeEventListener("visibilitychange", onVisibility);
-      const current = sentinelRef.current;
-      sentinelRef.current = null;
-      setActive(false);
-      if (current && !current.released) void current.release().catch(() => {});
-    };
+    if (!supported || !enabled) return;
+    return startWakeLockSession(document, () => navigator.wakeLock.request("screen"), setActive);
   }, [enabled, supported]);
 
   return { supported, active };

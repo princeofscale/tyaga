@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, m, useReducedMotion } from "motion/react";
 import { ArrowLeftRight, ArrowUpDown, ChevronDown, ShieldCheck, SlidersHorizontal } from "lucide-react";
+import { LAID_V2_MAIN_MATRIX, LAID_V2_WAVE_RIR } from "../domain/laidDupData";
 import { LaidDupPlan } from "../domain/LaidDupPlan";
 import { BiomechanicsEngine } from "../domain/BiomechanicsEngine";
 import { DAY_NAMES } from "../domain/TrainingProgram";
@@ -15,7 +16,7 @@ const SPRING_TAB = { type: "spring" as const, stiffness: 460, damping: 35 };
 
 const V3_WAVE_META: Record<1 | 2 | 3, { title: string; subtitle: string; range: string }> = {
   1: { title: "Накопление", subtitle: "Вход в 5-дневный гибрид и смена стимула H ↔ S (RIR 3 → 2)", range: "Недели 1–2" },
-  2: { title: "Интенсификация", subtitle: "Рост %ТМ на базе и пик гипертрофии с шлюзом LP (RIR 1,5 → 1)", range: "Недели 3–4" },
+  2: { title: "Интенсификация", subtitle: "Вес основных упражнений растёт, целевой запас уменьшается (RIR 1,5 → 1)", range: "Недели 3–4" },
   3: { title: "Реализация и разгрузка", subtitle: "Пиковая неделя 5 (rep-out +3) и активная разгрузка недели 6", range: "Недели 5–6" },
 };
 
@@ -80,7 +81,13 @@ export function LaidDupSchedule({
   }, []);
 
   const lifts = ["squat", "bench", "deadlift", "ohp"] as const;
+  const classic = first.version !== "v2" && first.version !== "v3";
   const waveMeta = first.version === "v3" ? V3_WAVE_META : LaidDupPlan.WAVE_META;
+  const explain = first.version === "v2"
+    ? "DUP v2 · Три волны по три рабочих недели. Веса считаются от тренировочного максимума (ТМ). В обычную неделю после тяжёлого подхода идут два или три откатных."
+    : first.version === "v3"
+      ? "DUP v3 · Пять тренировок в неделю. После тяжёлого подхода — два откатных. На шестой неделе снижаются веса и число подходов."
+      : EXPLAIN.join(" ");
   const visibleWeeks = useMemo(
     () =>
       Array.from({ length: totalWeeks }, (_, week) => week).filter((week) => {
@@ -100,13 +107,13 @@ export function LaidDupSchedule({
               : LaidDupPlan.weekLabel(position, { isDeload: isCurrentDeload, totalWeeks, version: first.version })}
             {LaidDupPlan.usesRollingWeek(first) ? " · плавающая неделя" : ""}
           </p>
-          <p className="laid-explain">{EXPLAIN.join(" ")}</p>
+          <p className="laid-explain">{explain}</p>
         </div>
 
         {position.finished ? (
           <div className="laid-suggest" role="status">
             <p>Цикл закончен — обнови максимумы и начни новый.</p>
-            <p className="tiny">{LaidDupPlan.DELOAD_NOTICE}</p>
+            {classic && <p className="tiny">{LaidDupPlan.DELOAD_NOTICE}</p>}
             <button type="button" className="button primary" onClick={onUpdate}>
               Начать новый цикл
             </button>
@@ -151,8 +158,8 @@ export function LaidDupSchedule({
           </ul>
           <p className="tiny laid-window">
             «История» — лучшая оценка 1ПМ (Эпли) {LaidDupPlan.windowText(LaidDupPlan.ESTIMATE_DAYS)}.{" "}
-            {LaidDupPlan.NOTICE}
-            {first.light ? " Облегчённый режим: вместо синглов — тройки, вместо двоек тяги — 4 × 4." : ""}
+            {classic ? LaidDupPlan.NOTICE : "Это ориентир, а не измеренный максимум и не назначение веса."}
+            {classic && first.light ? " Облегчённый режим: вместо синглов — тройки, вместо двоек тяги — 4 × 4." : ""}
           </p>
         </section>
 
@@ -235,9 +242,11 @@ export function LaidDupSchedule({
               transition={{ duration: 0.18 }}
             >
               <b>
-                {waveMeta[waveFilter].range} · {waveMeta[waveFilter].title}
+                Недели {visibleWeeks[0] + 1}–{visibleWeeks[visibleWeeks.length - 1] + 1} · {waveMeta[waveFilter].title}
               </b>
-              <span>{waveMeta[waveFilter].subtitle}</span>
+              <span>{first.version === "v2"
+                ? `Тяжёлые подходы в приседе и жимах: ${(["H", "M", "S"] as const).map(s => LaidDupPlan.pct(LAID_V2_MAIN_MATRIX[s][waveFilter - 1].heavyPct)).join(" / ")} % ТМ · RIR ${LAID_V2_WAVE_RIR[waveFilter].heavyLabel}`
+                : waveMeta[waveFilter].subtitle}</span>
             </m.div>
           ) : null}
         </AnimatePresence>
@@ -351,7 +360,7 @@ export function LaidDupSchedule({
                               />
                             </span>
                             <span className="laid-plan-line">{LaidDupPlan.line(plan)}</span>
-                            {waveAux ? <small className="laid-wave-aux">{waveAux} · RIR 1–2</small> : null}
+                            {waveAux ? <small className="laid-wave-aux">{waveAux} · {classic ? "RIR 1–2" : wGuide.auxRir}</small> : null}
                             <span className="laid-intensity-bar" aria-hidden="true">
                               <m.span
                                 className={`laid-intensity-fill reps-${plan.heavy.reps}`}
@@ -417,7 +426,7 @@ export function LaidDupSchedule({
                     <b>{sig.title}:</b> {sig.detail}
                   </li>
                 ))}
-                {AUDIT_POINTS.map((point) => (
+                {classic && AUDIT_POINTS.map((point) => (
                   <li key={point}>{point}</li>
                 ))}
               </ul>
@@ -429,8 +438,8 @@ export function LaidDupSchedule({
               const daySubs = subs ?? p.substitutions;
               const origMainId = LaidDupPlan.dayLiftExerciseId(day, undefined, first.version ?? p.version);
               const origMainName =
-                p.version === "v3"
-                  ? exerciseById(day === "legs2" ? "rdl" : origMainId)?.name ?? LaidDupPlan.ORIGINAL[day]
+                p.version === "v3" || p.version === "v2"
+                  ? exerciseById(day === "legs2" && p.version === "v3" ? "rdl" : origMainId)?.name ?? LaidDupPlan.ORIGINAL[day]
                   : LaidDupPlan.ORIGINAL[day];
               return (
                 <div key={r.id} className="laid-comp-day">

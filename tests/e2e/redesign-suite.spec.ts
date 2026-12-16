@@ -47,7 +47,7 @@ test("All redesigned screens work cleanly on desktop and mobile with zero overfl
   await page.screenshot({ path: "artifacts/redesign-check/progress-muscles-1280.png" });
 
   await page.getByRole("tab", { name: "Сила", exact: true }).click();
-  await expect(page.locator(".strength-telemetry")).toBeVisible();
+  await expect(page.locator(".strength-progress-card")).toBeVisible();
   await page.screenshot({ path: "artifacts/redesign-check/progress-strength-1280.png" });
 
   await page.getByRole("tab", { name: "Мышцы", exact: true }).click();

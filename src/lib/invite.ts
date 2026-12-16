@@ -18,6 +18,16 @@ function capture() {
 }
 capture();
 
+/** Код комнаты из ссылки без сброса — чтение чистое для повторных рендеров React. */
+export function peekRoomInvite(): string | null {
+  return pending;
+}
+
+/** Сбрасывает прочитанный код после монтирования приложения. */
+export function clearRoomInvite(): void {
+  pending = null;
+}
+
 /** Код комнаты из ссылки. Отдаётся ровно один раз. */
 export function takeRoomInvite(): string | null {
   const code = pending;

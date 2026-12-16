@@ -214,7 +214,7 @@ export function useLaidCycleActions({
       const upgraded = LaidDupPlan.upgradeCycleToV2(cycle, { minorMode });
       for (const r of upgraded) await onSave(r);
       setNotice(
-        "Цикл обновлён до «Умного DUP v2»: календарные волны (3+1+3), автоадаптация ТМ, −68 % на поясницу, икры/пресс/задняя дельта и разгрузка на 7-й неделе.",
+        "Цикл обновлён до «Умного DUP v2»: шесть тренировок в неделю, три волны и активная разгрузка.",
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось улучшить цикл");
@@ -234,7 +234,7 @@ export function useLaidCycleActions({
       const upgraded = LaidDupPlan.upgradeCycleToV3(cycle, freshStart);
       await replaceRoutinesBatch(cycle, upgraded);
       setNotice(
-        "Цикл обновлён до «DUP v3 · Hypertrophy Max»: 5 дней (PPL + Upper/Lower), 5+1 нед., 14 сетов груди, 8 сред. дельты и авторегуляция топ-сета.",
+        "Цикл обновлён до «DUP v3 · Hypertrophy Max»: пять тренировок в неделю, разгрузка на шестой неделе.",
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не удалось обновить цикл до DUP v3");
@@ -253,7 +253,11 @@ export function useLaidCycleActions({
       for (const r of updated) await onSave(r);
       setNotice(
         enable
-          ? `Неделя ${rawWeek + 1} переведена в разгрузку (55–65 %, половина подходов, RIR 3–4). Следующие волны сдвинулись автоматически.`
+          ? updated[0].periodization?.version === "v2"
+            ? `Неделя ${rawWeek + 1} — разгрузка. В базе с процентами — два подхода по 75 % ТМ.`
+            : updated[0].periodization?.version === "v3"
+              ? `Неделя ${rawWeek + 1} — разгрузка. План DUP v3 обновлён.`
+              : `Неделя ${rawWeek + 1} переведена в разгрузку (55–65 %, половина подходов, RIR 3–4). Следующие волны сдвинулись автоматически.`
           : `Разгрузка на неделе ${rawWeek + 1} отменена — возвращён обычный план волны.`,
       );
     } catch (e) {

@@ -1,0 +1,58 @@
+@layer screens {
+  .laid-start {
+    width: 100%;
+    min-width: 0;
+    display: grid;
+    gap: 4px;
+    grid-template-columns: minmax(0, 1fr);
+    font-variant-numeric: tabular-nums;
+    font-size: .8125rem;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+    color: var(--text-soft);
+  }
+  .laid-start p, .laid-start h5, .laid-start ul { margin: 0; }
+  .laid-start h5 { color: var(--text); font-size: .86rem; }
+  .laid-start-current, .laid-start-apply, .laid-start summary, .laid-start-body :is(section,li) > div {
+    display: flex;
+    gap: 3px 8px;
+    align-items: baseline;
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  .laid-start-current { padding-block: 2px 4px; }
+  .laid-start strong { color: var(--text); font-weight: 650; }
+  .laid-start-current strong { font-size: .95rem; }
+  .laid-start-current span, .laid-start li > span { color: var(--muted); font-size: .775rem; }
+  .laid-start .laid-start-apply, .laid-start summary {
+    align-items: center;
+    min-height: 44px;
+    text-align: left;
+    font: inherit;
+    cursor: pointer;
+    color: var(--text);
+  }
+  .laid-start .laid-start-apply {
+    background: color-mix(in srgb, var(--accent) 8%, var(--bg));
+    border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--line));
+    border-radius: 10px;
+    padding: 8px 10px;
+    font-weight: 600;
+  }
+  .laid-start .laid-start-apply:disabled { opacity: 1; cursor: default; background: none; border-color: var(--line); }
+  .laid-start b { color: var(--accent); }
+  .laid-start summary { list-style: none; font-weight: 600; flex-wrap: nowrap; }
+  .laid-start summary::-webkit-details-marker { display: none; }
+  .laid-start summary svg { flex: none; }
+  .laid-start details[open] svg { transform: rotate(180deg); }
+  .laid-start-body { display: grid; gap: 9px; padding-bottom: 10px; }
+  .laid-start-body section, .laid-start-body li { border-top: 1px solid var(--line); padding-top: 7px; }
+  .laid-start-body section > div { margin-top: 3px; }
+  .laid-start-body ul { padding: 0; list-style: none; display: grid; gap: 8px; }
+  .laid-field > select { max-width: 100%; min-width: 0; min-height: 44px; width: 100%; font-size: 1rem; }
+  @media (prefers-reduced-motion: no-preference) {
+    .laid-start summary svg { transition: transform .18s ease; }
+    .laid-start details[open] .laid-start-body { animation: laid-start-arrive .18s ease-out; }
+    @keyframes laid-start-arrive { from {opacity: 0; transform: translateY(-3px);} }
+  }
+}

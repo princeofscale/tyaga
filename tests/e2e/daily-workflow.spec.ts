@@ -99,6 +99,14 @@ async function fixture(page: Page, weights = weightFixture(), data = social()) {
       return json({ workout: { ...w, revision: 1 } });
     }
     if (path === "/api/friends" && method === "GET") return json(data);
+    if (path === "/api/friends/privacy" && method === "GET")
+      return json({
+        publicLink: true,
+        acceptRequests: true,
+        shareHistory: true,
+        sharePresence: true,
+        shareFocus: true,
+      });
     if (path === "/api/friends/status") {
       Object.assign(data.me, r.postDataJSON(), {
         activeUntil: NOW.getTime() + 7200000,

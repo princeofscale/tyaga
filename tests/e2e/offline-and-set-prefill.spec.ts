@@ -298,7 +298,9 @@ test.describe("R03-REQ04: запуск без сети после первого
     await expect(page.locator(".offline-banner")).not.toContainText("Завершить");
     await expect(page.locator(".offline-banner")).not.toContainText("сработает");
     await nav(page, "Программы").click();
-    await expect(page.getByRole("heading", { name: "Программы" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Программы", exact: true, level: 1 }),
+    ).toBeVisible();
     await nav(page, "История").click();
     await expect(page.locator(".session-item")).toHaveCount(1);
 

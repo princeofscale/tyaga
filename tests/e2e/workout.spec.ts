@@ -154,16 +154,17 @@ test("save/reload/edit/export/settings/repeat preserve the actual workout and ti
     .getByRole("button", { name: "Прогресс", exact: true })
     .click();
   await page.getByRole("tab", { name: "Мышцы", exact: true }).click();
-  await page.getByRole("button", { name: "20 мин", exact: true }).click();
-  await expect(page.locator(".plan-item")).not.toHaveCount(0);
-  expect(await page.locator(".plan-item").count()).toBeLessThanOrEqual(2);
+  await page.getByRole("tab", { name: "Мало / пусто", exact: true }).click();
+  await expect(page.locator(".mv-row-card")).not.toHaveCount(0);
+  await expect(page.locator(".mv-row-card").first()).toBeVisible();
   await page.screenshot({ path: "artifacts/planner-v2.png", fullPage: true });
   await startBench(page, "[E2E] Журнал");
   const metadata = page.getByRole("button", { name: "Дата, длительность и заметки", exact: true });
   const fields = page.getByRole("group", { name: "Дата и длительность записи", exact: true });
-  const duration = fields.getByLabel("Длительность тренировки, минуты", { exact: true });
+  const notes = fields.getByLabel("Заметки", { exact: true });
   await metadata.click();
-  await duration.fill("42");
+  await expect(fields.locator(".workout-auto-duration")).toContainText("Авто");
+  await notes.fill("Локти под грифом");
   const rest = await page.locator(".rest-digits").textContent();
   await page.reload();
   await page
@@ -173,7 +174,7 @@ test("save/reload/edit/export/settings/repeat preserve the actual workout and ti
     page.getByLabel("Жим штанги лёжа, подход 1, вес", { exact: true }),
   ).toHaveValue("70");
   await metadata.click();
-  await expect(duration).toHaveValue("42");
+  await expect(notes).toHaveValue("Локти под грифом");
   expect(await page.locator(".rest-digits").textContent()).not.toBe("00:00");
   expect(rest).not.toBe("00:00");
   await page.screenshot({ path: "artifacts/workout-v2.png", fullPage: true });
@@ -203,7 +204,8 @@ test("save/reload/edit/export/settings/repeat preserve the actual workout and ti
   ).toBeVisible();
   let data = await (await request.get("/api/data")).json();
   expect(data.workouts[0].exercises[0].sets[0].weight).toBe(75);
-  expect(data.workouts[0].duration).toBe(42);
+  expect(data.workouts[0].notes).toBe("Локти под грифом");
+  expect(data.workouts[0].duration).toBeGreaterThanOrEqual(0);
   const downloadPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: "Экспорт JSON", exact: true }).click();
   const download = await downloadPromise;
@@ -406,7 +408,7 @@ test("dumbbells, explicit sides and assistance keep distinct input rules", async
   }
   await expect(page.getByLabel("Тренажёр / блок", { exact: true })).toHaveCount(0);
   await expect(page.getByLabel("Выполненные стороны")).toHaveAttribute("data-value", "both");
-  await expect(page.locator(".session-summary-stats")).toContainText("800");
+  await expect(page.locator(".hud-tonnage-inline")).toContainText("800");
   await page
     .getByRole("button", { name: "Завершить тренировку", exact: true })
     .click();
@@ -510,7 +512,8 @@ test("mobile layout, detailed muscle sources and 200% text stay usable", async (
     .click();
   await page.getByLabel("Поиск упражнений").fill("Махи гантелями");
   await page
-    .getByRole("button", { name: "Техника и мышцы", exact: true })
+    .getByRole("button", { name: /^Техника и мышцы: Махи гантелями/ })
+    .first()
     .click();
   await expect(
     page.getByText("Средняя дельтовидная", { exact: true }),
@@ -557,11 +560,11 @@ test("anatomy atlas supports mouse, keyboard, mobile and enlarged text", async (
   );
   const chest = page.getByRole("button", { name: /^Грудные: / });
   await chest.locator("path").first().click();
-  await expect(page.locator(".anatomy-selection h2")).toHaveText("Грудные");
+  await expect(page.locator(".anat-hero h2")).toHaveText("Середина груди");
   const back = page.getByRole("button", { name: /^Широчайшие и верх спины: / });
   await back.focus();
   await page.keyboard.press("Enter");
-  await expect(page.locator(".anatomy-selection h2")).toHaveText(
+  await expect(page.locator(".anat-hero h2")).toHaveText(
     "Широчайшие и верх спины",
   );
   await page.getByRole("button", { name: "Спереди", exact: true }).click();
@@ -622,7 +625,7 @@ test("wger browse, attribution and recording survive reload and edit", async ({
   await expect(page.locator(".catalog-loading")).toHaveCount(0);
   await page.screenshot({ path: "artifacts/wger-v3.png", fullPage: true });
   const card = page
-    .locator(".exlib-card")
+    .locator('.exlib-card[data-exercise-id^="wger:"]')
     .filter({ has: page.locator(".exlib-icon-btn.is-primary:not([disabled])") })
     .first();
   const name = (await card.locator(".exlib-card-title-btn").textContent())!;

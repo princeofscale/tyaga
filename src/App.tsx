@@ -52,7 +52,7 @@ import { useRestNotifications } from "./hooks/useRestNotifications";
 import { useTrainingTools } from "./lib/webmcp";
 import { offlineSnapshot } from "./lib/offlineSnapshot";
 import { OfflineMutationQueue } from "./lib/offlineMutationQueue";
-import { takeRoomInvite } from "./lib/invite";
+import { clearRoomInvite, peekRoomInvite } from "./lib/invite";
 import { LiveFinished } from "./lib/liveFinished";
 import { quantity } from "./lib/quantity";
 import {
@@ -132,7 +132,10 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
   const weights = useBodyweight();
   const draftKey = `tyaga-draft-account:${account.id}`;
   const live = useLiveRoom();
-  const [roomInvite, setRoomInvite] = useState<string | null>(() => takeRoomInvite());
+  const [roomInvite, setRoomInvite] = useState<string | null>(() => peekRoomInvite());
+  useEffect(() => {
+    clearRoomInvite();
+  }, []);
   const [athleteId, setAthleteId] = useState(() => profileId(location.pathname));
   const [view, setView] = useState<ProductView>(() =>
     athleteId ? "profile" :
@@ -549,6 +552,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
       // которые приложение применит само (иначе автопересчёт молча занижал бы результат)
       const v2Paused = v2Frozen || workingP.version === "v2" && workingP.autoEscalate !== true;
       const next: LaidAutoUpdate | null = v2Paused ? null : LaidDupPlan.autoMaxes(workingP, workouts, today, {
+        automatic: true,
         minorMode: settings.minorMode,
         energyStatus,
         accountId: account.id,
@@ -1078,7 +1082,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     }
     const { workout: performed, removed } = new WorkoutSession(draft.workout).withoutUnperformed();
     const isBackdated = BackdatedWorkout.isBackdated(draft, settings.timeZone);
-    const autoDuration = draft.editing
+    const duration = draft.editing || draft.manualDuration
       ? draft.workout.duration
       : isBackdated
         ? Math.max(
@@ -1093,7 +1097,8 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
             ),
           )
         : Math.max(1, Math.round(elapsedMs(draft) / 60000));
-    const workout = new WorkoutSession(performed).completedWithDuration(autoDuration);
+    const workout = new WorkoutSession(performed).completedWithDuration(duration);
+    const queuedBeforeSave = pending.queue.list().find((item) => item.workout.id === workout.id);
     try {
       let result: { workout: Workout };
       try {
@@ -1125,7 +1130,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
       }
       const savedWhileEditing = stillEditing() && tabs.closeDraft();
       if (savedWhileEditing) {
-        pending.queue.remove(workout.id);
+        if (queuedBeforeSave) pending.queue.remove(workout.id, queuedBeforeSave);
         pending.sync();
       }
       setWorkouts((ws) =>
@@ -1215,7 +1220,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     if (!deleteId || saving) return;
     if (pending.ids.has(deleteId)) {
       const observed = pending.items.find((i) => i.workout.id === deleteId)!;
-      const result = pending.queue.remove(deleteId, observed.queuedAt);
+      const result = pending.queue.remove(deleteId, observed);
       if (result === "failed") { warn("Не удалось удалить запись из очереди на устройстве."); return; }
       pending.sync();
       setDeleteId(null);

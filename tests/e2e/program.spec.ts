@@ -57,6 +57,8 @@ test("программа v2 добавляется из шаблона и пок
     .click();
   await expect(page.getByText("Программа v2 · 5 дней")).toBeVisible();
   await page.getByText("Программа v2 · 5 дней").click();
+  await page.getByRole("dialog", { name: /Установить «Программа v2/ })
+    .getByRole("button", { name: "Добавить к текущим", exact: true }).click();
 
   for (const name of [
     "Верх: грудь, спина, трапеция",

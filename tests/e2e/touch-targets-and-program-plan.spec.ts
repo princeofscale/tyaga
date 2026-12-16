@@ -308,7 +308,7 @@ test("R07-REQ04: обычная сегодняшняя тренировка — 
   const fields = page.getByRole("group", { name: "Дата и длительность записи", exact: true });
   await expect(fields).toBeHidden();
   await metadata.click();
-  await expect(fields.getByLabel("Длительность тренировки, минуты", { exact: true })).toBeVisible();
+  await expect(fields.getByRole("status")).toContainText(/Длительность.*Авто.*Идёт таймер/);
   const notes = fields.getByLabel("Заметки", { exact: true });
   await notes.fill("Пауза на груди");
   await metadata.click();

@@ -191,7 +191,8 @@ test("R06-REQ03: станция добавляется по одному наз�
     puts.push(body);
     await route.fulfill({ contentType: "application/json", body: JSON.stringify({ machine: { ...body, revision: (body.revision ?? 0) + 1 } }) });
   });
-  await openTool(page, "Мои тренажёры");
+  await openTool(page, "Мои цели");
+  await page.getByRole("dialog").getByRole("button", { name: /Мои тренажёры/ }).click();
   await page.getByLabel("Название станции", { exact: true }).fill("Жим ногами у окна");
   // На экране — название и зал; остальное в «Подробностях», поле «Модель» не мешает.
   await expect(page.getByLabel("Модель тренажёра", { exact: true })).toBeHidden();

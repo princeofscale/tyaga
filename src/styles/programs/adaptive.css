@@ -1,0 +1,65 @@
+@layer screens {
+  .adaptive-picker {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+  .adaptive-picker p, .adaptive-picker small {
+    display: block;
+    margin: 0;
+    font-weight: 450;
+    font-size: .9rem;
+    color: var(--muted);
+  }
+  .adaptive-picker b + p { margin-block-start: 4px; }
+  .adaptive-switch {
+    display: flex;
+    flex-wrap: wrap;
+    background: var(--bg);
+    border-radius: 12px;
+    gap: 4px;
+    padding: 4px;
+  }
+  .adaptive-switch button {
+    flex: 1 0 auto;
+    background: transparent;
+    color: var(--muted);
+    border: 0;
+    font-weight: 650;
+    min-height: 44px;
+    padding: 6px;
+    border-radius: 9px;
+  }
+  .adaptive-switch button[aria-pressed=true] { color: var(--accent-hover); background: var(--surface-2); }
+  .adaptive-picker label { display: flex; align-items: center; gap: 10px; min-height: 44px; flex-wrap: wrap; cursor: pointer; }
+  .adaptive-picker input[type=checkbox] { width: 22px; height: 22px; min-height: 0; margin: 0; accent-color: var(--accent); }
+  .adaptive-picker input[type=date] { min-width: 0; max-width: 100%; }
+  .adaptive-days { font-variant-numeric: tabular-nums; }
+  .adaptive-days > * { border-top: 1px solid var(--line); }
+  .adaptive-days summary, .adaptive-days > p {
+    display: grid;
+    grid-template-columns: 1.75rem minmax(0, 1fr) auto auto;
+    align-items: center;
+    min-height: 48px;
+    gap: 6px;
+  }
+  .adaptive-days > p { grid-template-columns: 1.75rem minmax(0, 1fr); min-height: 36px; }
+  .adaptive-days summary { cursor: pointer; list-style: none; }
+  .adaptive-days summary::-webkit-details-marker { display: none; }
+  .adaptive-days summary > span, .adaptive-days strong { color: var(--accent-hover); font-size: .87rem; }
+  .adaptive-days details[open] svg { transform: rotate(90deg); }
+  .adaptive-days details > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    font-size: .9rem;
+    padding: 8px;
+    background: var(--bg);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .adaptive-days svg { transition: transform .18s ease; }
+    .adaptive-switch button { transition: color .18s ease, background-color .18s ease; }
+  }
+}

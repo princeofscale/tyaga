@@ -32,6 +32,7 @@ import LaidDupModal from "./LaidDupModal";
 import { LaidDupCard, LaidDupSchedule, LaidSubstitutionsModal, LaidWeekScheduleModal } from "./LaidDupPanel";
 import ScheduleOccurrenceModal from "./ScheduleOccurrenceModal";
 import ProgramRoutineCard from "./ProgramRoutineCard";
+import AdaptiveTemplatesModal from "./AdaptiveTemplatesModal";
 import ProgramWeek from "./ProgramWeek";
 import "../styles/programs.css";
 
@@ -70,6 +71,7 @@ export default function ProgramsScreen(props: Props) {
     id: Parameters<typeof TrainingProgram.starter>[0] | "v2";
     name: string;
   } | null>(null);
+  const [adaptive, setAdaptive] = useState(false);
   const [picker, setPicker] = useState(false);
   /** R10: окно Лейда (создать / обновить максимумы / новый цикл), расписание на 9 недель и настройка дней недели; цикл — по общему cycleId. */
   const [laid, setLaid] = useState<{
@@ -215,6 +217,7 @@ export default function ProgramsScreen(props: Props) {
               exercises: copied,
               periodization: undefined,
               occurrenceOverrides: undefined,
+              eightDayCycle: undefined,
               id: crypto.randomUUID(),
               revision: 0,
               name: (editor.name + " (копия)").slice(0, 120),
@@ -518,7 +521,7 @@ export default function ProgramsScreen(props: Props) {
               energyStatus={liveEnergyStatus}
               manualDeload={!!props.deload && props.deload.until >= today}
               onRewindStart={(newStart, targetWeek) => void rewindLaidCycleStart(cycle, newStart, targetWeek)}
-              onApplyTmUpdates={(updates) => void applyTmAutoreg(cycle, updates)}
+              onApplyTmUpdates={props.minorMode && plan.version === "v2" ? undefined : (updates) => void applyTmAutoreg(cycle, updates)}
               onDeleteCycle={() => {
                 setError("");
                 setDeletingGroup({
@@ -555,6 +558,7 @@ export default function ProgramsScreen(props: Props) {
                         ...r,
                         periodization: undefined,
                         occurrenceOverrides: undefined,
+                        eightDayCycle: undefined,
                         id: crypto.randomUUID(),
                         revision: 0,
                         name: (r.name + " (копия)").slice(0, 120),
@@ -597,6 +601,7 @@ export default function ProgramsScreen(props: Props) {
                               : r.exercises,
                             periodization: undefined,
                             occurrenceOverrides: undefined,
+                            eightDayCycle: undefined,
                             id: crypto.randomUUID(),
                             revision: 0,
                             name: (r.name + " (копия)").slice(0, 120),
@@ -642,7 +647,7 @@ export default function ProgramsScreen(props: Props) {
             { id: "split", name: "Верх / низ", note: "Две программы · 4 дня" },
             { id: "ppl", name: "Жимы / тяги / ноги", note: "Три программы · 3 дня" },
             { id: "strength", name: "База 5 × 5", note: "Три движения · 3 дня" },
-            { id: "laid-v3", name: "Hypertrophy Max · DUP v3 (5 дней)", note: "Дэвид Лейд v3 · 5+1 нед. · 14 грудь / 8 сред. дельты" },
+            { id: "laid-v3", name: "Hypertrophy Max · DUP v3 (5 дней)", note: "Дэвид Лейд v3 · 5 недель работы и разгрузочная неделя" },
             { id: "laid", name: "Дэвид Лейд · DUP · 9 недель · 6 дней", note: laidCycles.length ? "Настроить цикл" : "Веса от 1ПМ" },
             { id: "v2", name: "Программа v2 · 5 дней", note: hasCycle ? "Добавить недостающие дни" : "Разгрузка каждую пятую неделю" },
           ] as const).map((template) => (
@@ -671,8 +676,23 @@ export default function ProgramsScreen(props: Props) {
               {template.id === "laid" || template.id === "laid-v3" ? <ChevronRight size={18} aria-hidden="true" /> : <Plus size={18} aria-hidden="true" />}
             </m.button>
           ))}
+          <m.button type="button" className="starter-card" disabled={busy}
+            whileTap={reduceMotion ? undefined : { scale: 0.985 }}
+            onClick={() => { setError(""); setNotice(""); setAdaptive(true); }}>
+            <span><b>Тяга · Adaptive</b><small>4 или 5 дней в неделю · 6 тренировок за 8 дней</small></span>
+            <ChevronRight size={18} aria-hidden="true" />
+          </m.button>
         </div>
       </section>
+      {adaptive && <AdaptiveTemplatesModal
+        today={today} routines={props.routines} onClose={() => setAdaptive(false)}
+        onAdd={async (days) => {
+          await replaceRoutinesBatch([], days);
+          setAdaptive(false);
+          setNotice(`Добавлено тренировок: ${days.length}. Сохранённые программы не изменились.`);
+          calendarHeading.current?.focus();
+        }}
+      />}
       {laid ? (
         <LaidDupModal
           key={`${laid.mode}-${laid.initialVersion ?? "default"}`}
@@ -911,7 +931,16 @@ export default function ProgramsScreen(props: Props) {
                   }
                 />
               </label>
-              <div>
+              {editor.historyScope === "routine" && <p className="tiny">Вес берётся только из прошлых запусков этого дня программы.</p>}
+              {editor.eightDayCycle ? (
+                <div>
+                  <p>День {editor.eightDayCycle.day} из 8 · начало цикла {dateLabel(editor.eightDayCycle.start, true)}</p>
+                  <p className="tiny">Переход на неделю сбросит разовые переносы этого дня после сохранения.</p>
+                  <button type="button" className="button secondary" onClick={() => setEditor({ ...editor, eightDayCycle: undefined, occurrenceOverrides: undefined })}>
+                    Перейти на дни недели
+                  </button>
+                </div>
+              ) : <div>
                 <p className="field-caption">Дни недели</p>
                 <div className="day-picker">
                   {DAY_NAMES.map((d, i) => (
@@ -933,7 +962,7 @@ export default function ProgramsScreen(props: Props) {
                     </button>
                   ))}
                 </div>
-              </div>
+              </div>}
               <div className="form-grid">
                 <label>
                   Отдых, секунды

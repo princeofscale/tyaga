@@ -576,7 +576,7 @@ test("DUP v2 quantization invariants fix M regression (55 kg), avoid failure on 
   });
 });
 
-test("DUP v2 autoMaxes blocks upward TM bumps in caloric deficit and rejects typo >65% outliers", () => {
+test("DUP v2 caps confirmed upward TM bumps in deficit, independent of limb length, and rejects typo >65% outliers", () => {
   const cycle = LaidDupPlan.routines({
     version: "v2",
     maxes: { squat: 100, bench: 80, deadlift: 120, ohp: 60 },
@@ -605,13 +605,14 @@ test("DUP v2 autoMaxes blocks upward TM bumps in caloric deficit and rejects typ
       sets: [{ weight: p1W2.heavy.weightKg, reps: p1W2.heavy.reps + 3, rir: 3 }],
     }),
   ];
-  assert.equal(
-    LaidDupPlan.tmAutoregSuggestions(push1.periodization!, easyBench, "2026-12-09", { energyStatus: "deficit" }).length,
-    0,
-  );
-  assert.ok(
-    LaidDupPlan.tmAutoregSuggestions(push1.periodization!, easyBench, "2026-12-09", { energyStatus: "optimal_surplus" }).length === 1,
-  );
+  const suggest = (deficit: boolean, longLevers: boolean) =>
+    LaidDupPlan.tmAutoregSuggestions(push1.periodization!, easyBench, "2026-12-09", {
+      energyStatus: deficit ? "deficit" : "optimal_surplus", longLevers,
+    });
+  assert.deepEqual(suggest(true, false).map(s => s.toMax), [81]);
+  assert.deepEqual(suggest(false, false).map(s => s.toMax), [82]);
+  assert.deepEqual(suggest(true, true), suggest(true, false));
+  assert.deepEqual(suggest(false, true), suggest(false, false));
 
   // Obvious typo weight (> +65% above planned heavy weight) must not corrupt TM
   const typoLog = [

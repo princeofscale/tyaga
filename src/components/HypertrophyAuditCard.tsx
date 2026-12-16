@@ -1,7 +1,8 @@
+import { calendarWeek, dateLabel, localDate, trailingWindow } from "../lib/calendar";
 import { useEffect, useMemo, useState } from "react";
-import { AlertCircle, ArrowRight, CheckCircle2, Layers, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowRight, ChevronDown, Layers, Sparkles } from "lucide-react";
 import {
-  REGION_META,
+  AUDITED_REGIONS,
   type AuditedHypertrophyRegion,
 } from "../domain/BiomechanicsCatalogV3";
 import { BiomechanicsProfileStore } from "../domain/BiomechanicsProfile";
@@ -9,6 +10,8 @@ import { HypertrophyAuditEngine } from "../domain/HypertrophyAuditEngine";
 import { JointGuardEngine, JointPainStore } from "../domain/JointGuardEngine";
 import { WeakLinkAnalyzer } from "../domain/WeakLinkAnalyzer";
 import { exerciseById, fmt, type Routine, type Workout } from "../lib/model";
+
+import RegionalVolumeList from "./RegionalVolumeList";
 
 type AuditSource = "week" | "program";
 
@@ -46,11 +49,6 @@ type Props = {
   onOpenExerciseDetail?: (exerciseId: string) => void;
 };
 
-/**
- * Карточка HypertrophyAuditEngine (Модуль B «Тяга v3»):
- * оценивает региональное покрытие 18 пучков, долю стимула в растянутой позиции (45–70%),
- * средний SFR (с учётом longLevers) и суставную безопасность JointGuardEngine.
- */
 export default function HypertrophyAuditCard({
   accountId,
   workouts,
@@ -84,25 +82,28 @@ export default function HypertrophyAuditCard({
     [workouts, timeZone, bodyMassKg, profile.longLevers],
   );
 
+  const day = today ?? localDate(new Date(), timeZone);
   const report = useMemo(() => {
     const engine = new HypertrophyAuditEngine(new JointGuardEngine());
     if (source === "program" && hasRoutines) {
       return engine.auditRoutines(routines, {
+        weekFrom: calendarWeek(day).from,
         longLevers: profile.longLevers,
         painLogs,
         weakLinks: { priorityRegions },
       });
     }
     return engine.auditWorkouts(workouts, {
-      today,
+      today: day,
       timeZone,
       longLevers: profile.longLevers,
       painLogs,
       weakLinks: { priorityRegions },
     });
-  }, [source, hasRoutines, routines, workouts, today, timeZone, profile.longLevers, painLogs, priorityRegions]);
+  }, [source, hasRoutines, routines, workouts, day, timeZone, profile.longLevers, painLogs, priorityRegions]);
 
   const effectiveSource = source === "program" && !hasRoutines ? "week" : source;
+  const range = effectiveSource === "week" ? trailingWindow(day, 7) : calendarWeek(day);
   const scoreTone =
     report.totalScore >= 85
       ? "is-good"
@@ -114,11 +115,8 @@ export default function HypertrophyAuditCard({
     <section className="tel-card ha-card" aria-label="Аудит гипертрофии">
       <div className="ha-head">
         <div className="ha-title-group">
-          <span className="tel-eyebrow-pill">
-            <Layers size={14} aria-hidden="true" />
-            Регионы мышц и эффективность
-          </span>
-          <h2>Аудит гипертрофии</h2>
+          <h2>Подходы по мышцам</h2>
+          <span className="tiny">{effectiveSource === "week" ? "Выполнено" : "По календарю"} · {dateLabel(range.from)} — {dateLabel(range.through)}</span>
         </div>
 
         <div className="ha-head-right">
@@ -151,21 +149,22 @@ export default function HypertrophyAuditCard({
         </div>
       </div>
 
-      {report.totalSets === 0 ? (
+      {effectiveSource === "program" && <p className="tiny">План на текущую неделю с учётом переносов и пропусков, до корректировок нагрузки.</p>}
+      {!report.totalSets && !report.unmapped.length ? (
         <div className="ha-empty">
           <Layers size={18} aria-hidden="true" />
-          <span>
-            {effectiveSource === "week"
-              ? "За последние 7 дней нет завершённых рабочих подходов. Запиши тренировку или переключись на «План»."
-              : "Добавь упражнения в программу — аудит проверит покрытие 18 регионов и нагрузку на суставы."}
-          </span>
+          <span>{effectiveSource === "week"
+            ? "За последние 7 дней нет завершённых рабочих подходов."
+            : "На эту неделю не запланированы рабочие подходы. Проверь дни в календаре."}</span>
         </div>
-      ) : (
-        <>
-          {/* Главная полоса: общий балл + 4 субиндекса */}
+      ) : <RegionalVolumeList key={`volume:${effectiveSource}`} report={report} />}
+      {report.totalSets > 0 && (
+        <details className="ha-model" key={`model:${effectiveSource}`}>
+          <summary>Оценка по модели <ChevronDown size={16} aria-hidden="true" /></summary>
+          <p>Баллы не измеряют рост мышц, нагрузку на суставы или вероятность травмы. Ориентиры — не обязательные нормы.</p>
           <div className="ha-score-grid">
             <div className={`ha-total-box ${scoreTone}`}>
-              <span className="ha-total-label">Индекс качества</span>
+              <span className="ha-total-label">Балл модели</span>
               <strong className="ha-total-num">
                 {fmt(report.totalScore)}
                 <small>/100</small>
@@ -176,7 +175,7 @@ export default function HypertrophyAuditCard({
             <div className="ha-submetrics">
               <div className="ha-sub-row">
                 <div className="ha-sub-meta">
-                  <span>Покрытие 18 регионов</span>
+                  <span>Покрытие {AUDITED_REGIONS.length} зон</span>
                   <b>{fmt(report.regionalCoverageScore)}%</b>
                 </div>
                 <div className="ha-bar" aria-hidden="true">
@@ -186,27 +185,27 @@ export default function HypertrophyAuditCard({
 
               <div className="ha-sub-row">
                 <div className="ha-sub-meta">
-                  <span>Стимул в растяжении (цель 45–70%)</span>
+                  <span>Доля работы в растяжении по модели</span>
                   <b>{fmt(report.stretchStimulusShare)}%</b>
                 </div>
                 <div className="ha-bar" aria-hidden="true">
-                  <span style={{ width: `${Math.min(100, report.stretchMetricScore)}%` }} />
+                  <span style={{ width: `${Math.min(100, report.stretchStimulusShare)}%` }} />
                 </div>
               </div>
 
               <div className="ha-sub-row">
                 <div className="ha-sub-meta">
-                  <span>Эффективность стимула</span>
+                  <span>Стимул / усталость (SFR)</span>
                   <b>{fmt(report.averageSfr)} / 10</b>
                 </div>
                 <div className="ha-bar" aria-hidden="true">
-                  <span style={{ width: `${Math.min(100, report.sfrScore)}%` }} />
+                  <span style={{ width: `${Math.min(100, report.averageSfr * 10)}%` }} />
                 </div>
               </div>
 
               <div className="ha-sub-row">
                 <div className="ha-sub-meta">
-                  <span>Безопасность суставов</span>
+                  <span>Оценка переносимости по модели</span>
                   <b>{fmt(report.jointSafetyScore)}%</b>
                 </div>
                 <div className="ha-bar is-safety" aria-hidden="true">
@@ -216,42 +215,12 @@ export default function HypertrophyAuditCard({
             </div>
           </div>
 
-          {/* Слепые зоны */}
-          {report.blindSpots.length > 0 ? (
-            <div className="ha-blindspots">
-              <div className="ha-section-label">
-                <AlertCircle size={14} aria-hidden="true" />
-                <span>Слепые зоны ({report.blindSpots.length} из 18)</span>
-              </div>
-              <div className="ha-chip-wrap">
-                {report.blindSpots.slice(0, 8).map((bs) => (
-                  <span
-                    key={bs.region}
-                    className={`ha-bs-chip${bs.isWeakLinkPriority ? " is-priority" : ""}`}
-                    title={bs.isWeakLinkPriority ? "Приоритет от детектора слабых звеньев" : undefined}
-                  >
-                    {REGION_META[bs.region].label}
-                    <b>
-                      {fmt(bs.volume)}/{fmt(bs.threshold)}
-                    </b>
-                  </span>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <div className="ha-perfect-banner">
-              <CheckCircle2 size={16} aria-hidden="true" />
-              <span>Все 18 гипертрофических регионов закрыты выше порога MEV!</span>
-            </div>
+          {report.blindSpots.length > 0 && (
+            <p>Ниже ориентира: {report.blindSpots.length} из {AUDITED_REGIONS.length} зон. Необязательно добавлять подходы во все зоны.</p>
           )}
-
-          {/* Топ-3 безопасных улучшения */}
-          {report.recommendations.length > 0 ? (
+          {!report.unmapped.length && report.recommendations.length > 0 && (
             <div className="ha-recs">
-              <div className="ha-section-label">
-                <ShieldCheck size={14} aria-hidden="true" />
-                <span>Топ-{report.recommendations.length} безопасных улучшений</span>
-              </div>
+              <strong>Варианты для твоего плана</strong>
               <div className="ha-rec-list">
                 {report.recommendations.map((rec, idx) => {
                   const addName = exerciseById(rec.addExerciseId)?.name ?? rec.addExerciseId;
@@ -296,8 +265,8 @@ export default function HypertrophyAuditCard({
                 })}
               </div>
             </div>
-          ) : null}
-        </>
+          )}
+        </details>
       )}
     </section>
   );

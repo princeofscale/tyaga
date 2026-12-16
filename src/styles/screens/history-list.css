@@ -1,5 +1,17 @@
 
 @layer screens {
+  @media (max-width: 520px) {
+    .history-head h1 { flex: 1 1 160px; }
+    main .history-head h1 { font-size: 1.5rem; }
+    main .session-insights .celebration-hero { padding: 0; border: 0; background: none; }
+    main .session-insights .celebration-hero-copy h3 { font-size: 1rem; }
+    main .session-insights .celebration-hero-copy { flex-basis: calc(100% - 52px); }
+    main .session-insights .celebration-actions-group button { padding: 5px 8px; }
+    main .session-insights .warmup-volume { padding: 8px; margin-block: 4px; }
+    main .session-insights .warmup-volume p { margin-block: 4px 0; }
+  }
+  .history-head { flex-wrap: wrap; gap: 8px; }
+  #history-summary:not([hidden]) { display: grid; min-width: 0; gap: 12px; }
   .rp-bio-signal span {
       color: var(--ink-soft);
     }

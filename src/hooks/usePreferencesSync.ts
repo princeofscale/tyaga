@@ -24,33 +24,47 @@ export function usePreferencesSync(
 ): void {
   const onSyncedRef = useRef(onSynced);
   onSyncedRef.current = onSynced;
-  const lastJsonRef = useRef("");
-  const pullingRef = useRef(false);
-
   useEffect(() => {
     let active = true;
+    let applyingRemote = false;
+    let lastJson = JSON.stringify(UserPreferences.readLocal(accountId));
+    let pulling = false;
+    let pullAgain = false;
     const syncer = new PreferencesSync(accountId);
 
     const pullPrefs = async () => {
-      pullingRef.current = true;
+      if (pulling) {
+        pullAgain = true;
+        return;
+      }
+      pulling = true;
       try {
-        await syncer.pull();
-        if (!active) return;
-        const current = UserPreferences.readLocal(accountId);
-        lastJsonRef.current = JSON.stringify(current);
-        onSyncedRef.current(current);
+        do {
+          pullAgain = false;
+          await syncer.pull((apply) => {
+            applyingRemote = true;
+            try {
+              apply();
+            } finally {
+              applyingRemote = false;
+            }
+          });
+          if (!active) return;
+          const current = UserPreferences.readLocal(accountId);
+          lastJson = JSON.stringify(current);
+          onSyncedRef.current(current);
+        } while (pullAgain);
       } finally {
-        pullingRef.current = false;
+        pulling = false;
       }
     };
-    void pullPrefs();
 
     const onLocalPrefChange = () => {
-      if (pullingRef.current) return;
+      if (applyingRemote) return;
       const current = UserPreferences.readLocal(accountId);
       const serialized = JSON.stringify(current);
-      if (serialized === lastJsonRef.current) return;
-      lastJsonRef.current = serialized;
+      if (serialized === lastJson) return;
+      lastJson = serialized;
       onSyncedRef.current(current);
       void syncer.push(current);
     };
@@ -58,6 +72,7 @@ export function usePreferencesSync(
     for (const ev of PREFERENCE_EVENTS) window.addEventListener(ev, onLocalPrefChange);
     const onCloudDone = () => void pullPrefs();
     window.addEventListener("tyaga:cloud-sync-complete", onCloudDone);
+    void pullPrefs();
     return () => {
       active = false;
       for (const ev of PREFERENCE_EVENTS) window.removeEventListener(ev, onLocalPrefChange);

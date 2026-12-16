@@ -62,6 +62,7 @@ async function fixture(page: Page, options: { room?: LiveRoom | null; signedIn?:
           })
         : json({ accountId: profile.id, preferences: null, updatedAt: null });
     }
+    if (path === "/api/friends/status" && method === "PUT") return json({ ok: true });
     if (path === "/api/friends" && method === "GET") return json({ ...friends, serverTime: Date.now() });
     if (path === "/api/workouts" && method === "PUT") return json({ workout: { ...request.postDataJSON(), revision: 1 } });
     unexpected.push(`${method} ${path}`);

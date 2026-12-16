@@ -139,13 +139,80 @@
     margin: 0;
     overflow-wrap: anywhere;
   }
+  .laid-tm-review, .laid-tm-change {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+  }
+  .laid-tm-change {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+  .laid-tm-change summary {
+    position: relative;
+    list-style: none;
+    padding: 10px 34px 10px 11px;
+    cursor: pointer;
+    border-radius: inherit;
+  }
+  .laid-tm-change summary::-webkit-details-marker { display: none; }
+  .laid-tm-change summary:focus-visible { outline: 2px solid var(--accent); }
+  .laid-tm-change summary > span:first-child {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 2px 10px;
+    justify-content: space-between;
+  }
+  .laid-tm-change summary > svg {
+    position: absolute;
+    right: 9px;
+    top: calc(50% - 9px);
+    color: var(--text-soft);
+  }
+  .laid-tm-change[open] summary > svg { transform: rotate(180deg); }
+  @media (prefers-reduced-motion: no-preference) {
+    .laid-tm-change summary > svg { transition: transform 160ms ease-out; }
+  }
+  .laid-tm-change summary > span + span, .laid-tm-evidence {
+    color: var(--text-soft);
+    font-size: 0.8125rem;
+  }
+  .laid-tm-evidence { padding: 0 11px 11px; }
+  .laid-tm-evidence h5, .laid-tm-evidence strong { color: var(--text); }
+  .laid-tm-set {
+    border-top: 1px solid var(--line);
+    margin-top: 10px;
+    padding-top: 9px;
+  }
+  .laid-tm-set h5 { margin: 0 0 5px; font-size: inherit; }
+  .laid-tm-set dl {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 2px 10px;
+    margin: 0;
+  }
+  .laid-tm-set dd { margin: 0; text-align: right; text-wrap: pretty; }
+  .laid-tm-set + p, .laid-tm-evidence p + p, .laid-tm-set dl + p { margin-top: 8px; }
+  .laid-recovery-review ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+  }
+  .laid-suggest > .button {
+    flex: 0 0 auto;
+    text-wrap: balance;
+  }
   .laid-actions {
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
   }
+  .laid-actions .button { flex: 1 1 11rem; }
   .laid-actions .button, .laid-suggest .button {
-    flex: 1 1 11rem;
     min-height: 46px;
     white-space: normal;
     text-align: center;
@@ -1263,21 +1330,33 @@
     font-weight: 650;
   }
   .laid-volume-chips {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
     gap: 5px;
   }
   .laid-vol-chip {
-    display: inline-flex;
+    display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: 5px;
-    padding: 3px 8px;
+    gap: 2px 6px;
+    min-width: 0;
+    padding: 7px 9px;
     border-radius: 7px;
     border: 1px solid var(--line);
     background: var(--bg);
     font-size: 0.73rem;
     font-variant-numeric: tabular-nums;
     color: var(--text-soft);
+  }
+  .laid-vol-chip > span:first-child {
+    flex: 1;
+    min-width: 0;
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .laid-volume-counts {
+    flex-basis: 100%;
+    line-height: 1.4;
   }
   .laid-vol-chip b {
     font-family: var(--font-mono, inherit);

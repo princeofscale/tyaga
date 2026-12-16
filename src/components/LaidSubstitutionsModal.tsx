@@ -1,3 +1,4 @@
+import LaidVolumeChips from "./LaidVolumeChips";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeftRight, RotateCcw, Search, Sparkles, X } from "lucide-react";
 import {
@@ -296,7 +297,7 @@ export function LaidSubstitutionsModal({
                 type="button"
                 aria-pressed={isLongLeversActive}
                 className={`laid-filter-pill laid-preset-pill${isLongLeversActive ? " active" : ""}`}
-                title="Применить замены под длинные рычаги (эктоморф)"
+                title="Посмотреть варианты упражнений для длинных рычагов"
                 onClick={() => setSubs((prev) => LaidDupPlan.toggleLongLevers(prev, !isLongLeversActive))}
               >
                 <Sparkles size={13} aria-hidden="true" />
@@ -317,21 +318,7 @@ export function LaidSubstitutionsModal({
               {activeCount > 0 ? <span className="laid-custom-badge is-filled">Замен: {activeCount}</span> : null}
             </summary>
             <div className="laid-volume-chips-wrap">
-              <div className="laid-volume-chips">
-                {nextVolume.muscles.map((mItem) => {
-                  const prevSets = currentVolume.muscles.find((b) => b.id === mItem.id)?.sets ?? 0;
-                  const delta = Math.round((mItem.sets - prevSets) * 10) / 10;
-                  return (
-                    <span key={mItem.id} className={`laid-vol-chip${delta !== 0 ? " changed" : ""}`}>
-                      <span>{mItem.name}</span>
-                      <b>{LaidDupPlan.kg(mItem.sets)}</b>
-                      {delta !== 0 ? (
-                        <small>{delta > 0 ? `+${LaidDupPlan.kg(delta)}` : LaidDupPlan.kg(delta)}</small>
-                      ) : null}
-                    </span>
-                  );
-                })}
-              </div>
+              <LaidVolumeChips volume={nextVolume} baseline={currentVolume} />
             </div>
           </details>
 

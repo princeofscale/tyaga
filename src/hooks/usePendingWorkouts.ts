@@ -18,6 +18,7 @@ export function usePendingWorkouts(
   const [items, setItems] = useState<PendingItem[]>(() => queue.list());
   const sync = useCallback(() => setItems(queue.list()), [queue]);
   const busy = useRef(false);
+  const queuedHere = useRef(false);
   const callbacks = useRef({ onSent, notify });
   callbacks.current = { onSent, notify };
 
@@ -34,22 +35,35 @@ export function usePendingWorkouts(
     if (busy.current) return;
     busy.current = true;
     try {
-      const { sent, storageError } = await queue.send(
+      // Read storage *inside* the lock: another tab may already have sent this account’s queue.
+      const send = () => queue.send(
         async (workout) => (await api<{ workout: Workout }>("/api/workouts", "PUT", workout)).workout,
         (workout) => callbacks.current.onSent(workout), manual,
       );
+      const { sent, storageError } = navigator.locks
+        ? await navigator.locks.request(PendingWorkouts.key(accountId), send)
+        : await send();
       setStorageError(storageError);
       if (sent) callbacks.current.notify(sent === 1 ? "Тренировка отправлена" : `Отправлено тренировок: ${sent}`);
     } finally {
       busy.current = false;
       sync();
     }
-  }, [queue, sync]);
+  }, [accountId, queue, sync]);
 
   const count = items.filter((i) => !i.error && !i.conflict).length;
   useEffect(() => {
-    if (!count) return;
-    const retry = () => void flush();
+    if (!count) {
+      queuedHere.current = false;
+      return;
+    }
+    // Prefer the tab that just queued the workout. The rest can take over if it closed.
+    let fallback: number | undefined;
+    const retry = () => {
+      window.clearTimeout(fallback);
+      if (queuedHere.current) void flush();
+      else fallback = window.setTimeout(() => void flush(), 500);
+    };
     const visible = () => { if (!document.hidden) retry(); };
     window.addEventListener("online", retry);
     document.addEventListener("visibilitychange", visible);
@@ -58,11 +72,13 @@ export function usePendingWorkouts(
       window.removeEventListener("online", retry);
       document.removeEventListener("visibilitychange", visible);
       window.clearInterval(timer);
+      window.clearTimeout(fallback);
     };
   }, [count, flush]);
 
   const enqueue = useCallback((workout: Workout) => {
     const saved = queue.add(workout);
+    if (saved) queuedHere.current = true;
     sync();
     return saved;
   }, [queue, sync]);

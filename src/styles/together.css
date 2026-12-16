@@ -509,6 +509,10 @@
     }
   }
   @media (max-width: 420px) {
+    .workout-screen .workout-bar-title:has(.room-badge) > .workout-name-wrap {
+      font-size: clamp(1.25rem, 1rem + 1.4vw, 1.65rem);
+      line-height: 1.08;
+    }
     .room-code span {
       height: 52px;
       font-size: 1.6rem;

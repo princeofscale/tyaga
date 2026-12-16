@@ -179,3 +179,24 @@ test("native backup and local device sync retain adjustments and the workout occ
     second.raw.close();
   }
 });
+
+test("eight-day schedule and routine-scoped history survive backup, storage and sync", async () => {
+  const a = await database(), b = await database();
+  try {
+    const r: Routine = { ...routine(), eightDayCycle: { start: MON, day: 5 }, historyScope: "routine" };
+    await new BackupImportService(a.db, "origin").import({ kind: "routines", items: [r] });
+    const { docs } = await new SyncService(a.db, "origin").changes(0);
+    const device = new SyncService(b.db, "target");
+    assert.equal((await device.apply({ docs })).applied, 1);
+    const [copy] = (await new ProductRepository(b.db, "target").read()).routines;
+    assert.deepEqual(copy.eightDayCycle, r.eightDayCycle);
+    assert.equal(copy.historyScope, "routine");
+    assert.equal(TrainingCalendar.next([copy], FRI)?.date, addCalendarDays(FRI, 8));
+    const doc = docs.find(item => item.kind === "routine")!;
+    const bad = { ...JSON.parse(String(doc.row!.payload)), days: [0] };
+    await assert.rejects(device.apply({ docs: [{...doc, row: {...doc.row, payload: JSON.stringify(bad)} }] }), /Нельзя совместить/);
+  } finally {
+    a.raw.close();
+    b.raw.close();
+  }
+});

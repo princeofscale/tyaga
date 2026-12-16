@@ -443,6 +443,12 @@
   }
 
   /* Forms (modern-web-guidance: >= 1rem font, >= 48px height, :user-invalid) */
+  .nut-shell .button {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   .nut-log-form {
     display: grid;
     grid-template-columns: minmax(0, 1fr);

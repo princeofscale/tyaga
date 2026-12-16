@@ -1,3 +1,4 @@
+import { v2RecoveryReview } from "../domain/LaidV2Recovery";
 import { LaidV2Review } from "../domain/LaidV2Review";
 import { useMemo, useState } from "react";
 import { AnimatePresence, m, useReducedMotion } from "motion/react";
@@ -23,6 +24,7 @@ import type { EnergyStatus } from "../domain/LaidDupV3";
 import { DAY_NAMES } from "../domain/TrainingProgram";
 import { dateLabel } from "../lib/calendar";
 import type { Routine, Workout } from "../lib/types";
+import { LaidTmReview } from "./LaidTmReview";
 import { LaidStatus } from "./LaidStatus";
 
 type CardProps = {
@@ -57,7 +59,7 @@ type CardProps = {
   manualDeload?: boolean;
   /** Сдвинуть старт цикла после долгой паузы на целевую неделю. */
   onRewindStart?: (newStartMonday: string, targetWeekNumber: number) => void;
-  /** Применить автокоррекцию TM (DUP v2/v3) с текущей недели. */
+  /** Применить автокоррекцию TM (DUP v2/v3) для будущей недели. */
   onApplyTmUpdates?: (updates: Array<{ lift: "squat" | "bench" | "deadlift" | "ohp"; toMax: number }>) => void;
   /** Удалить весь 6-дневный цикл разом. */
   onDeleteCycle?: () => void;
@@ -95,11 +97,15 @@ export function LaidDupCard({
   const subs = first.substitutions;
   const subCount = subs ? Object.keys(subs).length : 0;
   const suggestion = useMemo(() => LaidDupPlan.suggestion(first, workouts, today), [first, workouts, today]);
-  const tmAutoreg = useMemo(
-    () => manualDeload || first.version === "v2" && LaidDupPlan.cycleReturnState(cycle, workouts, today).plan.active
-      ? [] : LaidDupPlan.tmAutoregSuggestions(first, workouts, today, { energyStatus, accountId }),
-    [first, cycle, workouts, today, energyStatus, accountId, manualDeload],
-  );
+  const tmReview = useMemo(() => {
+    if (manualDeload) return null;
+    if (first.version !== "v2") return null;
+    if (LaidDupPlan.cycleReturnState(cycle, workouts, today).plan.active) return null;
+    return LaidDupPlan.v2TmChanges(first, workouts, today, { energyStatus, accountId });
+  }, [first, cycle, workouts, today, energyStatus, accountId, manualDeload]);
+  const tmAutoreg = useMemo(() => first.version === "v3" && !manualDeload
+    ? LaidDupPlan.tmAutoregSuggestions(first, workouts, today, { energyStatus, accountId }) : [],
+    [first, workouts, today, energyStatus, accountId, manualDeload]);
   const calibrationReady = useMemo(
     () => LaidDupPlan.calibrationReady(first, workouts, today),
     [first, workouts, today],
@@ -116,6 +122,11 @@ export function LaidDupCard({
     const state = LaidDupPlan.cycleReturnState(cycle, workouts, today, { manualDeload });
     return state.plan.active || state.rewind ? state : null;
   }, [first.version, isCurrentDeload, position.beforeStart, position.finished, cycle, workouts, today, manualDeload]);
+
+  const reviewWeek = useMemo(() => manualDeload || v2Return ? null : v2RecoveryReview(state, workouts, today),
+    [manualDeload, v2Return, state, workouts, today]);
+  const nextIsDeload = first.version === "v2" && !position.beforeStart && !position.finished &&
+    LaidDupPlan.isDeloadWeek(first, rawWeek + 1);
 
   const statuses = useMemo(
     () => cycle.map((r) => LaidDupPlan.dayStatus(r, workouts, statusWeek, today)),
@@ -151,7 +162,7 @@ export function LaidDupCard({
               {first.version === "v3"
                 ? "Дэвид Лейд · DUP v3 (Hypertrophy Max)"
                 : first.version === "v2"
-                  ? "Умный DUP v2 · Баланс и защита"
+                  ? "Умный DUP v2 · Три волны"
                   : "Дэвид Лейд · DUP"}
             </h3>
             {first.version === "v3" ? (
@@ -182,7 +193,7 @@ export function LaidDupCard({
         <div className="laid-v2-upgrade-bar">
           <div className="laid-v2-upgrade-copy">
             <b>Обновить до «DUP v3 · Hypertrophy Max»</b>
-            <span>5 дн. PPL+UL (55–60 мин), 8 сетов на сред. дельту, авторегуляция топ-сета + RIR Ramp 3→0, −29 % на поясницу.</span>
+            <span>Пять тренировок в неделю. Выходные в четверг и воскресенье. Разгрузка на шестой неделе.</span>
           </div>
           <button
             type="button"
@@ -200,7 +211,7 @@ export function LaidDupCard({
         <div className="laid-v2-upgrade-bar">
           <div className="laid-v2-upgrade-copy">
             <b>Улучшить до «Умного DUP v2»</b>
-            <span>−68 % на поясницу, икры/пресс/задняя дельта, без синглов 1ПМ, разгрузка на 7-й нед.</span>
+            <span>Шесть тренировок в неделю. Трэп-гриф и тяга с упором грудью вместо двух становых с пола.</span>
           </div>
           <button
             type="button"
@@ -285,8 +296,9 @@ export function LaidDupCard({
           <p>
             {v2Return.plan.active ? (
               <>
-                <b>{v2Return.plan.label}:</b> пауза {v2Return.plan.gapDays} дн. — на старте следующей тренировки вес мягче на{" "}
-                {Math.round((1 - v2Return.plan.weightMultiplier) * 100)} %, объём снижен (RIR ≥ {v2Return.plan.rirFloor}), чтобы войти в ритм без перегруза.
+                <b>Возврат · тренировка {v2Return.sessionIndex} из {v2Return.plan.rampSessions}</b><br />
+                После паузы {v2Return.plan.gapDays} дн. — около −{Math.round((1 - v2Return.plan.weightMultiplier) * 100)} % к весу,
+                запас от {v2Return.plan.rirFloor} повт. ТМ не меняется. На карточках — план, если начать сейчас.
               </>
             ) : v2Return.rewind ? (
               <>
@@ -301,9 +313,32 @@ export function LaidDupCard({
               disabled={busy}
               onClick={() => onRewindStart(v2Return.rewind!.newStartMonday, v2Return.rewind!.toRawWeek + 1)}
             >
-              Сдвинуть старт на неделю {v2Return.rewind.toRawWeek + 1}
+              Сдвинуть старт на неделю&nbsp;{v2Return.rewind.toRawWeek + 1}
             </button>
           ) : null}
+        </div>
+      ) : null}
+
+      {reviewWeek && onToggleDeloadWeek ? (
+        <m.div className="laid-suggest laid-recovery-review" initial={reduced ? false : { opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}>
+          <p><b>Облегчить неделю с {dateLabel(reviewWeek.starts)}?</b><br />
+            За 14 дней в каждом из этих движений два последних сопоставимых топ-сета оказались тяжелее плана:</p>
+          <ul>
+            {reviewWeek.pairs.map(({ lift, dates }) => (
+              <li key={lift}>{LaidDupPlan.liftLabel(lift, subs, "v2")} · {dates.map(d => dateLabel(d)).join(" и ")}</li>
+            ))}
+          </ul>
+          <p>Если добавить разгрузку, цикл продлится на неделю. Там, где вес задан в процентах, — два подхода по 75 % ТМ. Без подтверждения календарь не изменится.</p>
+          <button type="button" className="button secondary" disabled={busy} onClick={() => onToggleDeloadWeek(reviewWeek.next, true)}>
+            Добавить разгрузку на неделю&nbsp;{reviewWeek.next + 1}
+          </button>
+        </m.div>
+      ) : nextIsDeload && onToggleDeloadWeek ? (
+        <div className="laid-suggest" role="status">
+          <p><b>Неделя {rawWeek + 2} · разгрузка</b><br />Там, где вес задан в процентах, — два подхода по 75 % ТМ. Текущая неделя без изменений.</p>
+          <button type="button" className="button secondary" disabled={busy} onClick={() => onToggleDeloadWeek(rawWeek + 1, false)}>
+            Отменить разгрузку на неделе&nbsp;{rawWeek + 2}
+          </button>
         </div>
       ) : null}
 
@@ -337,7 +372,7 @@ export function LaidDupCard({
         {cycle.map((r, idx) => {
           const p = r.periodization!;
           const status = statuses[idx];
-          const dayPlan = LaidDupPlan.day(p.day, rawWeek, activeMaxes, {
+          const originalDay = LaidDupPlan.day(p.day, rawWeek, activeMaxes, {
             version: p.version,
             light: p.light,
             substitutions: p.substitutions,
@@ -346,6 +381,7 @@ export function LaidDupCard({
             deloadWeeks: p.deloadWeeks,
             accountId,
           });
+          const dayPlan = LaidDupPlan.returnDay(originalDay, status.state === "done" ? null : v2Return?.plan, accountId);
           const waveAux = dayPlan.isDeload
             ? null
             : LaidDupPlan.waveAuxSummary(p.day, position.inWave, p.substitutions, p.version);
@@ -367,7 +403,7 @@ export function LaidDupCard({
                 <LaidStatus status={status} />
               </div>
 
-              <span className="laid-day-plan">{LaidDupPlan.compactLine(dayPlan)}</span>
+              <span className="laid-day-plan">{dayPlan !== originalDay ? "Возврат · " : ""}{LaidDupPlan.compactLine(dayPlan)}</span>
               {waveAux ? <small className="laid-day-sub">{waveAux}</small> : null}
 
               <div className="laid-day-tile-actions">
@@ -468,6 +504,7 @@ export function LaidDupCard({
         <details className="laid-disclosure">
           <summary>Фактические паузы и прогрессия</summary>
           <p className="tiny">Подходы: {review.sets} · RIR указан: {review.explicit} · RIR 0: {review.zeroRir} · Пауза измерена: {review.measured} · Сопоставима: {review.comparable}.</p>
+          <p className="tiny">ТМ меняется только по двум сопоставимым тяжёлым подходам за 28 дней. Отметь окончание разминки и старт подхода, затем укажи RIR. Дополнительные повторы не обязательны.</p>
           <p className="tiny">Теневой расчёт: прежняя двойная прогрессия допустила бы прибавку в {review.legacyBumps} сетах; в {review.withheldBumps} из них новая проверка не засчитывает сигнал. Это сравнение правил, не результаты новых назначений.</p>
         </details>
       )}
@@ -502,7 +539,7 @@ export function LaidDupCard({
               </li>
             ))}
           </ul>
-          <p className="tiny laid-deload-hint">{LaidDupPlan.DELOAD_NOTICE}</p>
+          {first.version !== "v2" && first.version !== "v3" && <p className="tiny laid-deload-hint">{LaidDupPlan.DELOAD_NOTICE}</p>}
         </div>
       ) : null}
 
@@ -544,7 +581,18 @@ export function LaidDupCard({
           </m.div>
         ) : null}
 
-        {tmAutoreg.length > 0 && onApplyTmUpdates ? (
+        {tmReview && (tmReview.scheduled.length > 0 || (tmReview.updates.length > 0 && onApplyTmUpdates)) ? (
+          <LaidTmReview
+            key="v2-tm-review"
+            updates={tmReview.updates}
+            scheduled={tmReview.scheduled}
+            week={LaidDupPlan.rawWeekStart(first, tmReview.fromWeek) + 1}
+            plan={first}
+            accountId={accountId}
+            busy={busy}
+            onApply={onApplyTmUpdates}
+          />
+        ) : tmAutoreg.length > 0 && onApplyTmUpdates ? (
           <m.div
             key="tm-autoreg"
             className="laid-suggest"
@@ -555,7 +603,7 @@ export function LaidDupCard({
             transition={{ duration: 0.2 }}
           >
             <p>
-              <b>{first.version === "v3" ? "Авторегуляция TM (DUP v3):" : "Автокоррекция TM (DUP v2):"}</b>{" "}
+              <b>Авторегуляция TM (DUP v3):</b>{" "}
               {tmAutoreg
                 .map(
                   (u) =>
@@ -572,7 +620,7 @@ export function LaidDupCard({
                 onApplyTmUpdates(tmAutoreg.map((u) => ({ lift: u.lift, toMax: u.toMax })))
               }
             >
-              Применить ТМ с недели {first.version === "v2" ? LaidDupPlan.rawWeekStart(first, position.week + 1) + 1 : Math.min(totalWeeks, position.week + 2)}
+              Применить ТМ с недели {Math.min(totalWeeks, position.week + 2)}
             </button>
           </m.div>
         ) : suggestion.length ? (
@@ -645,7 +693,7 @@ export function LaidDupCard({
               <button
                 type="button"
                 className="laid-utility-btn"
-                disabled={busy}
+                disabled={busy || (!isCurrentDeload && (first.deloadWeeks?.length ?? 0) >= 3)}
                 onClick={() => onToggleDeloadWeek(rawWeek, !isCurrentDeload)}
               >
                 <RotateCcw size={14} aria-hidden="true" />

@@ -306,7 +306,7 @@ export default function ProgressOverview({
             onOpenExerciseDetail={onOpenExerciseDetail}
           />
         </AnalysisSection>
-        <AnalysisSection title="Аудит гипертрофии" hint="Регионы мышц и безопасность">
+        <AnalysisSection title="Аудит гипертрофии" hint="Подходы по мышцам">
           <HypertrophyAuditCard
             accountId={accountId}
             workouts={workouts}

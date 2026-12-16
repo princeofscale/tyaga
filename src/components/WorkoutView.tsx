@@ -1,3 +1,4 @@
+import { LAID_V2_WAVE_RIR } from "../domain/laidDupData";
 import { LaidV2Review } from "../domain/LaidV2Review";
 import { LaidV2Log } from "../domain/LaidV2Log";
 import { LaidV2Progression } from "../domain/LaidV2Progression";
@@ -699,7 +700,7 @@ export default function WorkoutView({
                   exerciseId: entry.exerciseId, setId: next.id,
                 }));
                 setDismissedAutoreg((prev) => ({ ...prev, [key]: true }));
-              }}>Дать полную паузу</button>
+              }}>Отдых от {advice.rest} с</button>
             ) : advice.decrease ? (() => {
               const load = LaidV2Log.load(entry, next);
               const lower = LaidV2Progression.nextLoad(entry, load, toProgressionInventory(GymInventoryStore.read(accountId)), false);
@@ -707,7 +708,7 @@ export default function WorkoutView({
               return <button type="button" className="button secondary" onClick={() => {
                 patchExercise(ei, { sets: entry.sets.map((set) => set.id === next.id ? LaidV2Log.mod(entry, set, { loadKg: lower }, "adjusted") : set) });
                 setDismissedAutoreg((prev) => ({ ...prev, [key]: true }));
-              }}>Облегчить следующий</button>;
+              }}>Следующий: {fmt(lower)} кг{spec.loadMode === "assisted_bodyweight" ? " помощи" : ""}</button>;
             })() : null}
             {advice.rest !== undefined && (() => {
               const target = LaidV2Log.target(next)!;
@@ -1158,7 +1159,27 @@ export default function WorkoutView({
     const warm = sample.filter((s) => s.warmup).length;
     return Math.max(10, Math.round(work * 3 + warm * 1.5));
   })();
-  const durationField = (panel = false) => (
+  // A past workout has no elapsed timer. Offer the estimate as a fallback, not a mandatory value.
+  const durationField = (panel = false) => panel && !draft.editing ? (
+    <label>
+      Длительность, мин
+      <input
+        aria-label="Длительность записи, минуты"
+        type="number"
+        inputMode="numeric"
+        min={1}
+        max={1440}
+        disabled={saving}
+        value={draft.manualDuration ? w.duration : ""}
+        placeholder={`Авто · ~${estimatedMinutes}`}
+        onChange={(e) => {
+          const { value, valueAsNumber } = e.currentTarget;
+          if (value && (!Number.isInteger(valueAsNumber) || valueAsNumber < 1 || valueAsNumber > 1440)) return;
+          update({ ...draft, manualDuration: !!value, workout: { ...w, duration: value ? valueAsNumber : 0 } });
+        }}
+      />
+    </label>
+  ) : (
     <WorkoutAutoDuration
       draft={draft}
       manualClock={manualClock}
@@ -1213,10 +1234,16 @@ export default function WorkoutView({
         : null;
     const target = LaidV2Log.target(set);
     const showStart = liveV2 && !set.done && (gym || isActive || nextV2RestSet?.set.id === set.id || flow.current(null)?.set.id === set.id);
+    const original = set.laidV2?.plan;
+    const wave = original && LAID_V2_WAVE_RIR[original.wave];
+    const reserveLabel = wave && target && original.mode === "normal" && !original.effective && original.role === "top" && target.rir === wave.heavyTarget
+      ? wave.heavyLabel
+      : wave && target && original.mode === "normal" && !original.effective && original.role === "backoff" && target.rir === wave.workTarget
+        ? wave.workLabel : String(target?.rir).replace(".", ",");
     const startedRest = set.laidV2?.startedAt ? LaidV2Log.restClass(set) : undefined;
     const observed = showStart && target && (!startedRest || startedRest === "normal")
       ? LaidV2Review.observedRange(history, entry, set, w.date) : null;
-    const rirPlaceholder = target ? fmt(target.rir) : set.warmup
+    const rirPlaceholder = target ? reserveLabel : set.warmup
       ? "—"
       : inDeload
         ? String(periodicDeloadRir ?? (deloadNow ? DELOAD_PRESETS[deloadNow].targetRir : 4))
@@ -1480,7 +1507,7 @@ export default function WorkoutView({
             {set.laidV2?.startedAt ? <button type="button" className="button secondary" onClick={() => {
               changeSet(ei, si, { laidV2: { ...set.laidV2, startedAt: undefined, rest: undefined } });
             }}>Отменить начало</button> : <button type="button" className="button secondary" aria-label={`Начать подход: ${name}`} onClick={() => beginV2Set(ei, si)}>Начать подход</button>}
-            {target && <span>Цель: {target.min === target.max ? target.reps : `${target.min}–${target.max}`} повт. · RIR {String(target.rir).replace(".", ",")}</span>}
+            {target && <span>Цель: {target.min === target.max ? target.reps : `${target.min}–${target.max}`} повт. · RIR {reserveLabel}</span>}
             {target && set.laidV2?.plan?.role === "top" && !set.laidV2.startedAt && !entry.sets.some((s) => s.warmup && s.done && s.laidV2?.endedAt) && <span>Для нового ТМ нужны отметка окончания разминки и старт топ-сета после паузы.</span>}
             {observed && <span>При плановой паузе: {observed[0] === observed[1] ? observed[0] : observed.join("–")} повт. по истории</span>}
             {startedRest === "short" && target && <span>Пауза короче плана. Не добирай повторы ценой RIR.</span>}

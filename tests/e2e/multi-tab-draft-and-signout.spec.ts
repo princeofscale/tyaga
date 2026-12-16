@@ -271,7 +271,8 @@ test("R11-REQ02: устаревшая кнопка передачи сначал
   expect((await storedDraft(followerTab))!.owner).not.toBe(before.owner);
 });
 
-test("R11-REQ02: офлайн после передачи — одна очередь и одна отправка при возвращении сети", async ({ page, context }) => {
+for (const closeOwner of [false, true]) {
+test(`R11-REQ02: офлайн после передачи — одна очередь и одна отправка при возвращении сети (${closeOwner ? "активная вкладка закрыта" : "две вкладки"})`, async ({ page, context }) => {
   const former = await round01Fixture(page);
   await startWith(page, BENCH);
   await set(page, 1, "80", "5");
@@ -301,6 +302,14 @@ test("R11-REQ02: офлайн после передачи — одна очер�
     { weight: 80, reps: 5, done: true }, { weight: 82.5, reps: 4, done: true },
   ]);
   expect(f.savedBodies).toHaveLength(0);
+  if (closeOwner) {
+    await tab2.close();
+    await context.setOffline(false);
+    await expect.poll(() => readStorage(page, PENDING_KEY)).toBeNull();
+    expect(former.savedBodies).toEqual([queued[0].workout]);
+    expect(sent).toBe(0);
+    return;
+  }
   offline = false;
   await context.setOffline(false);
   await expect.poll(() => f.savedBodies.length).toBe(1);
@@ -313,6 +322,7 @@ test("R11-REQ02: офлайн после передачи — одна очер�
   expect(f.workouts).toHaveLength(1);
   expect(await draftKeys(tab2)).toEqual([]);
 });
+}
 
 test("R11-REQ02: старый запрос завершения не ставит в очередь данные после передачи туда и обратно", async ({ page, context }) => {
   const f = await round01Fixture(page);
@@ -658,7 +668,7 @@ for (const size of SIZES) {
     await expect(lead.locator(".laid-status.ended").first()).toHaveText("Цикл закончен");
     await expect(lead.locator(".laid-status.done")).toHaveText(["Сделана 5 янв."]);
     expect(await overflow(page)).toBeLessThanOrEqual(1);
-    await lead.getByRole("button", { name: "Расписание на 9 недель", exact: true }).click();
+    await lead.getByRole("button", { name: "Расписание (9 нед.)", exact: true }).click();
     const d = dlg(page);
     const weeks = d.locator(".laid-week-card");
     await expect(weeks).toHaveCount(9);
@@ -709,12 +719,12 @@ for (const size of SIZES) {
     const extras = d.getByRole("switch", { name: /Добавить к оригиналу/ });
     await expect(extras).toContainText("+24 подхода в неделю");
     await extras.click();
-    await expect(extras).toContainText("без добавок: 117 подходов в неделю");
+    await expect(extras).toContainText("Без добавок: 117 подходов в неделю");
     await expect(extras).not.toContainText("+24");
     await extras.click();
     await expect(extras).toContainText("+24 подхода в неделю");
-    await expect(d.getByRole("button", { name: "по истории ≈ 126,7 кг (Эпли)" })).toBeVisible();
-    await expect(d.getByText("по подходам за 26 недель", { exact: true })).toBeVisible();
+    await expect(d.getByRole("button", { name: "ТМ 92,5 % ≈ 117,5 кг (1ПМ 126,7)" })).toBeVisible();
+    await expect(d.getByText("за 26 недель", { exact: true })).toBeVisible();
     expect((await clipped(page, "dialog[open]")).wide).toEqual([]);
     expect(await d.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     expect(await overflow(page)).toBeLessThanOrEqual(1);
@@ -729,8 +739,8 @@ test("R11-REQ04 / 4: «Можно обновить максимум» назыв
   const lead = page.getByLabel("Программа Дэвида Лейда");
   await expect(lead.getByText("Можно обновить максимум:")).toBeVisible();
   await expect(lead.getByText("Оценка — по подходам за 28 дней.")).toBeVisible();
-  await lead.getByRole("button", { name: "Расписание на 9 недель", exact: true }).click();
-  await expect(dlg(page).getByText("«По истории» — лучшая оценка 1ПМ (Эпли) по подходам за 26 недель.")).toBeVisible();
+  await lead.getByRole("button", { name: "Расписание (9 нед.)", exact: true }).click();
+  await expect(dlg(page).getByText("«История» — лучшая оценка 1ПМ (Эпли) за 26 недель.")).toBeVisible();
   await expect(dlg(page).getByText("Оценка — по подходам за 28 дней.")).toBeVisible();
 });
 
@@ -814,7 +824,7 @@ for (const size of SIZES) {
     await page.reload();
     await nav(page, "Прогресс").click();
     await page.getByRole("tab", { name: "Вес тела", exact: true }).click();
-    const card = page.locator(".progress-metric").filter({ hasText: "Изменение за историю" });
+    const card = page.getByRole("article").filter({ hasText: "За всё время" });
     await expect(card).toContainText("С 29 нояб. 2025");
     expect(await overflow(page)).toBeLessThanOrEqual(1);
     expect((await clipped(page, "main")).wide).toEqual([]);
@@ -828,7 +838,7 @@ test("R11-REQ07: история началась в текущем году — 
   await page.reload();
   await nav(page, "Прогресс").click();
   await page.getByRole("tab", { name: "Вес тела", exact: true }).click();
-  const card = page.locator(".progress-metric").filter({ hasText: "Изменение за историю" });
+  const card = page.getByRole("article").filter({ hasText: "За всё время" });
   await expect(card).toContainText("С 2 мар.");
   await expect(card).not.toContainText("2026");
 });
@@ -881,9 +891,9 @@ test("R11-QA-07: два видимых окна не перебрасывают 
   const first = await open(page);
   await first.getByLabel("Вес, кг", { exact: true }).fill("82,4");
   await first.getByRole("button", { name: /Сохранить замер|Обновить замер/ }).click();
-  await expect(first.locator(".progress-metric.accent")).toContainText("82,4");
+  await expect(first.getByRole("region", { name: "Сводка веса тела" }).locator(".bw-hero-val")).toContainText("82,4");
   const second = await open(tab2);
-  await expect(second.locator(".progress-metric.accent")).toContainText("82,4", { timeout: 8000 });
+  await expect(second.getByRole("region", { name: "Сводка веса тела" }).locator(".bw-hero-val")).toContainText("82,4", { timeout: 8000 });
   const before = (await count(page)) + (await count(tab2));
   await page.waitForTimeout(6000);
   const writes = (await count(page)) + (await count(tab2)) - before;

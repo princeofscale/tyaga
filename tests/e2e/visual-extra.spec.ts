@@ -35,10 +35,34 @@ async function preview(page: Page) {
   page.on("pageerror", (error) => unexpected.push("pageerror: " + error.message));
   await page.route("**/api/**", async (route) => {
     const request = route.request();
-    const path = new URL(request.url()).pathname;
+    const url = new URL(request.url());
+    const path = url.pathname;
     const method = request.method();
     const json = (value: unknown, status = 200) =>
       route.fulfill({ status, contentType: "application/json", body: JSON.stringify(value) });
+    if (path === "/api/friends/status" && method === "PUT") return json({ ok: true });
+    if (path === "/api/friends" && method === "GET") {
+      if (url.searchParams.get("presence") === "1") return json({ serverTime: +NOW, friends: [] });
+      return json({
+        me: { id: PROFILE.id, displayName: PROFILE.displayName, gym: "", focus: "", activeUntil: 0, weekWorkouts: 0, inviteCode: "IRON01" },
+        friends: [],
+        requests: [],
+        feed: [],
+        weekStart: "2026-11-09",
+        today: "2026-11-10",
+        meetups: [],
+        sharedPrograms: [],
+        serverTime: +NOW,
+      });
+    }
+    if (path === "/api/friends/privacy" && method === "GET")
+      return json({
+        publicLink: true,
+        acceptRequests: true,
+        shareHistory: true,
+        sharePresence: true,
+        shareFocus: true,
+      });
     if (path === "/api/auth/session") return json({ registered: true, profile: PROFILE });
     if (path === "/api/data" && method === "GET")
       return json({

@@ -110,6 +110,18 @@ async function setup(page: Page, empty = false) {
           })
         : json({ accountId: profile.id, checkins: [] });
     }
+    if (path === "/api/friends" && route.request().method() === "GET") {
+      return json({ serverTime: Date.now(), friends: [] });
+    }
+    if (path === "/api/friends/privacy" && route.request().method() === "GET") {
+      return json({
+        publicLink: true,
+        acceptRequests: true,
+        shareHistory: true,
+        sharePresence: true,
+        shareFocus: true,
+      });
+    }
     unexpected.push(path);
     return route.fulfill({ status: 503, body: "{}" });
   });
@@ -287,7 +299,7 @@ test("statistics and strength share volume rules, keyboard navigation and settle
   await expect(summary).toHaveCSS("opacity", "1");
   await expect(
     summary.getByText("Тоннаж", { exact: true }).locator(".."),
-  ).toContainText("0,8");
+  ).toContainText("790 кг");
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
     await noOverflow(page);

@@ -84,7 +84,8 @@ export default function Select({
     const at = items.indexOf(document.activeElement as HTMLButtonElement);
     const inField = event.target instanceof HTMLInputElement;
     if (inField && (event.key === "Home" || event.key === "End")) return;
-    const next = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: items.length - 1 }[event.key];
+    if (!items.length) return;
+    const next = { ArrowDown: at + 1, ArrowUp: at < 0 ? items.length - 1 : at - 1, Home: 0, End: items.length - 1 }[event.key];
     if (next === undefined) return;
     event.preventDefault();
     items[(next + items.length) % items.length]?.focus();
@@ -133,7 +134,10 @@ export default function Select({
           place();
           const field = searchable ? list.current!.querySelector<HTMLInputElement>(".select-search") : null;
           if (field) field.focus();
-          else list.current!.querySelector<HTMLButtonElement>("[aria-selected=true], [role=option]")?.focus();
+          else {
+            const selected = list.current!.querySelector<HTMLButtonElement>("[role=option][aria-selected=true]");
+            (selected ?? list.current!.querySelector<HTMLButtonElement>("[role=option]"))?.focus();
+          }
         }}
       >
         {searchable ? (

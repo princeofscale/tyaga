@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Download, FileSpreadsheet, History, Plus, Upload } from "lucide-react";
 import { entryName, localDate, volumeSummary, type Settings, type Workout } from "../../lib/model";
 import type { AccountProfile } from "../../lib/account";
@@ -58,19 +58,27 @@ export default function HistoryScreen({
   onStartBackdated,
   renderSession,
 }: HistoryScreenProps) {
+  const [showStats, setShowStats] = useState(false);
+  const today = localDate(new Date(), settings.timeZone);
   return (
     <>
       <header className="screen-head history-head">
         <h1>История тренировок</h1>
+        {displayed.length > 0 && (
+          <button type="button" className="button secondary" aria-expanded={showStats}
+            aria-controls="history-summary" onClick={() => setShowStats((open) => !open)}>
+            Сводка
+          </button>
+        )}
       </header>
-      <HistoryStats workouts={displayed} today={localDate(new Date(), settings.timeZone)} />
-      {displayed.length > 0 ? (
-        <HistoryHeatmapCard
-          workouts={displayed}
-          today={localDate(new Date(), settings.timeZone)}
-          timeZone={settings.timeZone}
-        />
-      ) : null}
+      <div id="history-summary" hidden={!showStats}>
+        {showStats && (
+          <>
+            <HistoryStats workouts={displayed} today={today} />
+            <HistoryHeatmapCard workouts={displayed} today={today} timeZone={settings.timeZone} />
+          </>
+        )}
+      </div>
       {pendingImport ? (
         <section className="import-undo panel" role="status">
           <p>
@@ -95,6 +103,7 @@ export default function HistoryScreen({
       ) : null}
       {justSaved ? (
         <SessionInsights
+          compact
           workout={justSaved}
           settings={settings}
           account={account}

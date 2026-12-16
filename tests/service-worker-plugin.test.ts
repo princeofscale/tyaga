@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { Script } from "node:vm";
 import { buildServiceWorkerSource, computeBundleVersion } from "../scripts/serviceWorkerPlugin";
 
 test("computeBundleVersion changes when un-hashed file contents change", () => {
@@ -34,4 +35,57 @@ test("generated service worker never self-activates, uses non-atomic precache, g
   assert.match(sw, /isHtmlFallback/, "assetFirst must refuse caching HTML SPA fallback under /assets/");
   assert.match(sw, /event\.waitUntil\(network\)/, "catalog SWR must keep SW alive while revalidating");
   assert.match(sw, /MAX_CATALOG_ENTRIES/, "catalog cache must be bounded");
+});
+
+test("an HTML fallback is never used in place of a bundled asset during install or after an upgrade", async () => {
+  const origin = "https://tyaga.test";
+  const asset = "/assets/main.js";
+  const css = "/assets/index.css";
+  const cached = new Map<string, Response>();
+  const listeners = new Map<string, (event: unknown) => void>();
+  const html = () => new Response("<html/>", { headers: { "Content-Type": "Text/HTML; charset=utf-8" } });
+  const pathname = (key: string | Request) => new URL(typeof key === "string" ? key : key.url, origin).pathname;
+  let bundleAvailable = false;
+  new Script(buildServiceWorkerSource("test", ["/", asset, css])).runInNewContext({
+    URL,
+    Request: class extends Request {
+      constructor(url: string, init?: RequestInit) { super(new URL(url, origin), init); }
+    },
+    self: {
+      location: { origin },
+      addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener),
+    },
+    caches: {
+      open: async () => ({
+        put: async (key: string | Request, response: Response) => { cached.set(pathname(key), response); },
+        match: async (key: string | Request) => cached.get(pathname(key))?.clone(),
+      }),
+    },
+    fetch: async (request: Request) => {
+      if (pathname(request) === css) return new Response("body {}", { headers: { "Content-Type": "text/css" } });
+      if (pathname(request) === asset && bundleAvailable) {
+        return new Response("export {}", { headers: { "Content-Type": "text/javascript" } });
+      }
+      return html();
+    },
+  });
+  const pending: Promise<unknown>[] = [];
+  const waitUntil = (work: Promise<unknown>) => pending.push(work);
+  listeners.get("install")!({ waitUntil });
+  await Promise.all(pending);
+  assert.ok(cached.has("/") && cached.has(css), "precache still installs the shell and valid assets");
+  assert.equal(cached.has(asset), false, "SPA fallback is not a script");
+
+  // A previous worker may have stored HTML under this URL before the upgrade.
+  cached.set(asset, html());
+  bundleAvailable = true;
+  let response!: Promise<Response>;
+  listeners.get("fetch")!({
+    request: new Request(origin + asset),
+    waitUntil,
+    respondWith: (work: Promise<Response>) => { response = work; },
+  });
+  assert.equal(await (await response).text(), "export {}");
+  await Promise.all(pending);
+  assert.equal(await cached.get(asset)?.text(), "export {}");
 });

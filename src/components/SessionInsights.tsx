@@ -18,11 +18,13 @@ export default function SessionInsights({
   settings,
   account,
   allWorkouts,
+  compact = false,
 }: {
   workout: Workout;
   settings: Settings;
   account?: AccountProfile;
   allWorkouts?: Workout[];
+  compact?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
   const [showStoryModal, setShowStoryModal] = useState(false);
@@ -98,6 +100,39 @@ export default function SessionInsights({
       // sharing dismissed
     }
   };
+
+  const comparisonCard = comparison ? (
+        <section className="session-compare" aria-label="Сравнение с прошлой тренировкой">
+          <div className="session-compare-head">
+            <strong>Сегодня vs {DateText.day(comparison.previousDate)}</strong>
+            <span className="session-compare-summary">
+              {comparison.setsDelta !== 0
+                ? `${comparison.setsDelta > 0 ? "+" : ""}${comparison.setsDelta} подх.`
+                : "подходы без изменений"}
+              {comparison.volumeDeltaPct !== null
+                ? ` · тоннаж ${comparison.volumeDeltaPct > 0 ? "+" : ""}${comparison.volumeDeltaPct}%`
+                : ""}
+            </span>
+          </div>
+          <ul className="session-compare-list">
+            {comparison.exercises.map((ex) => (
+              <li key={ex.key} className="session-compare-row">
+                <span className="session-compare-name">{ex.name}</span>
+                <span className="session-compare-vals">
+                  <span>
+                    {ex.previousLabel} → <b>{ex.currentLabel}</b>
+                  </span>
+                  {ex.deltaLabel ? (
+                    <em className={`session-compare-delta${ex.improved ? " is-up" : " is-down"}`}>
+                      {ex.deltaLabel}
+                    </em>
+                  ) : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null;
 
   return (
     <section className="session-insights" aria-label="Итоги тренировки">
@@ -199,59 +234,29 @@ export default function SessionInsights({
         )}
       </div>
 
-      <div className="session-v2-impact" aria-label="Влияние тренировки на восстановление">
-        <div className="session-v2-impact-head">
-          <span>
-            <Activity size={14} aria-hidden="true" />
-            Нагрузка EWMA: осевая <b>{recoveryImpact.axialPct}%</b> · локальная <b>{recoveryImpact.localPct}%</b>
-          </span>
-          <span className="session-v2-impact-pill">{recoveryImpact.statusLabel}</span>
-        </div>
-        {recoveryImpact.fatigued.length > 0 ? (
-          <p className="session-v2-impact-muscles">
-            Ушли в восстановление:{" "}
-            {recoveryImpact.fatigued.map((m) => `${m.label.toLowerCase()} (${m.readinessPct}%)`).join(" · ")}
-          </p>
-        ) : null}
-      </div>
-
-      {comparison ? (
-        <section className="session-compare" aria-label="Сравнение с прошлой тренировкой">
-          <div className="session-compare-head">
-            <strong>Сегодня vs {DateText.day(comparison.previousDate)}</strong>
-            <span className="session-compare-summary">
-              {comparison.setsDelta !== 0
-                ? `${comparison.setsDelta > 0 ? "+" : ""}${comparison.setsDelta} подх.`
-                : "подходы без изменений"}
-              {comparison.volumeDeltaPct !== null
-                ? ` · тоннаж ${comparison.volumeDeltaPct > 0 ? "+" : ""}${comparison.volumeDeltaPct}%`
-                : ""}
-            </span>
-          </div>
-          <ul className="session-compare-list">
-            {comparison.exercises.map((ex) => (
-              <li key={ex.key} className="session-compare-row">
-                <span className="session-compare-name">{ex.name}</span>
-                <span className="session-compare-vals">
-                  <span>
-                    {ex.previousLabel} → <b>{ex.currentLabel}</b>
-                  </span>
-                  {ex.deltaLabel ? (
-                    <em className={`session-compare-delta${ex.improved ? " is-up" : " is-down"}`}>
-                      {ex.deltaLabel}
-                    </em>
-                  ) : null}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
+      {!compact && comparisonCard}
 
       {volume.all.invalidSets > 0 && <p role="status">Исключено повреждённых подходов: {volume.all.invalidSets}. Проверь значения в журнале.</p>}
       {/* R06-REQ05: итог не вытесняет список — мышцы, тренажёры и пояснения про разминку раскрываются по касанию. */}
       <details className="insights-more">
-        <summary>Подробнее: мышцы, тренажёры, разминка</summary>
+        <summary>Подробнее: {compact && comparison ? "сравнение, " : ""}мышцы, тренажёры, разминка</summary>
+        {compact && comparisonCard}
+        <div className="session-v2-impact" aria-label="Влияние тренировки на восстановление">
+          <div className="session-v2-impact-head">
+            <span>
+              <Activity size={14} aria-hidden="true" />
+              Нагрузка EWMA: осевая <b>{recoveryImpact.axialPct}%</b> · локальная <b>{recoveryImpact.localPct}%</b>
+            </span>
+            <span className="session-v2-impact-pill">{recoveryImpact.statusLabel}</span>
+          </div>
+          {recoveryImpact.fatigued.length > 0 ? (
+            <p className="session-v2-impact-muscles">
+              Ушли в восстановление:{" "}
+              {recoveryImpact.fatigued.map((m) => `${m.label.toLowerCase()} (${m.readinessPct}%)`).join(" · ")}
+            </p>
+          ) : null}
+        </div>
+
       {report.machineVolume.length > 0 && <section className="session-machine-volume"><h3>Тоннаж на отдельных тренажёрах</h3>
         {report.machineVolume.map((row)=><p key={row.key}>{row.label}: {fmt(row.volume)} кг·повт. · {row.sets} подх.{row.calibratedVolume !== undefined && row.calibrationFactor !== undefined ? ` (с коэф. ×${fmt(row.calibrationFactor)}: ${fmt(row.calibratedVolume)} кг·повт.)` : ""}</p>)}
         <p className="tiny">Значения стека сравниваются только на той же машине в том же варианте движения.</p></section>}

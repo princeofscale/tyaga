@@ -114,7 +114,8 @@ test("volume tool uses a full rolling week and assistance despite the atlas week
     .getByRole("button", { name: "Предыдущая неделя", exact: true })
     .click();
   await page.getByLabel("Только RIR ≤ 3").check();
-  await tool(page, "Объём по мышцам");
+  await tool(page, "Мои цели");
+  await page.getByRole("dialog").getByRole("button", { name: /Объём по мышцам/ }).click();
   const dialog = page.getByRole("dialog", {
     name: "Ориентиры недельного объёма",
     exact: true,
@@ -125,7 +126,7 @@ test("volume tool uses a full rolling week and assistance despite the atlas week
     .locator(".rp-muscle-item")
     .filter({ hasText: "Сгибатели рук" });
   await expect(biceps.locator(".rp-sets-counter b")).toHaveText("2");
-  await expect(biceps).toContainText("из них при RIR ≤ 3: 1 экв. подх.");
+  await expect(biceps).toContainText("0 прям. + 0,5 × 4 косв. · RIR ≤ 3: 1");
   await expect(dialog).toContainText("Без RIR: 1 из 4 рабочих подходов");
   const chest = dialog.locator(".rp-muscle-item").filter({ hasText: "Грудь" });
   await expect(chest.locator(".rp-sets-counter b")).toHaveText("0");
@@ -205,6 +206,9 @@ test("saved machine identity and per-set execution survive draft reload without 
   workout.exercises[0].machineSnapshot = priorMachine;
   workout.exercises[0].sets.forEach((s) => (s.weight = 50));
   workout.exercises[1].sets.forEach((s) => (s.weight = 20));
+  // У старых черновиков сторона и амплитуда могли быть заданы отдельно на каждом подходе.
+  workout.exercises[1].sets[0].performedSides = "left";
+  workout.exercises[1].sets[0].execution = { rom: "lengthened_partial" };
   const draft = newDraft(workout);
   await page.addInitScript((value) => {
     if (!localStorage.getItem("biomechanics-seeded")) {
@@ -216,7 +220,8 @@ test("saved machine identity and per-set execution survive draft reload without 
     }
   }, draft);
   const clean = await preview(page, []);
-  await tool(page, "Мои тренажёры");
+  await tool(page, "Мои цели");
+  await page.getByRole("dialog").getByRole("button", { name: /Мои тренажёры/ }).click();
   await page
     .getByLabel("Название станции", { exact: true })
     .fill("Блок у окна");
@@ -231,6 +236,8 @@ test("saved machine identity and per-set execution survive draft reload without 
     .click();
   await expect(page.locator(".machine-list")).toContainText("Блок у окна");
   await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Мои недельные ориентиры" })).toBeVisible();
+  await page.keyboard.press("Escape");
   await page
     .getByRole("button", { name: "Продолжить тренировку", exact: true })
     .click();
@@ -244,28 +251,9 @@ test("saved machine identity and per-set execution survive draft reload without 
         exact: true,
       }),
     });
-  const row = single.locator(".set-row-wrapper").first();
-  // Раунд 1: подпись «Контекст подхода» больше не висит под каждой строкой. Она появляется в панели выбранной строки.
-  await row
-    .getByLabel("Тяга гантели одной рукой с опорой, подход 1, вес", { exact: true })
-    .click();
-  await row.getByText("Контекст подхода 1", { exact: true }).click();
-  await row
-    .getByLabel("Тяга гантели одной рукой с опорой, подход 1, стороны", {
-      exact: true,
-    })
-    .click();
-  await page.getByRole("option", { name: "Только левая", exact: true }).click();
-  await row
-    .getByText("Подход 1: амплитуда, хват и углы", { exact: true })
-    .click();
-  await row.getByLabel("Подход 1: амплитуда", { exact: true }).click();
-  await page
-    .getByRole("option", {
-      name: "Частичная в растянутой позиции",
-      exact: true,
-    })
-    .click();
+  const weight = single.getByLabel("Тяга гантели одной рукой с опорой, подход 1, вес", { exact: true });
+  await weight.fill("25");
+  await weight.blur();
   await page.reload();
   await page
     .getByRole("button", { name: "Продолжить тренировку", exact: true })
@@ -276,6 +264,7 @@ test("saved machine identity and per-set execution survive draft reload without 
         .workout,
   );
   expect(persisted.exercises[0].machineInstanceId).toBe(priorMachine.id);
+  expect(persisted.exercises[1].sets[0].weight).toBe(25);
   expect(persisted.exercises[1].sets[0].performedSides).toBe("left");
   expect(persisted.exercises[1].sets[0].execution.rom).toBe(
     "lengthened_partial",
@@ -308,6 +297,7 @@ test("saved machine identity and per-set execution survive draft reload without 
   await expect(
     page.getByRole("heading", { name: "История тренировок", exact: true }),
   ).toBeVisible();
+  await page.locator(".insights-more > summary").click();
   await expect(page.locator(".session-machine-volume")).toContainText(
     "Блок у окна: 500",
   );

@@ -61,9 +61,9 @@ const setToday = async (page: Page, iso: string) => {
 const card = (page: Page, name: string) => page.locator("article.routine-card").filter({ has: page.getByRole("heading", { name, exact: true }) });
 const dialog = (page: Page) => page.getByRole("dialog");
 /** Цели касания в окне: каждый элемент сначала прокручивается в видимую часть окна, потом меряется (размер ≥ 44 px, не перекрыт). */
-async function touchInDialog(page: Page) {
+async function touchTargets(page: Page, container = dialog(page)) {
   const out: string[] = [];
-  const items = await dialog(page).locator("button, a, input:not([type=hidden]), select, summary").elementHandles();
+  const items = await container.locator("button, a, input:not([type=hidden]), select, summary").elementHandles();
   for (const el of items) {
     await el.evaluate((raw) => (raw as HTMLElement).scrollIntoView({ block: "center" }));
     const bad = await el.evaluate((raw) => {
@@ -84,6 +84,10 @@ async function touchInDialog(page: Page) {
 
 async function fillMaxes(page: Page, m: LaidMaxes = MAXES) {
   const d = dialog(page);
+  if (await d.locator(".laid-field select").count()) {
+    for (const [lift,value] of Object.entries(m)) await d.locator(`[data-lift="${lift}"] input`).fill(String(value).replace(".", ","));
+    return;
+  }
   await d.getByLabel("1ПМ: присед").fill(String(m.squat).replace(".", ","));
   await d.getByLabel("1ПМ: жим лёжа").fill(String(m.bench));
   await d.getByLabel("1ПМ: становая").fill(String(m.deadlift));
@@ -144,7 +148,7 @@ for (const size of SIZES) {
     await expect(d.locator(".laid-preview")).toContainText("1 × 1 × 75 кг · 4 × 4 × 67,5 кг");
     await expect(d.locator(".laid-preview")).toContainText("1 × 1 × 132,5 кг · 4 × 2 × 130 кг");
     expect(await overflow(page)).toBeLessThanOrEqual(1);
-    expect(await touchInDialog(page)).toEqual([]);
+    expect(await touchTargets(page)).toEqual([]);
     expect((await clipped(page, "dialog[open]")).wide).toEqual([]);
     expect(await d.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   });
@@ -274,13 +278,13 @@ test("DUP v2: «Улучшить программу» доступна в окн
   expect(store.every((r) => r.periodization!.version === "v2")).toBe(true);
   await expect(page.locator(".laid-notice")).toContainText("Умного DUP v2");
   // Карточка переименовалась и перестала предлагать апгрейд
-  await expect(page.getByRole("heading", { name: "Умный DUP v2 · Баланс и защита" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Умный DUP v2 · Три волны" })).toBeVisible();
   await expect(page.locator(".laid-v2-upgrade-btn")).toHaveCount(0);
   // В окне «Обновить максимумы» цикла v2 переключателей больше нет: цикл управляется сам
   await page.getByRole("button", { name: /Дэвид Лейд · DUP/ }).click();
   await dialog(page).getByRole("button", { name: "Обновить максимумы", exact: true }).click();
   const d2 = dialog(page);
-  await expect(d2.getByText("Умный DUP v2 · Баланс и защита")).toBeVisible();
+  await expect(d2.getByText("Умный DUP v2 · Три волны")).toBeVisible();
   await expect(d2.getByRole("switch", { name: /Плавающая неделя/ })).toHaveCount(0);
   await expect(d2.getByRole("button", { name: "Улучшить программу", exact: true })).toHaveCount(0);
 });
@@ -443,7 +447,7 @@ for (const size of SIZES) {
     await expect(d.locator(".laid-comp-day").first().locator(".laid-origin.original").first()).toHaveText("оригинал");
     expect(await d.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     expect(await overflow(page)).toBeLessThanOrEqual(1);
-    expect(await touchInDialog(page)).toEqual([]);
+    expect(await touchTargets(page)).toEqual([]);
     expect((await clipped(page, "dialog[open]")).wide).toEqual([]);
     // плашки не сжаты и не обрезаны
     const chips = await d.locator(".laid-status, .laid-origin, .laid-now").evaluateAll((els) =>
@@ -927,7 +931,12 @@ test("DUP v2 converts entered 1RM once and preserves a manual training max", asy
   await d.getByRole("button", { name: "Улучшить программу", exact: true }).click();
   await d.getByRole("combobox", { name: "Источник максимума: жим лёжа", exact: true }).selectOption("tested");
   await fillMaxes(page, { ...MAXES, bench: 120 });
-  await expect(d.getByText(/ТМ 108 кг · 95 % ТМ = 102,6 кг/)).toBeVisible();
+  const bench = d.locator('[data-lift="bench"]');
+  await expect(bench.locator(".laid-start-current")).toContainText("ТМ 108 кг");
+  await expect(d.getByLabel("ТМ: тяга трэп-грифа")).toHaveValue("140");
+  await bench.locator("summary").click();
+  await expect(bench.locator(".laid-start-body section")).toHaveCount(2);
+  await expect(bench.locator(".laid-start-body section").first()).toContainText("102,5 кг");
   await d.getByRole("button", { name: "Создать программу", exact: true }).click();
   await expect.poll(() => puts.length).toBe(6);
   for (const r of puts) {
@@ -936,4 +945,336 @@ test("DUP v2 converts entered 1RM once and preserves a manual training max", asy
     expect(r.periodization!.v2TmAnchors!.bench).toEqual({ mode: "tested", kg: 120 });
     expect(r.periodization!.v2TmAnchors!.squat).toEqual({ mode: "manual", kg: 100 });
   }
+});
+
+for (const viewport of [...SIZES, { width: 430, height: 932 }]) {
+  test(`DUP v2 · блок икр и пресса меняет план и сохранённый объём · ${viewport.width}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const { puts } = await laidApp(page);
+    await openPrograms(page);
+    await page.getByRole("button", { name: /Дэвид Лейд · DUP/ }).click();
+    const d = dialog(page);
+    await d.getByRole("button", { name: "Улучшить программу", exact: true }).click();
+    await fillMaxes(page);
+    const extra = d.getByRole("switch", { name: /^Икры и пресс/ });
+    await expect(extra).toBeChecked();
+    await expect(extra).toContainText("Итого за неделю: 124");
+    await extra.click();
+    await expect(extra).not.toBeChecked();
+    await expect(extra).toContainText("Итого за неделю: 104");
+    await d.getByText("Заменить упражнения на весь цикл", { exact: true }).click();
+    const counts = d.locator(".laid-volume-counts");
+    await expect(counts.first()).toBeVisible();
+    await expect(counts.first()).toContainText(/Прямые: \d+ · косвенные: \d+/);
+    expect(await counts.evaluateAll(nodes => nodes.every(node => node.scrollWidth <= node.clientWidth + 1))).toBe(true);
+    expect(await overflow(page)).toBeLessThanOrEqual(1);
+    await d.getByRole("button", { name: "Создать программу", exact: true }).click();
+    await expect.poll(() => puts.length).toBe(6);
+    expect(puts.every(r => r.periodization?.version === "v2" && !r.periodization.extras)).toBe(true);
+    expect(LaidDupPlan.cycleMuscleVolume(puts).totalSets).toBe(104);
+    await page.getByRole("button", { name: "Расписание (10 нед.)", exact: true }).click();
+    await expect(d.locator(".laid-explain")).toContainText("DUP v2");
+    await d.getByRole("button", { name: "Волна 3", exact: true }).click();
+    await expect(d.locator(".laid-wave-banner")).toContainText("Недели 8–10");
+    await expect(d.locator(".laid-wave-banner")).toContainText("90 / 95 / 100 % ТМ");
+    await d.getByText("Состав дней: оригинал и добавленное").click();
+    await expect(d.locator(".laid-audit-card")).not.toContainText("Push 2 выстроен");
+    expect(await overflow(page)).toBeLessThanOrEqual(1);
+  });
+}
+
+for (const viewport of [{ width: 320, height: 640 }, { width: 390, height: 844 }]) {
+  test(`Adaptive · предпросмотр, календарь и повторное добавление рядом с активным циклом · ${viewport.width}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const existing = sixRoutines();
+    const { puts, store } = await laidApp(page, { routines: existing });
+    await openPrograms(page);
+    if (viewport.width === 320) await page.addStyleTag({ content: "html { font-size: 120% !important }" });
+    const open = page.getByRole("button", { name: /Тяга · Adaptive/ });
+    await open.click();
+    const d = dialog(page);
+    await expect(d).toContainText("89 рабочих подходов в неделю");
+    await expect(d.getByLabel("Добавить в календарь")).not.toBeChecked();
+    await d.getByText("Икры и пресс", { exact: true }).click();
+    await expect(d).toContainText("76 рабочих подходов");
+    await d.locator("summary").first().click();
+    await expect(d).toContainText("Нейтральный хват");
+    expect(await d.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await d.getByRole("button", { name: "Express" }).click();
+    await expect(d).toContainText("62 рабочих подхода");
+    await d.getByRole("button", { name: "Classic" }).click();
+    await expect(d).toContainText("85 рабочих подходов за 8 дней");
+    await d.getByText("Добавить в календарь", { exact: true }).click();
+    await expect(d).toContainText("Тренировки могут совпасть");
+    await d.getByLabel("Начало цикла").fill("2026-11-10");
+    await d.locator("summary").nth(2).click();
+    expect(await d.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    expect(puts).toHaveLength(0);
+    await d.getByRole("button", { name: "Добавить тренировки · 6" }).click();
+    await expect(d).toHaveCount(0);
+    expect(puts.map(r => r.eightDayCycle?.day)).toEqual([1, 2, 3, 5, 6, 7]);
+    expect(puts.every(r => r.eightDayCycle?.start === "2026-11-10" && r.historyScope === "routine")).toBe(true);
+    expect(store.filter(r => r.periodization)).toEqual(existing);
+    expect(await overflow(page)).toBeLessThanOrEqual(1);
+    await open.click();
+    await d.getByRole("button", { name: "Classic" }).click();
+    await expect(d.getByRole("button", { name: "Все дни уже добавлены" })).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(d).toHaveCount(0);
+    expect(puts).toHaveLength(6);
+  });
+}
+
+const loggedV2Top = (date: string, r: Routine, rir: number | null): Workout => {
+  const w = new TrainingProgram(r).start([], "UTC", date, date);
+  const e = w.exercises[0], s = e.sets[0];
+  return { ...w, exercises: [{ ...e, sets: [{ ...s, done: true, rir, laidV2: { ...s.laidV2, rirSource: "explicit",
+    rest: { source: "measured", warmupSeconds: s.laidV2!.plan!.target.restSeconds } } }] }] };
+};
+
+test("DUP v2 · без силового дня прибавку нужно подтвердить даже при включённой автокоррекции", async ({ page }) => {
+  const cycle = LaidDupPlan.routines({ version: "v2", extras: true, light: true, startMonday: "2026-10-26",
+    autoEscalate: true, maxes: { ...MAXES, bench: 108 } }).map(r => ({ ...r, revision: 1 }));
+  const workouts = [loggedV2Top("2026-11-03", cycle[1], 4), loggedV2Top("2026-11-07", cycle[4], null), loggedV2Top("2026-11-10", cycle[1], 4)];
+  const { puts, store } = await laidApp(page, { routines: cycle, workouts });
+  await openPrograms(page);
+  const suggestion = page.locator(".laid-suggest").filter({ hasText: "без силового дня" });
+  await expect(suggestion).toContainText("только вручную");
+  await expect(suggestion).toContainText("Текущая неделя не изменится");
+  const summary = suggestion.locator("summary");
+  await expect(summary).toContainText("Дважды легче плана");
+  await summary.click();
+  await expect(suggestion).toContainText("рост силы не подтверждён");
+  await expect(suggestion.locator("time")).toHaveCount(2);
+  await expect(suggestion.locator(".laid-tm-set").last()).toContainText("RIR 2–3");
+  await expect(suggestion.locator(".laid-tm-set").last()).toContainText("RIR 4");
+  await expect(suggestion.locator(".laid-tm-set").last()).toContainText("03:30 · план 03:30");
+  await expect(suggestion.locator(".laid-tm-preview")).toContainText("105 → 107,5 кг");
+  await expect(suggestion.locator(".laid-tm-preview")).toContainText("95 кг · без изменений");
+  for (const width of [360, 430, 390, 320]) {
+    const height = width === 320 ? 640 : 844;
+    await page.setViewportSize({ width, height });
+    await page.evaluate(w => document.documentElement.style.fontSize = w === 320 ? "120%" : "", width);
+    expect(await overflow(page)).toBeLessThanOrEqual(1);
+    expect(await suggestion.evaluate(el => [el,...el.querySelectorAll("summary, span, dl, dd, p, button")]
+      .filter(n => n.clientWidth && n.scrollWidth > n.clientWidth+1).map(n => n.className))).toEqual([]);
+    expect(await touchTargets(page, suggestion)).toEqual([]);
+    if (process.env.DUP_SCREENSHOTS && (width === 320 || width === 390)) {
+      // Capture the complete card separately from the real, scrollable viewport.
+      const target = suggestion.getByRole("button");
+      if (width === 320) await page.screenshot({path:`${process.env.DUP_SCREENSHOTS}/tm-scroll.png`,animations:"disabled"});
+      await page.setViewportSize({ width, height: Math.max(height, await suggestion.evaluate(el => Math.ceil(el.getBoundingClientRect().height)) + 230) });
+      await suggestion.evaluate(el => el.scrollIntoView({block:"center", behavior:"instant"}));
+      await suggestion.screenshot({path:`${process.env.DUP_SCREENSHOTS}/tm-${width}.png`,animations:"disabled"});
+      await page.setViewportSize({ width, height });
+      await target.evaluate(el => el.scrollIntoView({block:"center", behavior:"instant"}));
+    }
+  }
+  expect(puts).toHaveLength(0);
+  await suggestion.getByRole("button", { name: "Применить ТМ с недели 4" }).click();
+  await expect.poll(() => puts.length).toBe(6);
+  await expect(suggestion).toHaveCount(0);
+  for (const r of store) {
+    expect(LaidDupPlan.maxesFor(r.periodization!, 2).bench).toBe(108);
+    expect(LaidDupPlan.maxesFor(r.periodization!, 3).bench).toBe(109.5);
+  }
+  await page.reload();
+  await openPrograms(page);
+  await expect(suggestion).toHaveCount(0);
+  const scheduled = page.locator(".laid-tm-review");
+  await expect(scheduled).toContainText("ТМ на неделю 4 · запланировано");
+  await expect(scheduled.getByRole("button")).toHaveCount(0);
+  await scheduled.locator("summary").focus();
+  await page.keyboard.press("Enter");
+  await expect(scheduled.locator(".laid-tm-preview")).toBeVisible();
+  await expect(scheduled).toContainText("95 кг · без изменений");
+  expect(puts).toHaveLength(6);
+  expect(await overflow(page)).toBeLessThanOrEqual(1);
+});
+
+function recoveryLog(cycle: Routine[], date: string, index: number): Workout {
+  const w = new TrainingProgram(cycle[index]).start([], "UTC", date, date);
+  const e = w.exercises[0], s = e.sets[0];
+  return { ...w, exercises: [{ ...e, sets: [{ ...s, done: true, reps: s.reps - 1, rir: 0,
+    laidV2: { ...s.laidV2, rirSource: "explicit", rest: { source: "measured", warmupSeconds: s.laidV2!.plan!.target.restSeconds } } }] }] };
+}
+
+test("DUP v2 · восстановление: две пары просадок, будущая разгрузка вручную и отмена после перезагрузки", async ({ page }) => {
+  const cycle = LaidDupPlan.routines({ version: "v2", extras: true, light: true, startMonday: "2026-10-26", maxes: MAXES }).map(r => ({ ...r, revision: 1 }));
+  const workouts = ["2026-11-02", "2026-11-03", "2026-11-09", "2026-11-10"].map((date,i) => recoveryLog(cycle, date, i % 2));
+  const { puts, store } = await laidApp(page, { routines: cycle, workouts });
+  await openPrograms(page);
+  const prompt = page.locator(".laid-recovery-review");
+  await expect(prompt.locator("li")).toHaveCount(2);
+  await page.addStyleTag({ content: "html { font-size: 120% !important }" });
+  for (const width of [430,390,360,320]) {
+    await page.setViewportSize({ width, height: 740 });
+    await expect(prompt).toContainText("75 % ТМ");
+    expect(await overflow(page)).toBeLessThanOrEqual(1);
+    expect(await prompt.getByRole("button").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  }
+  expect(puts).toHaveLength(0);
+  await prompt.getByRole("button", { name: "Добавить разгрузку на неделю 4" }).click();
+  await expect.poll(() => puts.length).toBe(6);
+  expect(store.every(r => r.periodization?.deloadWeeks?.join() === "3,6")).toBeTruthy();
+  await page.reload();
+  await openPrograms(page);
+  await expect(prompt).toHaveCount(0);
+  await page.getByRole("button", { name: "Отменить разгрузку на неделе 4" }).click();
+  await expect.poll(() => puts.length).toBe(12);
+  await expect(prompt).toBeVisible();
+  expect(store.every(r => r.periodization?.deloadWeeks?.join() === "6")).toBeTruthy();
+});
+
+test("DUP v2 · восстановление: вес на плитке после паузы совпадает со стартом", async ({ page }) => {
+  const cycle = LaidDupPlan.routines({ version: "v2", extras: true, light: true, startMonday: "2026-10-19", maxes: MAXES }).map(r => ({ ...r, revision: 1 }));
+  const workouts = [recoveryLog(cycle, "2026-10-26", 0)];
+  const { puts } = await laidApp(page, { routines: cycle, workouts });
+  await page.setViewportSize({ width: 320, height: 720 });
+  await openPrograms(page);
+  await expect(page.getByText("Возврат · тренировка 1 из 2")).toBeVisible();
+  const tile = page.locator(".laid-day-tile").nth(1);
+  const expected = new TrainingProgram(cycle[1]).start(workouts, "UTC", "2026-11-10", "2026-11-10", { cycle }).exercises[0].sets;
+  await expect(tile.locator(".laid-day-plan")).toContainText("Возврат");
+  await expect(tile.locator(".laid-day-plan")).toContainText(String(expected[0].weight).replace(".", ","));
+  expect(await overflow(page)).toBeLessThanOrEqual(1);
+  expect(puts).toHaveLength(0);
+  await tile.getByRole("button", { name: "Начать" }).click();
+  const first = page.getByLabel(/подход 1, вес$/).first();
+  await expect(first).toBeVisible();
+  expect(Number((await first.inputValue()).replace(",", "."))).toBe(expected[0].weight);
+});
+
+test("DUP v2 · одна автопоправка с двумя сравнениями прошлых тренировок", async ({ page }) => {
+  const cycle = LaidDupPlan.routines({ version: "v2", extras: true, light: true, startMonday: "2026-10-12",
+    autoEscalate: true, maxes: { ...MAXES, bench: 108 } }).map(r => ({ ...r, revision: 1 }));
+  const workouts = [
+    loggedV2Top("2026-10-13", cycle[1], 2), loggedV2Top("2026-10-20", cycle[1], 2),
+    loggedV2Top("2026-10-27", cycle[4], null), loggedV2Top("2026-11-03", cycle[1], 4),
+    loggedV2Top("2026-11-07", cycle[4], null), loggedV2Top("2026-11-10", cycle[1], 4),
+  ];
+  const { puts, store } = await laidApp(page, { routines: cycle, workouts });
+  await openPrograms(page);
+  const scheduled = page.locator(".laid-tm-review");
+  await expect(scheduled).toContainText("ТМ на неделю 6 · запланировано");
+  await expect(scheduled.getByRole("button")).toHaveCount(0);
+  await expect(scheduled.locator("summary")).toContainText("Два улучшения по журналу");
+  await scheduled.locator("summary").click();
+  await expect(scheduled.locator("time")).toHaveCount(4);
+  expect(await scheduled.locator("time").evaluateAll(nodes => nodes.map(n => n.getAttribute("datetime"))))
+    .toEqual(["2026-11-03", "2026-10-13", "2026-11-10", "2026-10-20"]);
+  await expect(scheduled.locator(".laid-tm-set p")).toHaveText([
+    /102,5 кг × 3 · RIR 2/, /95 кг × 5 · RIR 2/,
+  ]);
+  await expect(scheduled).toContainText("105 кг × 3 · RIR 4");
+  await expect(scheduled).toContainText("97,5 кг × 5 · RIR 4");
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.evaluate(w => document.documentElement.style.fontSize = w === 320 ? "120%" : "", width);
+    expect(await overflow(page)).toBeLessThanOrEqual(1);
+    expect(await scheduled.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  }
+  if (process.env.DUP_SCREENSHOTS) {
+    await expect(page.getByText(/^ТМ адаптирован:/)).toBeHidden({ timeout: 10_000 });
+    await scheduled.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+    await scheduled.screenshot({ path: `${process.env.DUP_SCREENSHOTS}/tm-history.png`, animations: "disabled" });
+  }
+  await page.reload();
+  await openPrograms(page);
+  await expect(scheduled.locator("summary")).toContainText("Два улучшения по журналу");
+  expect(puts).toHaveLength(6);
+  for (const r of store) {
+    expect(r.periodization!.v2TmStages).toHaveLength(1);
+    expect(LaidDupPlan.maxesFor(r.periodization!, 4).bench).toBe(108);
+    expect(LaidDupPlan.maxesFor(r.periodization!, 5).bench).toBe(109.5);
+  }
+});
+
+test("DUP v2 · старт: черновики разных версий, ТМ, 1ПМ и истории не смешиваются", async ({ page }) => {
+  const cycle = LaidDupPlan.routines({ version: "v2", extras: true, light: true, startMonday: "2026-10-26",
+    maxes: { ...MAXES, bench: 108 } });
+  const ohp = cycle.find(r => r.periodization?.day === "push2")!;
+  const workouts = [loggedV2Top("2026-11-03", cycle[1], 2), loggedV2Top("2026-11-10", cycle[1], 2),
+    loggedV2Top("2026-10-31", ohp, 2), loggedV2Top("2026-11-07", ohp, 2)];
+  const { puts } = await laidApp(page, { workouts });
+  await openPrograms(page);
+  await page.getByRole("button", { name: /Дэвид Лейд · DUP/ }).click();
+  const d = dialog(page);
+  const bench = d.locator('[data-lift="bench"]');
+  const value = bench.locator("input");
+  const source = bench.locator("select");
+  const openV2 = d.getByRole("button", { name: "Улучшить программу", exact: true });
+  await fillMaxes(page, { ...MAXES, bench: 125 });
+  await openV2.click();
+  await expect(value).toHaveValue("");
+  await expect(d.getByLabel("ТМ: тяга трэп-грифа")).toHaveValue("");
+  await fillMaxes(page, { ...MAXES, bench: 95 });
+  await source.selectOption("tested");
+  await expect(value).toHaveValue("");
+  await value.fill("120");
+  await d.getByRole("button", {name: "Вернуться к оригиналу"}).click();
+  await expect(value).toHaveValue("125");
+  await openV2.click();
+  await expect(value).toHaveValue("120");
+  await expect(source).toHaveValue("tested");
+  await expect(bench).toContainText("ТМ 108 кг");
+  await source.selectOption("manual");
+  await expect(value).toHaveValue("95");
+  const summary = bench.locator("summary");
+  await summary.focus();
+  await summary.press("Enter");
+  const info = bench.locator(".laid-start");
+  await expect(info.locator("li time")).toHaveCount(2);
+  await expect(info.locator("li time").first()).toHaveAttribute("datetime", "2026-11-10");
+  await expect(info.locator("li strong").first()).toHaveText("≈ 117,2 кг");
+  await expect(info.locator("section")).toHaveCount(2);
+  await expect(info).toContainText("Твой ввод → по журналу");
+  const estimate = LaidDupPlan.v2AnchorEstimate(workouts, "bench", "2026-11-10")!;
+  const tm = LaidDupPlan.v2TmFromAnchor({mode: "estimated", kg: estimate});
+  await expect(info.locator(".laid-start-apply")).toContainText(`ТМ ${LaidDupPlan.kg(tm)} кг`);
+  for (const width of [360,430,390,320]) {
+    const height = width === 320 ? 640 : 844;
+    await page.setViewportSize({width,height});
+    await page.evaluate(w => document.documentElement.style.fontSize = w === 320 ? "120%" : "", width);
+    await info.evaluate(el => el.scrollIntoView({block:"start",behavior:"instant"}));
+    expect(await overflow(page)).toBeLessThanOrEqual(1);
+    expect(await d.evaluate(el => el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+    expect(await bench.evaluate(el => [el,...el.querySelectorAll("summary, section, .laid-start, button, p, li, select")]
+      .filter(n => n.clientWidth && n.scrollWidth > n.clientWidth+1).map(n => n.className))).toEqual([]);
+    expect(await info.evaluate(el => Array.from(el.querySelectorAll("summary,button")).every(n=>n.getBoundingClientRect().height >= 44))).toBe(true);
+    if (process.env.DUP_SCREENSHOTS && (width === 320 || width === 390)) {
+      await page.screenshot({path:`${process.env.DUP_SCREENSHOTS}/start-${width}.png`,animations:"disabled"});
+    }
+  }
+  expect(puts).toHaveLength(0);
+  await info.locator(".laid-start-apply").click();
+  await expect(source).toHaveValue("estimated");
+  await expect(value).toHaveValue(LaidDupPlan.kg(estimate));
+  await expect(info.locator(".laid-start-current")).toContainText(`ТМ ${LaidDupPlan.kg(tm)} кг`);
+  await expect(info).not.toContainText("Твой ввод → по журналу");
+  await source.selectOption("manual");
+  await expect(value).toHaveValue("95");
+  await d.getByRole("button", { name: "Заполнить из истории" }).click();
+  await expect(source).toHaveValue("estimated");
+  await expect(value).toHaveValue(LaidDupPlan.kg(estimate));
+  await expect(d.getByLabel("ТМ: присед")).toHaveValue("100");
+  await page.setViewportSize({width:390,height:844});
+  await page.evaluate(() => document.documentElement.style.fontSize = "");
+  if (process.env.DUP_SCREENSHOTS) {
+    await bench.evaluate(el => el.scrollIntoView({block:"start",behavior:"instant"}));
+    await page.screenshot({path:`${process.env.DUP_SCREENSHOTS}/selected.png`,animations:"disabled"});
+  }
+  const date = await info.locator("section time").first().getAttribute("datetime");
+  const text = await info.locator("section").first().innerText();
+  await d.getByRole("button", { name: "Создать программу", exact: true }).click();
+  await expect.poll(() => puts.length).toBe(6);
+  for (const {periodization:p} of puts) {
+    expect(p?.maxes.bench).toBe(tm);
+    expect(p?.v2TmAnchors?.bench).toEqual({mode: "estimated",kg: estimate});
+    expect(p?.v2TmAnchors?.squat).toEqual({mode: "manual",kg: 100});
+    expect(JSON.stringify(p)).not.toContain("2026-11-03");
+  }
+  const benchDay = puts.find(r => r.periodization?.day === "push1")!;
+  const sets = new TrainingProgram(benchDay).start([],"UTC",date!,date!,{cycle:puts}).exercises[0].sets;
+  for (const set of sets) expect(text).toContain(`${LaidDupPlan.kg(set.weight)} кг`);
 });

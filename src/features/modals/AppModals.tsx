@@ -404,6 +404,9 @@ export function AppModals({
             Твои недельные ориентиры по прямым подходам. Исходные числа — настройки приложения, не
             универсальные нормы или персональная программа.
           </p>
+          <button type="button" className="button secondary" onClick={() => setModal("rp_volume")}>
+            Объём по мышцам за 7 дней
+          </button>
           <div className="goal-settings">
             {MUSCLES.map((m) => (
               <label key={m.id}>
@@ -481,6 +484,9 @@ export function AppModals({
             </label>
           </div>
           <GymInventorySettings />
+          <button type="button" className="button secondary" onClick={() => setModal("machines")}>
+            Мои тренажёры
+          </button>
           <BiomechanicsProfileSettings accountId={account.id} />
           <label className="settings-safety-toggle">
             <input
@@ -884,7 +890,7 @@ export function AppModals({
       ) : null}
 
       {modal === "machines" && (
-        <Modal title="Мои тренажёры" onClose={() => setModal(null)} wide>
+        <Modal title="Мои тренажёры" onClose={() => setModal("settings")} wide>
           <Suspense fallback={<ModalFallback />}>
             <MachineManager
               machines={product.machines ?? []}
@@ -969,7 +975,7 @@ export function AppModals({
       ) : null}
 
       {modal === "rp_volume" ? (
-        <Modal title="Ориентиры недельного объёма" onClose={() => setModal(null)} wide>
+        <Modal title="Ориентиры недельного объёма" onClose={() => setModal("settings")} wide>
           <Suspense fallback={<ModalFallback />}>
             <VolumeLandmarksModal
               workouts={displayed}

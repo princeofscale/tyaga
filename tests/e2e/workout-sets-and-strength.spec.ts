@@ -321,43 +321,52 @@ test("R02-REQ02: повторный импорт заменяет прежний
 });
 
 /** Перезагрузка с ожиданием: файл каталога должен быть докачан сам, до всякого «Добавить упражнение». */
-async function reloadAndWaitForCatalog(page: Page) {
-  const catalog = page.waitForResponse((r) => /ExerciseLibrary-.*\.js/.test(r.url()) && r.ok());
-  const workout = page.waitForResponse((r) => /WorkoutView-.*\.js/.test(r.url()) && r.ok());
-  const modals = page.waitForResponse((r) => /AppModals-.*\.js/.test(r.url()) && r.ok());
-  await page.reload();
-  await Promise.all([catalog, workout, modals]);
-  // У файла каталога есть свои зависимости: ждём, пока докачается всё.
+async function waitForCatalogPrecache(page: Page) {
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const keys = (await caches.keys()).filter((k) => k.startsWith("tyaga-shell-"));
+          if (!keys[0]) return false;
+          const entries = await (await caches.open(keys[0])).keys();
+          const hasCatalog = entries.some((r) => /\/assets\/ExerciseLibrary-.*\.js$/.test(new URL(r.url).pathname));
+          const hasWorkout = entries.some((r) => /\/assets\/WorkoutView-.*\.js$/.test(new URL(r.url).pathname));
+          return hasCatalog && hasWorkout;
+        }),
+      { timeout: 20000 },
+    )
+    .toBe(true);
   await page.waitForLoadState("networkidle");
 }
 
-test("R02-REQ04: без сети каталог открывается — файл докачан заранее, консоль чистая", async ({ page, context }) => {
-  const f = await round01Fixture(page);
-  const logged: string[] = [];
-  page.on("console", (m) => m.type() === "error" && logged.push(m.text()));
-  await reloadAndWaitForCatalog(page);
-  await context.setOffline(true);
-  await page.getByRole("button", { name: "Начать тренировку", exact: true }).first().click();
-  await page.getByRole("button", { name: "Добавить упражнение", exact: true }).click();
-  await expect(page.getByRole("button", { name: `Добавить ${BENCH}`, exact: true })).toBeVisible();
-  await expect(page.getByRole("alert").filter({ hasText: "Каталог не загрузился" })).toHaveCount(0);
-  expect(f.errors).toEqual([]);
-  expect(logged.filter((t) => /module|dynamically imported|Failed to fetch/i.test(t))).toEqual([]);
+test.describe("R02-REQ04: каталог без сети при прогретом SW", () => {
+  test.use({ serviceWorkers: "allow" });
+
+  test("R02-REQ04: без сети каталог открывается — файл докачан заранее, консоль чистая", async ({ page, context }) => {
+    const f = await round01Fixture(page);
+    const logged: string[] = [];
+    page.on("console", (m) => m.type() === "error" && logged.push(m.text()));
+    await waitForCatalogPrecache(page);
+    await context.setOffline(true);
+    await page.getByRole("button", { name: "Начать тренировку", exact: true }).first().click();
+    await page.getByRole("button", { name: "Добавить упражнение", exact: true }).click();
+    await expect(page.getByRole("button", { name: `Добавить ${BENCH}`, exact: true })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "Каталог не загрузился" })).toHaveCount(0);
+    expect(f.errors).toEqual([]);
+    expect(logged.filter((t) => /module|dynamically imported|Failed to fetch/i.test(t))).toEqual([]);
+  });
 });
 
 test("R02-REQ04: каталог не докачан и связи нет — «Каталог не загрузился. Нет связи. Повторить», потом открывается", async ({ page, context }) => {
   const f = await round01Fixture(page);
   let blocked = true;
   await page.route("**/assets/ExerciseLibrary-*.js", (route) => (blocked ? route.abort("internetdisconnected") : route.continue()));
-  // Файл каталога не пришёл, зато экран тренировки успел докачаться заранее: перезагружаем страницу уже с обрывом каталога.
-  const workout = page.waitForResponse((r) => /WorkoutView-.*\.js/.test(r.url()) && r.ok());
-  const modals = page.waitForResponse((r) => /AppModals-.*\.js/.test(r.url()) && r.ok());
-  await page.reload();
-  await Promise.all([workout, modals]);
-  await page.waitForLoadState("networkidle");
-  await expect(page.getByRole("heading", { name: "Сегодня", exact: true })).toBeVisible();
-  await context.setOffline(true);
+  // Файл каталога не пришёл, зато экран тренировки уже загружен: заходим в него с обрывом каталога, затем теряем сеть.
   await page.getByRole("button", { name: "Начать тренировку", exact: true }).first().click();
+  await expect(page.getByRole("button", { name: "Добавить упражнение", exact: true })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await context.setOffline(true);
   await page.getByRole("button", { name: "Добавить упражнение", exact: true }).click();
   const failed = page.getByRole("alert").filter({ hasText: "Каталог не загрузился" });
   await expect(failed).toBeVisible();
@@ -371,17 +380,16 @@ test("R02-REQ04: каталог не докачан и связи нет — «�
   // Связь вернулась.
   blocked = false;
   await context.setOffline(false);
-  // Браузер помнит неудачный import() до конца жизни страницы: повтор — это перезагрузка, черновик остаётся.
-  const reloaded = page.waitForEvent("load");
+  // В зависимости от кэша import() в браузере «Повторить» либо подгружает каталог на месте, либо перезагружает страницу, сохраняя черновик.
   await failed.getByRole("button", { name: "Повторить", exact: true }).click();
-  await reloaded;
   const add = page.getByRole("button", { name: "Добавить упражнение", exact: true });
   const bench = page.getByRole("button", { name: `Добавить ${BENCH}`, exact: true });
-  // Страница перезагрузилась: черновик на месте, возвращаемся к нему.
   const resume = page.getByRole("button", { name: "Продолжить тренировку", exact: true }).first();
-  await expect(add.or(bench).or(resume).first()).toBeVisible();
-  if (await resume.isVisible()) await resume.click();
-  if (!(await bench.isVisible())) await add.click();
+  await expect(bench.or(resume).first()).toBeVisible({ timeout: 15000 });
+  if (await resume.isVisible()) {
+    await resume.click();
+    await add.click();
+  }
   await expect(bench).toBeVisible();
   expect(f.errors).toEqual([]);
 });

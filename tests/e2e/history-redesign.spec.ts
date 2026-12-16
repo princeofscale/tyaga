@@ -19,6 +19,7 @@ test("История: сводка, рекорды, итоги месяца, п�
   await round01Fixture(page, { workouts: history });
   await nav(page, "История").click();
 
+  await page.getByRole("button", { name: "Сводка", exact: true }).click();
   const stats = page.getByRole("region", { name: "Сводка истории" });
   await expect(stats).toContainText("Всего");
   await expect(stats).toContainText("5");
@@ -69,6 +70,7 @@ for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 800 });
     await round01Fixture(page, { workouts: history });
     await nav(page, "История").click();
+    await page.getByRole("button", { name: "Сводка", exact: true }).click();
     await expect(page.getByRole("region", { name: "Сводка истории" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Экспорт JSON", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Импорт истории", exact: true })).toBeVisible();

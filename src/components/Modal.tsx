@@ -22,6 +22,9 @@ export default function Modal({ title, children, onClose, wide = false }: { titl
   const finish = useCallback(() => {
     if (finished.current) return;
     finished.current = true;
+    // A veto must also cancel this attempt's fallback, or it can close a now-idle dialog later.
+    window.clearTimeout(timer.current);
+    timer.current = undefined;
     // `false` — родитель оставил окно открытым (например, спросил про несохранённые правки или идёт запрос): им можно пользоваться дальше.
     if (callback.current() === false) {
       finished.current = false;
@@ -41,8 +44,8 @@ export default function Modal({ title, children, onClose, wide = false }: { titl
   return <dialog ref={ref} className={`modal ${wide ? 'modal-wide' : ''} ${closing ? 'closing' : ''}`} aria-labelledby={titleId}
     onCancel={e => { e.preventDefault(); e.stopPropagation(); requestClose(); }}
     onClick={e => { if (e.target === e.currentTarget) requestClose(); }}
-    onAnimationEnd={e => { if (closing && e.target === e.currentTarget) finish(); }}>
-    <div className="modal-head"><h2 id={titleId}>{title}</h2><button className="icon-button" onClick={requestClose} aria-label="Закрыть окно"><X size={20} /></button></div>
+    onAnimationEnd={e => { if (closing && timer.current !== undefined && e.target === e.currentTarget) finish(); }}>
+    <div className="modal-head"><h2 id={titleId}>{title}</h2><button type="button" className="icon-button" onClick={requestClose} aria-label="Закрыть окно"><X size={20} /></button></div>
     {children}
   </dialog>;
 }

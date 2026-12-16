@@ -58,6 +58,16 @@ async function preview(page: Page, authenticated = true, savedTheme?: string) {
         body: JSON.stringify(value),
       });
     if (path === "/api/friends/status" && method === "PUT") return json({ ok: true });
+    if (path === "/api/friends" && method === "GET")
+      return json({ serverTime: +NOW, friends: [] });
+    if (path === "/api/friends/privacy" && method === "GET")
+      return json({
+        publicLink: true,
+        acceptRequests: true,
+        shareHistory: true,
+        sharePresence: true,
+        shareFocus: true,
+      });
     if (path === "/api/auth/session" && method === "GET")
       return json({ registered: true, profile: signedIn ? profile : null });
     if (path === "/api/data" && method === "GET")

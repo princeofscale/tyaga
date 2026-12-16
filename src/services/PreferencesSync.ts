@@ -110,13 +110,15 @@ export class PreferencesSync {
     }
   }
 
-  async pull(): Promise<{
+  async pull(applyRemote: (apply: () => void) => void = (apply) => apply()): Promise<{
     synced: boolean;
     preferences: UserPreferencesPayload | null;
     pushedLocal: boolean;
   }> {
-    const local = UserPreferences.readLocal(this.accountId, this.storage);
-    const meta = this.readMeta();
+    const snapshot = () => UserPreferences.readLocal(this.accountId, this.storage);
+    const before = JSON.stringify(snapshot());
+    const seq = PreferencesSync.writeSeq.get(this.accountId);
+    const newerPushStarted = () => PreferencesSync.writeSeq.get(this.accountId) !== seq;
     try {
       const remote = await this.client.request<{
         accountId: string;
@@ -124,17 +126,25 @@ export class PreferencesSync {
         updatedAt: number | null;
       }>("/api/preferences");
 
-      if (remote.accountId !== this.accountId) {
+      const local = snapshot();
+      if (newerPushStarted()) {
         return { synced: false, preferences: local, pushedLocal: false };
       }
 
-      if (meta.pending) {
+      const changed = JSON.stringify(local) !== before;
+      if (remote.accountId !== this.accountId) {
+        if (changed) this.markPending();
+        return { synced: false, preferences: local, pushedLocal: false };
+      }
+
+      if (changed || this.readMeta().pending) {
         const pushed = await this.push(local);
         return { synced: pushed.ok, preferences: local, pushedLocal: pushed.ok };
       }
 
       if (remote.preferences) {
-        UserPreferences.writeLocal(this.accountId, remote.preferences, this.storage);
+        const preferences = remote.preferences;
+        applyRemote(() => UserPreferences.writeLocal(this.accountId, preferences, this.storage));
         this.writeMeta({ pending: false, updatedAt: remote.updatedAt ?? Date.now() });
         return { synced: true, preferences: remote.preferences, pushedLocal: false };
       }
@@ -146,6 +156,8 @@ export class PreferencesSync {
 
       return { synced: true, preferences: null, pushedLocal: false };
     } catch {
+      const local = snapshot();
+      if (!newerPushStarted() && JSON.stringify(local) !== before) this.markPending();
       return { synced: false, preferences: local, pushedLocal: false };
     }
   }

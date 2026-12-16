@@ -58,6 +58,11 @@ const MAX_CATALOG_ENTRIES = 30;
 
 ${restPushWorkerSource}
 
+// SPA fallback may return index.html with HTTP 200 while a chunk is unavailable.
+function isHtmlFallback(pathname, response) {
+  return pathname.startsWith("/assets/") && (response.headers.get("content-type") || "").toLowerCase().includes("text/html");
+}
+
 self.addEventListener("install", (event) => {
   // Неатомарный precache: единичный сетевой сбой не срывает установку SW целиком.
   // skipWaiting() намеренно НЕ вызываем, чтобы открытые вкладки со старым JS не теряли свои ленивые чанки.
@@ -66,7 +71,7 @@ self.addEventListener("install", (event) => {
       Promise.allSettled(
         PRECACHE.map((url) =>
           fetch(new Request(url, { cache: "reload" }))
-            .then((res) => (res.ok ? cache.put(url, res) : undefined))
+            .then((res) => (res.status === 200 && !isHtmlFallback(url, res) ? cache.put(url, res) : undefined))
             .catch(() => undefined),
         ),
       ),
@@ -134,12 +139,10 @@ async function assetFirst(request, event) {
   const cache = await caches.open(CACHE);
   // Скрипты с crossorigin уходят с заголовком Origin, а предзагрузка — без него: Vary в сравнении лишний.
   const hit = await cache.match(request.url, { ignoreVary: true });
-  if (hit) return hit;
+  const pathname = new URL(request.url).pathname;
+  if (hit && !isHtmlFallback(pathname, hit)) return hit;
   const response = await fetch(request);
-  const contentType = (response.headers.get("content-type") || "").toLowerCase();
-  // Защита от отравления кэша: SPA-fallback отдаёт text/html с 200 на пропавший чанк /assets/*.
-  const isHtmlFallback = new URL(request.url).pathname.startsWith("/assets/") && contentType.includes("text/html");
-  if (response.ok && response.status === 200 && !isHtmlFallback) {
+  if (response.status === 200 && !isHtmlFallback(pathname, response)) {
     event.waitUntil(cache.put(request, response.clone()).catch(() => {}));
   }
   return response;

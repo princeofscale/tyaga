@@ -177,10 +177,11 @@ test("R01-REQ05: цифры недели ссылаются на пояснен�
   await expect(week).toContainText("1 тренировка");
   await expect(week).toContainText("4 подхода");
   const summary = page.locator(".week-summary");
-  await expect(summary).toContainText("зачтено зонам");
+  await expect(summary).toContainText(/8,5 \/ \d+ экв\. подх\./);
   await expect(summary).not.toContainText("Один подход засчитывается каждой зоне");
   await summary.click();
-  await expect(page.locator(".zones-panel")).toContainText("Один подход засчитывается каждой зоне");
+  await page.getByText("Как считается нагрузка по твоим целям", { exact: true }).click();
+  await expect(page.getByText(/Один подход засчитывается каждой зоне/)).toBeVisible();
   for (const path of ["Сегодня", "История", "Прогресс", "Упражнения"]) {
     await nav(page, path).click();
     await expect(page.locator("body")).not.toContainText(/(^|[^а-яё])сет(ов|а|ы)?([^а-яё]|$)/i);
@@ -278,14 +279,20 @@ for (const size of [
   });
 }
 
-test("R01-REQ08: контекст подхода открывается из панели строки и сохраняется", async ({ page }) => {
+test("R01-REQ08: панель строки правит только выбранный подход и сохраняет его в черновике", async ({ page }) => {
   await round01Fixture(page);
   await startWith(page, BENCH);
-  await expect(page.getByText("Контекст подхода 1", { exact: true })).toHaveCount(0);
-  await weight(page, 1).click();
-  await page.getByRole("button", { name: "Контекст подхода 1", exact: true }).click();
-  await page.getByText("Подход 1: амплитуда, хват и углы", { exact: true }).click();
-  await expect(page.getByLabel("Подход 1: амплитуда", { exact: true })).toBeVisible();
+  await weight(page, 1).fill("60");
+  await weight(page, 2).fill("50");
+  const controls = page.locator(".set-quick-controls-dock");
+  await expect(controls).toContainText("Быстрая правка · подход 2");
+  await controls.getByRole("button", { name: "+2.5", exact: true }).click();
+  await expect(weight(page, 2)).toHaveValue(/^52[.,]5$/);
+  await expect(weight(page, 1)).toHaveValue("60");
+  await page.reload();
+  await page.getByRole("button", { name: "Продолжить тренировку", exact: true }).click();
+  await expect(weight(page, 2)).toHaveValue(/^52[.,]5$/);
+  await expect(weight(page, 1)).toHaveValue("60");
 });
 
 test("R01-REQ09: число на вкладке «Основные» равно числу карточек", async ({ page }) => {
@@ -410,12 +417,6 @@ test("регрессия: черновик переживает перезагр
 
 // ───────────────────────── Доработка по QA (D1–D8) ─────────────────────────
 
-const hitsItself = (el: Element) => {
-  const r = el.getBoundingClientRect();
-  const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-  return !!top && (top === el || el.contains(top));
-};
-
 for (const size of [
   { width: 360, height: 800 },
   { width: 390, height: 844 },
@@ -427,23 +428,39 @@ for (const size of [
     await startWith(page, BENCH);
     await mark(page, 1); // запустился «Отдых 01:30»
     await page.getByRole("button", { name: "Убрать последний подход" }).first().click();
-    const buttons = [
-      page.getByRole("button", { name: "Минус 15 секунд", exact: true }),
-      page.getByRole("button", { name: "Плюс 30 секунд", exact: true }),
-      page.getByRole("button", { name: "Приостановить таймер", exact: true }),
-      page.getByRole("button", { name: "Пропустить отдых", exact: true }),
-      page.getByRole("button", { name: "Отменить удаление", exact: true }),
+    const skipRest = page.getByRole("button", { name: "Пропустить отдых", exact: true });
+    const undoRemove = page.getByRole("button", { name: "Отменить удаление", exact: true });
+    await expect(undoRemove).toBeVisible();
+    // Прокручиваем и проверяем перекрытие за один проход в браузере, чтобы уложиться в 3-секундный таймер отмены.
+    const labels = [
+      "Минус 15 секунд",
+      "Плюс 30 секунд",
+      "Приостановить таймер",
+      "Пропустить отдых",
+      "Отменить удаление",
     ];
-    const total = await page.evaluate(() => document.documentElement.scrollHeight);
-    const stops = new Set([0, total]);
-    for (let y = 0; y < total; y += 150) stops.add(y);
-    for (const y of stops) {
-      await page.evaluate((top) => window.scrollTo(0, top), y);
-      for (const button of buttons) {
-        await expect(button).toBeInViewport({ ratio: 1 });
-        expect(await button.evaluate(hitsItself), `«${await button.getAttribute("aria-label")}» перекрыта при прокрутке ${y}`).toBe(true);
+    const failure = await page.evaluate((names) => {
+      const total = document.documentElement.scrollHeight;
+      const stops = new Set([0, total]);
+      for (let y = 0; y < total; y += 150) stops.add(y);
+      for (const y of stops) {
+        window.scrollTo(0, y);
+        for (const label of names) {
+          const el = document.querySelector<HTMLElement>(`button[aria-label="${label}"]`);
+          if (!el) return `«${label}» исчезла при прокрутке ${y}`;
+          const r = el.getBoundingClientRect();
+          if (r.top < -0.5 || r.left < -0.5 || r.bottom > window.innerHeight + 0.5 || r.right > window.innerWidth + 0.5) {
+            return `«${label}» вне экрана при прокрутке ${y}`;
+          }
+          const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          if (!top || (top !== el && !el.contains(top))) {
+            return `«${label}» перекрыта при прокрутке ${y}`;
+          }
+        }
       }
-    }
+      return null;
+    }, labels);
+    expect(failure).toBeNull();
     // Две панели — друг под другом, не друг на друге.
     const boxes = await page.evaluate(() => {
       const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
@@ -452,10 +469,10 @@ for (const size of [
       return { undoBottom: undo.bottom, restTop: rest.top };
     });
     expect(boxes.undoBottom).toBeLessThanOrEqual(boxes.restTop);
-    await buttons[3].click();
+    await skipRest.click();
     await expect(page.locator(".rest-bar")).toHaveCount(0);
-    await expect(buttons[4]).toBeInViewport({ ratio: 1 });
-    await buttons[4].click();
+    await expect(undoRemove).toBeInViewport({ ratio: 1 });
+    await undoRemove.click();
     await expect(weight(page, 3)).toHaveCount(1);
   });
 }
