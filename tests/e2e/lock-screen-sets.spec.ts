@@ -60,6 +60,7 @@ for (const extend of [false, true]) test(`Android: два подхода с за
   const stored: Draft = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), draftKey);
   expect(stored.workout.exercises[0].sets.filter(s => s.done).map(s => s.id)).toEqual(events.map(e => e.step.setId));
   expect(stored.restUntil).toBe(previousUntil + (extend ? 30_000 : 0));
+  expect(stored.restRecommendation).toEqual({ seconds: 120, label: "Многосуставное · 2:00", reason: events[1].step.restReason });
   expect(stored.activity?.at).toBe(events[1].completedAt);
   expect(fixture.savedBodies).toHaveLength(0);
 });

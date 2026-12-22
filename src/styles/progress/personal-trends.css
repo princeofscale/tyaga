@@ -1,0 +1,84 @@
+@layer screens {
+  .personal-trends,
+  .personal-trends :is(.pt-groups, .pt-rows, .pt-proof, .pt-sets) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    min-inline-size: 0;
+  }
+  .personal-trends {
+    color: var(--text);
+    font-size: .88rem;
+    line-height: 1.4;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+  .personal-trends :is(p, h3) { margin: 0; }
+  .personal-trends h3 { font-size: .98rem; }
+  .personal-trends :is(p, small) { color: var(--muted); font-size: .8rem; }
+  .personal-trends :is(button, summary) {
+    cursor: pointer;
+    min-block-size: 44px;
+    min-inline-size: 44px;
+    max-inline-size: 100%;
+    block-size: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font: inherit;
+    text-align: start;
+    color: inherit;
+    background: none;
+    border: 0;
+    border-radius: 9px;
+    padding: 8px;
+    touch-action: manipulation;
+  }
+  .personal-trends :is(button, summary):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .personal-trends :is(.pt-link, .pt-graph, .pt-rules > summary) {
+    color: var(--accent-hover);
+    font-weight: 650;
+    padding-inline: 2px;
+  }
+  .personal-trends .pt-rules > summary { padding-block: 12px; }
+  .personal-trends .pt-rules p + p { margin-block-start: 7px; }
+  .personal-trends .pt-graph { display: flex; align-items: center; gap: .4em; }
+  .personal-trends .pt-graph svg { flex: none; }
+  .personal-trends :is(.pt-group, .personal-trend) {
+    min-inline-size: 0;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: 11px;
+  }
+  .personal-trends :is(.pt-group, .pt-toggle) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    inline-size: 100%;
+    gap: 2px;
+    padding: 9px 10px;
+  }
+  .personal-trends .pt-group[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+  .personal-trends .pt-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 5px; }
+  .personal-trends .pt-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+  .personal-trends [data-flagged="true"] .pt-toggle b { color: var(--accent-hover); }
+  .personal-trends .pt-proof { padding: 10px; border-block-start: 1px solid var(--line); }
+  .personal-trends .pt-day { font-size: .82rem; }
+  .personal-trends .pt-day time { font-weight: 700; }
+  .personal-trends .pt-sets {
+    margin-block-start: 4px;
+    gap: 4px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.5rem), 1fr));
+  }
+  .personal-trends .pt-sets button {
+    padding: 5px 3px;
+    text-align: center;
+    border: 1px solid var(--line);
+    background: var(--bg);
+  }
+  .personal-trends .pt-sets small { display: block; }
+  @media (hover: hover) {
+    .personal-trends :is(button, summary):hover { background-color: var(--accent-soft); }
+  }
+}

@@ -1,0 +1,90 @@
+@layer screens {
+  .progress-calendar {
+    container: progress-calendar / inline-size;
+    min-inline-size: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: .65rem;
+    line-height: 1.4;
+    color: var(--text);
+    font-size: .88rem;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+  .progress-calendar :is(p, dl, dd) { margin: 0; }
+  .progress-calendar button {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+    block-size: auto;
+    padding: 6px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface-2);
+    color: inherit;
+    font: inherit;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .progress-calendar button:disabled { opacity: .48; }
+  .progress-calendar button:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
+  .progress-calendar button[aria-pressed="true"] {
+    color: var(--on-accent);
+    background: var(--accent);
+    border-color: var(--accent);
+    font-weight: 700;
+  }
+  .pc-modes, .pc-nav, .pc-days, .pc-sources { display: grid; gap: 4px; }
+  .pc-modes { grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr)); }
+  .pc-nav { grid-template-columns: 44px minmax(44px, 1fr) 44px; }
+  .pc-nav button { display: grid; place-items: center; padding-inline: 1px; }
+  .pc-summary strong { font-size: 1rem; }
+  .pc-summary p, .pc-compare, .pc-legend, .pc-best span, .pc-sources small { color: var(--muted); font-size: .81rem; }
+  .pc-summary p:first-of-type, .pc-compare b { color: var(--text); }
+  .pc-compare { padding-block-start: .5rem; border-top: 1px solid var(--line); }
+  .pc-compare dl { display: grid; gap: .2rem; margin-block-start: .35rem; }
+  .pc-compare dl > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 .45rem; color: var(--text-soft); }
+  .progress-calendar .pc-best, .pc-sources button {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+    text-align: start;
+    padding: 8px 10px;
+    gap: 3px;
+  }
+  .progress-calendar .pc-best { background: var(--accent-soft); border-color: var(--accent-line); }
+  .pc-sources button { grid-template-columns: minmax(0, 1fr) auto; }
+  .pc-sources small { display: block; }
+  .pc-days { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .pc-days button {
+    display: grid;
+    place-items: center;
+    align-content: center;
+    padding: 4px 0;
+    font-size: .84rem;
+    line-height: 1.25;
+    color: var(--text-soft);
+  }
+  .pc-days button span { font-size: .72rem; }
+  .pc-days [aria-current="date"] b { text-decoration: underline; text-underline-offset: .1em; }
+  .pc-days [data-active="true"] { background: var(--accent-soft); border-color: var(--accent-line); color: var(--text); }
+  .pc-days button::after { content: ""; margin-top: 3px; border-radius: 50%; width: 5px; height: 5px; }
+  .pc-days [data-active="true"]::after { background: var(--accent); }
+  .pc-days [data-active="true"][aria-pressed="true"]::after { background: currentColor; }
+  .pc-legend::first-letter { color: var(--accent); }
+  /* На узком экране каждая неделя занимает две строки: пн–чт, пт–вс. */
+  .pc-days :is([data-weekday="0"], [data-weekday="4"]) { grid-column: 1; }
+  .pc-days :is([data-weekday="1"], [data-weekday="5"]) { grid-column: 2; }
+  .pc-days :is([data-weekday="2"], [data-weekday="6"]) { grid-column: 3; }
+  .pc-days [data-weekday="3"] { grid-column: 4; }
+  @container progress-calendar (min-width: 332px) {
+    .pc-days { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+    .pc-days [data-weekday="4"] { grid-column: 5; }
+    .pc-days [data-weekday="5"] { grid-column: 6; }
+    .pc-days [data-weekday="6"] { grid-column: 7; }
+  }
+  @container progress-calendar (max-width: 187px) {
+    .pc-days { grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); }
+    .pc-days [data-weekday] { grid-column: auto; }
+    .pc-nav { grid-template-columns: minmax(0, 1fr); }
+  }
+}

@@ -25,6 +25,7 @@ import type { VolumeReferenceOverrides } from "../domain/VolumeReferences";
 import { addCalendarDays, dateWindowLabel, trailingWindow } from "../lib/calendar";
 import type { DeloadPlanRecord } from "../domain/DeloadPlan";
 import { fmt, localDate, type Routine, type Workout } from "../lib/model";
+import { useSeriesGoals } from "../hooks/useSeriesGoals";
 import { useLiveClock, useStorageRevision } from "../lib/useNow";
 import "../styles/progress.css";
 
@@ -76,7 +77,10 @@ export default function SmartCoachPanel({
   bodyMassKg,
   deload,
   volumeReferences,
+  demo, onStrength,
 }: {
+  demo?: boolean;
+  onStrength?: (key: string) => void;
   workouts: Workout[];
   routines: Routine[];
   today: string;
@@ -99,6 +103,7 @@ export default function SmartCoachPanel({
     "tyaga:gym-inventory-change",
   ]);
 
+  const seriesGoals = useSeriesGoals(demo ? undefined : accountId);
   const report = useMemo(() => {
     void storeRev;
     return SmartCoach.analyze(
@@ -109,13 +114,19 @@ export default function SmartCoachPanel({
       effectiveNow,
       accountId,
       deload,
-      { volumeReferences, ...(bodyMassKg && bodyMassKg > 0 ? { currentBodyweightKg: bodyMassKg } : {}) },
+      { seriesGoals, volumeReferences, ...(bodyMassKg && bodyMassKg > 0 ? { currentBodyweightKg: bodyMassKg } : {}) },
     );
-  }, [workouts, routines, today, timeZone, effectiveNow, accountId, bodyMassKg, deload, storeRev, volumeReferences]);
+  }, [workouts, routines, today, timeZone, effectiveNow, accountId, bodyMassKg, deload, storeRev, volumeReferences, seriesGoals]);
 
   const v2 = report.v2;
   const { deload: ewma } = v2;
   const volume = report.volume;
+  const bio = report.biomechanics;
+  const effortSummary = [
+    bio.knownRirSets && `RIR 0–2: ${bio.rirBands.high} из ${bio.knownRirSets} с указанным RIR`,
+    bio.workingSets > bio.timedSets && `без RIR: ${bio.unknownRirSets - bio.timedSets}`,
+    bio.timedSets && `на время: ${bio.timedSets} подх.`,
+  ].filter(Boolean).join("; ");
   const recent = dateWindowLabel(volume.currentWindow);
   const baseline = dateWindowLabel(volume.baselineWindow);
   const recordedGroups = v2.readiness.filter(g => g.hasRecentLoad).length;
@@ -172,9 +183,7 @@ export default function SmartCoachPanel({
         </div>
         <div className="coach-v2-meta-strip">
           {report.planAdherence && <span><Activity size={13} aria-hidden="true" />План · {dateWindowLabel(trailingWindow(today, 14))}: {report.planAdherence.done}/{report.planAdherence.planned}</span>}
-          <span><Flame size={13} aria-hidden="true" />{recent}: {report.biomechanics.knownRirSets
-            ? `RIR 0–2: ${report.biomechanics.rirBands.high} из ${report.biomechanics.knownRirSets} с указанным RIR`
-            : (report.biomechanics.workingSets ? "RIR не указан" : "нет рабочих подходов")}; без RIR: {report.biomechanics.unknownRirSets}</span>
+          <span><Flame size={13} aria-hidden="true" />{recent}: {effortSummary || "нет рабочих подходов"}</span>
           <span><TrendingUp size={13} aria-hidden="true" />Жим:тяга · {dateWindowLabel(trailingWindow(today, 28))}: {report.ratios.pushSets}:{report.ratios.pullSets}</span>
         </div>
       </m.section>
@@ -225,6 +234,8 @@ export default function SmartCoachPanel({
                     )}
                   </div>
                   <p>{act.detail}</p>
+                  {act.exerciseKey && onStrength && <button className="text-button coach-series-link" type="button"
+                    onClick={() => onStrength(act.exerciseKey!)}>Открыть цель и график</button>}
                 </article>
               );
             })}
@@ -243,6 +254,7 @@ export default function SmartCoachPanel({
             <p className="tiny">{MuscleReadiness.describeSets(g)} · последняя запись: {MuscleReadiness.describeExposure(g)}</p>
             <small>{g.residualLoadIndex === null ? "Только стабилизация: индекс не рассчитывается." : `Расчётный индекс ${fmt(g.residualLoadIndex)} усл. ед.`}
               {g.imputedRirSets10d > 0 && ` Без RIR: ${g.imputedRirSets10d}; в индексе множитель 1.`}</small>
+            {MuscleReadiness.describeEmphasis(g) && <p className="tiny">{MuscleReadiness.describeEmphasis(g)}</p>}
           </> : <small>Нет данных</small>}
         </article>)}</div>
       </section>

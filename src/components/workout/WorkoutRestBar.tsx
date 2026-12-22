@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { m } from "motion/react";
-import { Pause, Play, X } from "lucide-react";
+import { ChevronDown, Pause, Play, X } from "lucide-react";
+import type { DraftRestRecommendation } from "../../lib/draft";
 import { audioHaptics } from "../../lib/audioHaptics";
 import { WorkoutRestTimer } from "../../domain/WorkoutRestTimer";
 import { formatWorkoutClock } from "./formatWorkoutClock";
@@ -10,7 +11,8 @@ export const WorkoutRestBar = memo(function WorkoutRestBar({
   restUntil,
   pausedRest,
   restSeconds,
-  restLabel,
+  recommendation,
+  sourceSetId,
   soundEnabled,
   reducedMotion,
   onShift,
@@ -21,7 +23,8 @@ export const WorkoutRestBar = memo(function WorkoutRestBar({
   restUntil: number | null;
   pausedRest: number | null;
   restSeconds: number;
-  restLabel?: string | null;
+  recommendation?: DraftRestRecommendation;
+  sourceSetId?: string;
   soundEnabled: boolean;
   reducedMotion: boolean | null;
   onShift: (seconds: number) => void;
@@ -99,13 +102,20 @@ export const WorkoutRestBar = memo(function WorkoutRestBar({
           }}
         />
       </div>
+      {recommendation?.reason && (
+        <details key={sourceSetId} className="rest-advice">
+          <summary>
+            <span>{recommendation.label}</span>
+            <span>Почему?<ChevronDown size={16} aria-hidden="true" /></span>
+          </summary>
+          <p>{recommendation.reason}</p>
+        </details>
+      )}
       <div className="rest-body">
         <div className="rest-copy">
-          <span>
-            {paused
-              ? "Отдых на паузе"
-              : restLabel || "Отдых"}
-          </span>
+          {(paused || !recommendation?.reason) && (
+            <span className="rest-status">{paused ? "Отдых на паузе" : recommendation?.label || "Отдых"}</span>
+          )}
           <span className="rest-digits active" aria-live="off">
             {formatWorkoutClock(remaining)}
           </span>

@@ -13,12 +13,12 @@ const draft = (page: Page) => page.evaluate(() => {
   return JSON.parse(localStorage.getItem(key)!) as Draft;
 });
 
-async function start(page: Page) {
+async function start(page: Page, names = [bench, pull, squat]) {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await button(page, "Начать тренировку").first().tap();
   const picker = page.getByRole("dialog", { name: "Добавить упражнения" });
-  for (const name of [bench, pull, squat]) {
+  for (const name of names) {
     await picker.getByRole("searchbox").fill(name);
     await picker.getByRole("button", { name: `Добавить ${name}`, exact: true }).tap();
   }
@@ -36,12 +36,17 @@ const reveal = (locator: Locator) => locator.evaluate((el) => el.scrollIntoView(
 
 // Browser-generated pointer events (including native scrolling and pointercancel),
 // rather than dispatching a synthetic DOM event that would bypass touch-action.
-async function swipe(page: Page, from: { x: number; y: number }, endY: number, cancel = false) {
+async function swipe(page: Page, from: { x: number; y: number }, endY: number, cancel = false, hold = false) {
   const client = await page.context().newCDPSession(page);
   try {
     await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] });
-    for (let i = 1; i <= 8; i++) {
-      const point = { x: from.x, y: from.y + (endY - from.y) * i / 8 };
+    if (hold) await expect(page.locator(".workout-grip[data-drag]")).toHaveCount(1, { timeout: 1800 });
+    // Реальное касание с замедлением перед отпусканием, а не бросок списка:
+    // при инерции Chromium использует следующий тап только для её остановки.
+    const steps = 12;
+    for (let i = 1; i <= steps; i++) {
+      const progress = 1 - (1 - i / steps) ** 3;
+      const point = { x: from.x, y: from.y + (endY - from.y) * progress };
       await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [point] });
       await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
     }
@@ -50,6 +55,95 @@ async function swipe(page: Page, from: { x: number; y: number }, endY: number, c
     await client.detach();
   }
 }
+
+test("В зале: зажатие названия переносит без выбора упражнения, а короткое касание по-прежнему выбирает", async ({ page }) => {
+  await start(page);
+  const menu = page.getByRole("navigation", { name: "Упражнения тренировки" });
+  const open = button(page, "Упражнения");
+  await open.tap();
+  const names = menu.locator(".gym-exercise-name");
+  await reveal(names.nth(1));
+  const original = await draft(page);
+  const [a, b, c] = original.workout.exercises;
+  // Long-press on a non-current exercise, not its dedicated drag grip.
+  const from = await center(names.last());
+  await swipe(page, from, from.y, false, true);
+  await expect(open).toHaveAttribute("aria-expanded", "true");
+  await expect(names).toHaveText([bench, pull, squat]);
+  for (const cancel of [true, false]) {
+    await swipe(page, await center(names.last()), (await center(names.first())).y, cancel, true);
+    await expect(names).toHaveText(cancel ? [bench, pull, squat] : [squat, bench, pull]);
+    await expect(open).toHaveAttribute("aria-expanded", "true");
+    await expect(menu.getByRole("button", { name: bench, exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("[data-drag], [data-drop], .exercise-drag-preview")).toHaveCount(0);
+    await expect.poll(async () => (await draft(page)).workout.exercises).toEqual(cancel ? [a, b, c] : [c, a, b]);
+  }
+  await button(page, "Отменить перенос").tap();
+  await expect(names).toHaveText([bench, pull, squat]);
+  await names.nth(1).tap();
+  await expect(open).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator(".gym-set-heading h2")).toHaveText(pull);
+});
+
+test("Длинный список: свайп листает упражнения, а после удержания край меню открывает скрытые цели", async ({ page }) => {
+  const exercises = [bench, pull, squat, "Жим ногами", "Сгибание ног сидя", "Жим штанги стоя", "Гоблет-присед",
+    "Тяга гантели одной рукой с опорой", "Становая тяга со штангой", "Румынская тяга с гантелями"];
+  await start(page, exercises);
+  await button(page, "Упражнения").tap();
+  const menu = page.locator(".gym-exercise-list");
+  const names = menu.locator(".gym-exercise-name");
+  await reveal(menu);
+  const middle = await center(names.nth(3));
+  await swipe(page, middle, middle.y - 120);
+  await expect.poll(() => menu.evaluate(el => el.scrollTop)).toBeGreaterThan(30);
+  await expect(names).toHaveText(exercises);
+  await expect(page.locator(".exercise-drag-preview")).toHaveCount(0);
+  await reveal(names.first());
+  const client = await page.context().newCDPSession(page);
+  try {
+    const from = await center(names.first());
+    const bottom = await menu.evaluate(el => el.getBoundingClientRect().bottom);
+    await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] });
+    await expect(grip(page, bench)).toHaveAttribute("data-drag", "Место 1");
+    await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: from.x, y: bottom - 4 }] });
+    await expect(grip(page, bench)).toHaveAttribute("data-drag", `Место ${exercises.length}`);
+    await expect(names.last()).toBeInViewport();
+    const preview = page.locator(".exercise-drag-preview");
+    await expect(preview).toBeInViewport({ ratio: 1 });
+    await expect(preview).toContainText(bench);
+    await expect(preview).toContainText(`Место ${exercises.length}`);
+    await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  } finally { await client.detach(); }
+  await expect(names).toHaveText([...exercises.slice(1), bench]);
+  await expect(field(page, 1, "вес")).toBeVisible();
+});
+
+test("Весь список: удержание заголовка переносит суперсет, прокручивает длинные карточки и переживает перезапуск", async ({ page }) => {
+  await start(page);
+  await button(page, "Весь список").tap();
+  await button(page, `Суперсет: ${pull}`).tap();
+  const titles = page.locator(".exercise-card-head h3");
+  await reveal(titles.nth(1));
+  const client = await page.context().newCDPSession(page);
+  try {
+    const from = await center(titles.nth(1));
+    await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] });
+    await expect(grip(page, pull)).toHaveAttribute("data-drag", /Суперсет/);
+    const preview = page.locator(".exercise-drag-preview");
+    await expect(preview).toContainText(pull);
+    await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: from.x, y: 825 }] });
+    await expect(grip(page, squat)).toHaveAttribute("data-drop", "after");
+    await expect(preview).toBeInViewport();
+    await expect(titles).toHaveText([bench, pull, squat]);
+    await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  } finally { await client.detach(); }
+  await expect(titles).toHaveText([squat, bench, pull]);
+  await expect(page.locator(".exercise-drag-preview")).toHaveCount(0);
+  await page.reload();
+  await button(page, "Продолжить тренировку").first().tap();
+  await expect(titles).toHaveText([squat, bench, pull]);
+  await expect(page.locator(".superset-connector-strip")).toHaveCount(1);
+});
 
 test("В зале: отмена и перенос пальцем сохраняют выбранный подход, вес, выполненные и отдых после перезапуска", async ({ page }) => {
   await start(page);
@@ -131,8 +225,19 @@ test("Список: обычный свайп прокручивает стра�
   const point = await center(titles.nth(1));
   await swipe(page, point, point.y - 150);
   await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(startY + 40);
+  // Инерция перехватывает следующее касание. После CDP-свайпа scrollend приходит не всегда:
+  // проверяем фактическую остановку страницы несколько кадров подряд.
+  await expect.poll(() => page.evaluate(async () => {
+    const y = scrollY;
+    for (let frame = 0; frame < 6; frame++) {
+      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+      if (scrollY !== y) return false;
+    }
+    return true;
+  })).toBe(true);
   await expect(titles).toHaveText([bench, pull, squat]);
   await button(page, `Суперсет: ${pull}`).tap();
+  await expect(page.locator(".superset-connector-strip")).toHaveCount(1);
   const handle = grip(page, pull);
   await handle.press("Space");
   await handle.press("ArrowDown");

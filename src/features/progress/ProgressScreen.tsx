@@ -103,6 +103,7 @@ function ProgressPanels({ tabsId, active, strengthPanel, children }: {
 }
 
 export interface ProgressScreenProps {
+  demo: boolean;
   accountId: string;
   bodyMassKg: number | null;
   weighIns?: readonly BodyweightEntry[];
@@ -113,6 +114,8 @@ export interface ProgressScreenProps {
   today: string;
   deload?: DeloadPlanRecord | null;
   progressTab: ProgressTab;
+  progressPick: string | null;
+  setProgressExercise: (key: string) => void;
   onProgressTabChange: (tab: ProgressTab) => void;
   weekOffset: number;
   onWeekOffsetChange: (next: number | ((o: number) => number)) => void;
@@ -127,6 +130,7 @@ export interface ProgressScreenProps {
 }
 
 export default function ProgressScreen({
+  demo,
   accountId,
   bodyMassKg,
   weighIns,
@@ -137,6 +141,8 @@ export default function ProgressScreen({
   today,
   deload,
   progressTab,
+  progressPick,
+  setProgressExercise,
   onProgressTabChange,
   weekOffset,
   onWeekOffsetChange,
@@ -151,13 +157,12 @@ export default function ProgressScreen({
 }: ProgressScreenProps) {
   const [hardSetsOnly, setHardSetsOnly] = useState(false);
   const [selectedMuscle, setSelectedMuscle] = useState<Muscle | null>(null);
-  const [progressPick, setProgressExercise] = useState<string | null>(null);
   const dateWindow = useMemo(() => calendarWeek(addCalendarDays(today, weekOffset * 7)), [today, weekOffset]);
   const reduceMotion = useReducedMotion();
   const tabsId = useId();
   const activeSection = progressTab === "coach" ? "analytics" : progressTab === "anatomy" ? "balance" : progressTab;
   const strengthPanel = useRef<HTMLDivElement>(null);
-  const revealStrength = useRef(false);
+  const revealStrength = useRef(progressTab === "strength" && progressPick !== null);
   const openStrength = (key: string) => {
     revealStrength.current = true;
     setProgressExercise(key);
@@ -349,6 +354,7 @@ export default function ProgressScreen({
         )}
         {progressTab === "analytics" || progressTab === "coach" ? (
           <ProgressOverview
+            demo={demo}
             accountId={accountId}
             workouts={displayed}
             routines={routines}
@@ -362,6 +368,8 @@ export default function ProgressScreen({
             openAnalysis={progressTab === "coach"}
             coach={(
               <SmartCoachPanel
+                demo={demo}
+                onStrength={openStrength}
                 workouts={displayed}
                 routines={routines}
                 today={today}
@@ -446,11 +454,17 @@ export default function ProgressScreen({
         )}
         {progressTab === "strength" ? (
           <StrengthProgressPanel
+            demo={demo}
+            accountId={accountId}
+            routines={routines}
+            deload={deload}
+            bodyMassKg={bodyMassKg}
             workouts={displayed}
             timeZone={settings.timeZone}
             today={today}
             exerciseKey={progressPick}
             onExerciseChange={setProgressExercise}
+            onOpenWorkoutSource={onOpenWorkoutSource}
             onOpenLibrary={() => onOpenLibraryWithMuscle("all", false)}
           />
         ) : null}

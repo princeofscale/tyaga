@@ -33,13 +33,14 @@ export class WorkoutInput {
   }
 
   static shiftLoad(value: number, delta: number): number {
-    return Math.max(0, Math.min(1000, Math.round((value + delta) * 100) / 100));
+    return Math.max(0, Math.min(1000, Math.round((value + delta) * 1000) / 1000));
   }
 
   /** Undoing an earlier set must not stop another set's countdown, even when paused. */
   static uncheckRest(draft: Draft, setId: string): Partial<Draft> {
     if (draft.restSourceSetId !== setId) return {};
     const { restUntil, pausedRest, restFocus, restSourceSetId } = WorkoutRestTimer.stop(draft);
-    return { restUntil, pausedRest, restFocus, restSourceSetId };
+    return { restUntil, pausedRest, restFocus, restSourceSetId,
+      ...(draft.restRecommendation ? { restRecommendation: undefined } : {}) };
   }
 }

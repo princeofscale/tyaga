@@ -31,6 +31,21 @@ test("HistoryInsights: первое появление упражнения — 
   assert.deepEqual(records.get(c.id), ["Приседания со штангой"]);
 });
 
+test("HistoryInsights: хват из конкретного подхода не превращает первый результат в рекорд другого варианта", () => {
+  const a = done("Жим", "2026-10-01", [["bench", 70, 5]]);
+  const b = done("Жим", "2026-10-03", [["bench", 80, 5]]);
+  const c = done("Жим", "2026-10-05", [["bench", 85, 5]]);
+  for (const w of [b, c]) w.exercises[0].sets[1].execution = { grip: "Широкий хват" };
+  const all = [c, a, b];
+  const records = HistoryInsights.records(all);
+  assert.equal(records.has(b.id), false);
+  assert.equal(HistoryInsights.exercises(b, all)[0].previousBest, null);
+  assert.equal(HistoryInsights.exercises(b, all)[0].record, false);
+  assert.equal(HistoryInsights.exercises(c, all)[0].previousDate, b.date);
+  assert.equal(HistoryInsights.exercises(c, all)[0].record, true);
+  assert.deepEqual(records.get(c.id), ["Жим штанги лёжа"]);
+});
+
 test("HistoryInsights: лучший подход — рабочий, разминка не считается", () => {
   const w = done("Жим", "2026-10-01", [["bench", 100, 5]]);
   const best = HistoryInsights.bestSet(w.exercises[0]);

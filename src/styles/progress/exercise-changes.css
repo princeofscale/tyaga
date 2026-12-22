@@ -1,0 +1,85 @@
+@layer screens {
+  .exercise-changes, .visit-comparison, .visit-choice {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: .55rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+  }
+  .exercise-guidance, .exercise-goal, .exercise-trend, .set-endurance, .step-advice {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: .55rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-size: .9rem;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.45;
+  }
+  :is(.exercise-guidance, .exercise-goal, .set-endurance) :is(p, h2, h3) { margin: 0; }
+  :is(.exercise-guidance, .exercise-goal) h2 { font-size: 1.05rem; }
+  :is(.set-endurance, .exercise-trend) h3 { font-size: .95rem; }
+  .exercise-trend, .set-endurance { padding-top: .75rem; border-top: 1px solid var(--line); }
+  .step-advice { padding: .7rem .8rem; border-inline-start: 3px solid var(--accent); background: var(--surface-2); }
+  .coach-v2-action-card .coach-series-link { min-height: 44px; height: auto; white-space: normal; overflow-wrap: anywhere; }
+  .exercise-guidance .visit-choice { max-width: 22rem; }
+  .exercise-guidance .goal-change { display: grid; grid-template-columns: minmax(0, 1fr); gap: .35rem; }
+  .goal-change .button {
+    min-height: 44px;
+    min-width: 0;
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.4;
+    padding-block: .6rem;
+  }
+  .goal-change small { color: var(--text-soft); }
+  .goal-change [role="alert"] { color: var(--warn); }
+  .exercise-guidance .series-rule { font-size: .82rem; color: var(--text-soft); }
+  .series-rule summary { min-height: 44px; padding-block: .7rem; font-weight: 650; cursor: pointer; }
+  .exercise-changes { border-top: 1px solid var(--line); padding-top: .8rem; }
+  .exercise-changes h3 { margin: 0; font-size: .99rem; }
+  .exercise-changes p, .visit-comparison p { margin: 0; }
+  .exercise-change, .visit-source {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: .25rem;
+    min-width: 0;
+    padding: .8rem;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+    color: var(--text);
+    text-align: left;
+    font: inherit;
+    font-size: .9rem;
+    line-height: 1.4;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .exercise-change { position: relative; padding-right: 2rem; }
+  .exercise-change > svg { position: absolute; top: calc(50% - 9px); right: .6rem; color: var(--muted); }
+  .exercise-change > span, .visit-source .visit-link { color: var(--accent-hover); font-weight: 650; }
+  .exercise-change small, .visit-source > span { font-size: .82rem; color: var(--muted); }
+  .exercise-changes .text-button, .visit-choice select { min-height: 44px; }
+  .strength-progress-card { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+  .strength-progress-card .progress-chart-foot label { flex-wrap: wrap; }
+  .strength-progress-card .progress-chart-foot select { min-height: 44px; max-width: 100%; }
+  .strength-progress-card .progress-chart-readout { flex-wrap: wrap; gap: .35rem 1rem; }
+  .strength-progress-card .progress-chart-readout > div { flex: 1 1 6rem; }
+  .strength-controls-row .tel-pill-btn { white-space: normal; }
+  .visit-choice { font-size: .85rem; gap: .3rem; color: var(--text-soft); }
+  .visit-choice select { width: 100%; min-width: 0; padding: 6px 9px; font-size: 1rem; text-overflow: ellipsis; }
+  .visit-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .5rem; }
+  .visit-source { background: var(--surface-2); }
+  .visit-source strong { font-size: 1.12rem; }
+  .visit-source .visit-link { display: flex; align-items: center; gap: .3rem; margin-top: .1rem; }
+  .visit-source .visit-link > svg { flex: none; }
+  .visit-delta { font-size: .95rem; line-height: 1.45; color: var(--text); font-weight: 650; }
+  .exercise-change:is(:hover, :focus-visible), .visit-source:is(:hover, :focus-visible) {
+    background: var(--accent-soft);
+    border-color: var(--accent-line);
+  }
+}

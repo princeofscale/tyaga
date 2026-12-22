@@ -122,6 +122,10 @@ export default function WorkoutGym({ flow, current, onSelect, renderOrder, edito
           <span className="gym-exercise-count" aria-hidden="true">{exerciseIndex + 1} / {flow.groups.length}</span>
           <ChevronDown size={16} className="gym-exercises-chevron" aria-hidden="true" />
         </button>
+        {expanded && renderOrder && flow.groups.some(({ entry: item }, index) =>
+          index > 0 && (!item.supersetId || item.supersetId !== flow.groups[0].entry.supersetId)) && (
+          <p className="gym-exercise-hint">Зажми название и перетащи упражнение</p>
+        )}
         <ol id={listId} className="gym-exercise-list" data-expanded={expanded}>
           {flow.groups.map(({ entry: exercise, positions }, index) => {
             const name = entryName(exercise);
@@ -133,6 +137,7 @@ export default function WorkoutGym({ flow, current, onSelect, renderOrder, edito
                 <button
                   type="button"
                   className="gym-exercise-button"
+                  data-exercise-hold=""
                   aria-label={name}
                   aria-describedby={description}
                   aria-pressed={index === exerciseIndex}

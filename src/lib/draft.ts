@@ -11,6 +11,7 @@ import {
 } from "./model";
 type SetLocation = { exerciseId: string; setId: string };
 export type ExerciseNoteDraft = SetLocation & { machineInstanceId?: string; value: string };
+export type DraftRestRecommendation = { seconds: number; label: string; reason?: string };
 export type Draft = {
   removals?: WorkoutRemoval[];
   manualSetEdits?: import("../domain/ManualSetEdits").ManualSetEdit[];
@@ -26,6 +27,8 @@ export type Draft = {
   repeatRir?: boolean;
   effortFloor?: number;
   restSourceSetId?: string;
+  /** Original recommendation for this set, independent of later +/- time edits. */
+  restRecommendation?: DraftRestRecommendation;
   restFocus?: SetLocation;
   /** Last edit in this draft; independent of a notification's next-set destination. */
   resumeSet?: SetLocation & { note?: true };
@@ -193,6 +196,14 @@ export function parseDraft(text: string | null, mode: "restore" | "handoff" = "r
       claim: Number.isFinite(d.claim) ? d.claim : undefined,
       restored: mode === "restore" || d.restored === true ? true : undefined,
     };
+    if (d.restRecommendation !== undefined) {
+      // The editor starts rest just before recording the checkmark; only a saved draft must already contain it.
+      const source = parsed.restSourceSetId;
+      const hint = source && normalizedExercises.some(e => e.sets.some(s => s.id === source && s.done))
+        ? WorkoutRestTimer.normalizeRecommendation(d.restRecommendation) : undefined;
+      if (hint) parsed.restRecommendation = hint;
+      else delete parsed.restRecommendation;
+    }
     if (parsed.idleReview || (mode === "restore" && WorkoutIdleClock.due(parsed, now))) return WorkoutIdleClock.pause(parsed);
     if (mode === "restore") {
       if (parsed.activity && parsed.clock.runningSince === null && d.restored === false) parsed.restored = false;

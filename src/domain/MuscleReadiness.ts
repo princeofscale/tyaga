@@ -2,6 +2,7 @@ import { addCalendarDays, daysBetween, localDate } from "../lib/calendar";
 import type { Exercise, Muscle, Workout } from "../lib/model";
 import { AnalyticsFacts } from "./AnalyticsFacts";
 import { DateText } from "./DateText";
+import { setEmphasis } from "./MuscleEmphasis";
 import { isStandardBarbellBench, targetVolumeRoles } from "./TargetVolumeRoles";
 
 const MS_PER_HOUR = 3_600_000;
@@ -30,6 +31,8 @@ export interface MuscleReadinessV2Item {
   stabilizationSets10d: number;
   /** Число динамических подходов, где вместо неизвестного RIR использован нейтральный множитель 1. */
   imputedRirSets10d: number;
+  /** Уже входят в индекс. Остаток — помощь, другие акценты или неизвестная позиция. */
+  emphasis: { lengthened: number; shortened: number; catalogSets: number; recordedSets: number };
   lastExposure: LocalLoadExposure | null;
 }
 
@@ -196,17 +199,27 @@ export class MuscleReadiness {
     return parts.join(" · ");
   }
 
+  static describeEmphasis({ emphasis: e }: Pick<MuscleReadinessV2Item, "emphasis">): string {
+    if (!e.catalogSets && !e.recordedSets) return "";
+    const parts = [];
+    if (e.lengthened > 0) parts.push(`в растяжении ${e.lengthened.toLocaleString("ru-RU")}`);
+    if (e.shortened > 0) parts.push(`в сокращении ${e.shortened.toLocaleString("ru-RU")}`);
+    const source = e.catalogSets && e.recordedSets ? "по записи и каталогу" : e.catalogSets ? "по каталогу" : "по записи";
+    return parts.length ? `Из индекса: ${parts.join(", ")} усл. ед. (${source}).` : "";
+  }
+
   static fromWorkoutsV2(workouts: Workout[], today: string, timeZone?: string, now?: Date): MuscleReadinessV2Item[] {
     // 11 дат до today нужны для окна 240 реальных часов при переходе на летнее время.
     const facts = new AnalyticsFacts(workouts, { from: addCalendarDays(today, -11), through: today, includeFuture: true, timeZone }).sets();
     const items: MuscleReadinessV2Item[] = READINESS_GROUPS_V2.map((group) => ({
       ...group, residualLoadIndex: null, hasRecentLoad: false, directSets10d: 0, synergistSets10d: 0,
       stabilizationSets10d: 0, imputedRirSets10d: 0, lastExposure: null,
+      emphasis: { lengthened: 0, shortened: 0, catalogSets: 0, recordedSets: 0 },
     }));
     const byId = new Map(items.map((item) => [item.id, item]));
     const times = new Map<Workout, ReturnType<typeof MuscleReadiness.occurrence>>();
     const rolesByExercise = new Map<Exercise, ReturnType<typeof MuscleReadiness.muscleRolesV2>>();
-    for (const { workout, exercise, set } of facts) {
+    for (const { workout, exercise, entry, set } of facts) {
       if (!exercise) continue;
       if (!times.has(workout)) times.set(workout, MuscleReadiness.occurrence(workout, today, timeZone, now));
       const time = times.get(workout);
@@ -217,6 +230,7 @@ export class MuscleReadiness {
         rolesByExercise.set(exercise, roles);
       }
       const rirFactor = set.rir === null ? 1 : set.rir === 0 ? 1.35 : set.rir <= 2 ? 1 : 0.7;
+      const emphasis = setEmphasis(entry, set, exercise);
       const units = UNITS_PER_SET * MuscleReadiness.eccentricDamageFactor(exercise) * rirFactor;
       for (const [id, role] of roles) {
         const item = byId.get(id)!;
@@ -226,13 +240,25 @@ export class MuscleReadiness {
         if (!role.dynamic) continue; // Нагрузка стабилизации зарегистрирована, но её величина не оценена.
         if (role.dynamic === "primary") item.directSets10d++;
         else item.synergistSets10d++;
-        if (set.rir === null) item.imputedRirSets10d++;
+        if (set.rir === null && !AnalyticsFacts.isTimed(set, exercise)) item.imputedRirSets10d++;
         const roleFactor = role.dynamic === "primary" ? 1 : ASSISTANT_WEIGHT;
-        item.residualLoadIndex = (item.residualLoadIndex ?? 0) + units * roleFactor * 0.5 ** (time.hours / item.halfLifeHours);
+        const contribution = units * roleFactor * 0.5 ** (time.hours / item.halfLifeHours);
+        item.residualLoadIndex = (item.residualLoadIndex ?? 0) + contribution;
+        if (role.dynamic === "primary" && emphasis?.targets.includes(id) &&
+            (emphasis.position === "lengthened" || emphasis.position === "shortened")) {
+          item.emphasis[emphasis.position] += contribution;
+          if (emphasis.source === "catalog") item.emphasis.catalogSets++;
+          else item.emphasis.recordedSets++;
+        }
       }
     }
     for (const item of items) {
       if (item.residualLoadIndex !== null) item.residualLoadIndex = Math.round(item.residualLoadIndex * 10) / 10;
+      // Показанные части не должны в сумме превышать общий индекс из-за округления.
+      const both = Math.round((item.emphasis.lengthened + item.emphasis.shortened) * 10);
+      const extended = Math.round(item.emphasis.lengthened * 10);
+      item.emphasis.lengthened = extended / 10;
+      item.emphasis.shortened = (both - extended) / 10;
     }
     return items;
   }

@@ -1,6 +1,7 @@
 import { ExecutionIdentity } from "./ExecutionIdentity";
 import { ExecutionProfile } from "./ExecutionProfile";
 import { LaidV2Log } from "./LaidV2Log";
+import { SetCompleteness } from "./SetCompleteness";
 import { exerciseForEntry } from "../lib/catalog";
 import { isCalendarDate, localDate } from "../lib/calendar";
 import type {
@@ -18,6 +19,8 @@ export interface FactsOptions {
   includeFuture?: boolean;
   setKind?: "working" | "warmup" | "all";
   completedOnly?: boolean;
+  /** В архивных упражнениях на время вместо условного одного повтора встречается ноль. */
+  allowTimedZeroReps?: boolean;
   maxRir?: number;
   /** Optional audit observer; never changes the facts selected for calculations. */
   onRejectedSet?: (fact: SetFact, reason: RejectedSetReason) => void;
@@ -44,6 +47,12 @@ export class AnalyticsFacts {
     private readonly options: FactsOptions = {},
   ) {}
 
+  static isTimed(set: Pick<SetEntry, "durationSeconds">, exercise?: Exercise): boolean {
+    // В старых записях может не быть снимка или типа записи. Указанный тип приоритетнее.
+    const type = exercise?.recording.type;
+    return type === "duration" || (type === undefined && SetCompleteness.validDuration(set.durationSeconds));
+  }
+
   static validSet(set: SetEntry, entry?: WorkoutExercise): boolean {
     const finite = (n: number, min: number, max: number) =>
       Number.isFinite(n) && n >= min && n <= max;
@@ -65,9 +74,7 @@ export class AnalyticsFacts {
       Number.isInteger(set.reps) &&
       (set.rir === undefined || set.rir === null || finite(set.rir, 0, 10)) &&
       (set.assistanceKg === undefined || finite(set.assistanceKg, 0, 1000)) &&
-      (spec?.type !== "duration" ||
-        (finite(set.durationSeconds ?? NaN, 1, 86400) &&
-          Number.isInteger(set.durationSeconds))) &&
+      (spec?.type !== "duration" || SetCompleteness.validDuration(set.durationSeconds)) &&
       (set.distanceKm === undefined || finite(set.distanceKm, 0, 1000)) &&
       (set.performedSides === undefined ||
         ["both", "left", "right"].includes(set.performedSides))
@@ -117,14 +124,19 @@ export class AnalyticsFacts {
       const seen = new Set<string>();
       for (const entry of workout.exercises) {
         const exercise = exerciseForEntry(entry);
-        for (const rawSet of entry.sets) {
+        for (const saved of entry.sets) {
+          const rawSet = this.options.allowTimedZeroReps && saved.reps === 0 && exercise?.recording.type === "duration"
+            ? { ...saved, reps: 1 } : saved;
           if (!AnalyticsFacts.validSet(rawSet, entry)) {
             diagnostics.invalidSets++;
             this.options.onRejectedSet?.({ workout, entry, set: rawSet, exercise }, "invalid");
             continue;
           }
-          // В DUP v2 назначение не является фактом. У старых подходов без снимка плана правила не меняются.
-          const rir = rawSet.laidV2?.plan ? LaidV2Log.actualRir(rawSet) : rawSet.rir ?? null;
+          // У подходов на время нет запаса повторов, даже если в архиве сохранился RIR.
+          // В DUP v2 назначение не является фактом.
+          const rir = AnalyticsFacts.isTimed(rawSet, exercise)
+            ? null
+            : rawSet.laidV2?.plan ? LaidV2Log.actualRir(rawSet) : rawSet.rir ?? null;
           const set = rawSet.rir === rir ? rawSet : { ...rawSet, rir };
           if (seen.has(set.id)) {
             diagnostics.duplicateSets++;

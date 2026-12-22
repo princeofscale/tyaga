@@ -1,5 +1,23 @@
 import { expect, test, type Page } from "@playwright/test";
-import { round01Fixture } from "./fixtures/round01";
+import { round01Fixture, startWith } from "./fixtures/round01";
+import { BiomechanicsProfileStore } from "../../src/domain/BiomechanicsProfile";
+
+test("Открытая тренировка: подсказка следует за вариантом тяги при выборе упражнения и смене режима", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const fixture = await round01Fixture(page, { workoutView: "gym" });
+  await page.evaluate(key => localStorage.setItem(key, JSON.stringify({ longLevers: true })), BiomechanicsProfileStore.key(fixture.profile.id));
+  const cable = "Тяга горизонтального блока";
+  const dumbbell = "Тяга гантели одной рукой с опорой";
+  await startWith(page, cable, dumbbell);
+  const cue = page.locator(".lever-cue");
+  await expect(cue).toContainText("без раскачивания");
+  await page.getByRole("button", { name: "Упражнения", exact: true }).click();
+  await page.getByRole("button", { name: dumbbell, exact: true }).click();
+  await expect(cue).toContainText("свободной рукой");
+  await page.getByRole("button", { name: "Весь список", exact: true }).click();
+  await expect(cue).toHaveText([/без раскачивания/, /свободной рукой/]);
+  expect(fixture.errors).toEqual([]);
+});
 
 async function openSettings(page: Page) {
   await page.getByRole("button", { name: "Ещё", exact: true }).last().click();

@@ -63,6 +63,7 @@ import {
 } from "../domain/JointGuardEngine";
 import { LivePrDetector } from "../domain/LivePrDetector";
 import { ProgressionEngine, equipmentStepKg, toProgressionInventory } from "../domain/ProgressionEngine";
+import { RestLoadHistory } from "../domain/RestLoadHistory";
 import { WorkoutSetRest } from "../domain/WorkoutSetRest";
 import { PlateApplication } from "../domain/PlateApplication";
 import { LaidDupPlan } from "../domain/LaidDupPlan";
@@ -113,6 +114,10 @@ import WorkoutPhaseBanner from "./WorkoutPhaseBanner";
 import { WorkoutAutoDuration } from "./workout/WorkoutLiveClock";
 import { WorkoutHeader } from "./workout/WorkoutHeader";
 import { WorkoutModals } from "./workout/WorkoutModals";
+import { WorkoutMuscleModal } from "./workout/WorkoutMuscleModal";
+import { LiveSeriesGoal } from "./workout/LiveSeriesGoal";
+import { useSeriesGoals } from "../hooks/useSeriesGoals";
+import { liveGoalRows } from "../domain/LiveSeriesGoals";
 import { WorkoutUndoDock } from "./workout/WorkoutUndoDock";
 import {
   GYM_MODE_KEY,
@@ -214,6 +219,7 @@ export default function WorkoutView({
   const [entryPanel, setEntryPanel] = useState(false);
   const [failedMark, setFailedMark] = useState<SetEntry | null>(null);
   const [needs, setNeeds] = useState<{ setId: string; field: MissingField } | null>(null);
+  const [muscleWorkoutId, setMuscleWorkoutId] = useState<string | null>(null);
   const [plateCalcTarget, setPlateCalcTarget] = useState<{ weight: number; ei: number } | null>(null);
   const [swapTarget, setSwapTarget] = useState<{ ei: number; exercise: Exercise } | null>(null);
   const [initialSet] = useState(() => draft?.resumeSet && draftEntry(draft.workout.exercises, draft.resumeSet)
@@ -292,9 +298,9 @@ export default function WorkoutView({
   const [dismissedAutoreg, setDismissedAutoreg] = useState<Record<string, boolean>>({});
   const [detrainingAppliedFor, setDetrainingAppliedFor] = useState<string | null>(null);
   const [detrainingDismissedFor, setDetrainingDismissedFor] = useState<string | null>(null);
-  const [smartRestMeta, setSmartRestMeta] = useState<{ seconds: number; label: string } | null>(null);
   useEffect(() => {
     if (!readOnly) return;
+    setMuscleWorkoutId(null);
     setPlateCalcTarget(null);
     setSwapTarget(null);
     setShowCancelConfirm(false);
@@ -426,6 +432,11 @@ export default function WorkoutView({
     recheck(1);
   }, [draft, gymKey, editingNote, error, focusRequest, readOnly]);
   const restSeconds = draft?.workout.restSeconds ?? settings.restSeconds;
+  const restDate = draft?.workout.date;
+  const restZone = draft?.workout.timeZone ?? settings.timeZone;
+  const restLoads = useMemo(() => workoutId && restDate && !draft?.editing
+    ? new RestLoadHistory(history, { id: workoutId, date: restDate, timeZone: restZone }) : undefined,
+  [workoutId, restDate, restZone, draft?.editing, history]);
   const exercises = draft?.workout.exercises;
   const flow = useMemo(() => new WorkoutFlow(exercises ?? []), [exercises]);
   const uncheckedEdits = useMemo(() => ManualSetEdits.unchecked(flow.positions, draft?.manualSetEdits), [flow, draft?.manualSetEdits]);
@@ -504,6 +515,9 @@ export default function WorkoutView({
   // НЕразгрузочного результата упражнения, включая тренажёры (machine_stack), а не предлагает полный прошлый вес.
   const isPeriodicDeload = !!draft && (/Разгрузочная неделя/i.test(draft.workout.notes) || !!activeLaidPlan?.isDeload);
   const inDeload = !!draft && (DeloadEngine.isDeloadName(draft.workout.name) || isPeriodicDeload);
+  const goals = useSeriesGoals(accountId);
+  const goalWorkout = draft && !draft.editing && !draft.retro && !inDeload ? draft.workout : undefined;
+  const liveGoals = useMemo(() => liveGoalRows(goalWorkout, goals), [goalWorkout, goals]);
   const activeLaidGuide = useMemo(
     () =>
       activeLaidPlan
@@ -684,6 +698,7 @@ export default function WorkoutView({
       isLaidV2 ||
       inDeload ||
       isLaidTopLift ||
+      entry.sets.some(s => liveGoals.has(s.id)) ||
       spec.type === "duration" ||
       spec.loadMode === "bodyweight" ||
       !before?.working?.length ||
@@ -931,8 +946,8 @@ export default function WorkoutView({
     setReadinessApplied({ workoutId: w.id, level });
     onToast?.(
       level === "worse"
-        ? `Смягчили оставшиеся подходы (база −5 %, подсобка −2,5 %, RIR ${targetRir}${adjustedSets ? `, подходов: ${adjustedSets}` : ""}).`
-        : `Включён щадящий режим (база −10 %, подсобка −5 %, RIR ${targetRir}${trimmedSets ? `, убрано подходов: ${trimmedSets}` : ""}).`,
+        ? `Смягчили оставшиеся подходы (база −5 %, остальные упражнения −2,5 %, RIR ${targetRir}${adjustedSets ? `, подходов: ${adjustedSets}` : ""}).`
+        : `Включён щадящий режим (база −10 %, остальные упражнения −5 %, RIR ${targetRir}${trimmedSets ? `, убрано подходов: ${trimmedSets}` : ""}).`,
     );
   };
   // Подсказки и замены не должны подставлять усилие. Ручной ввод и отмена идут отдельно.
@@ -995,8 +1010,12 @@ export default function WorkoutView({
     }
     const transition = patch.done ? flow.after(targetSet.id) : undefined;
     const next = transition?.position;
-    const rest = patch.done && !draft.editing ? WorkoutSetRest.forSet(targetEx, si, transition?.shortTransition === true, {
+    const editedEntry = {
+      ...targetEx, sets: WorkoutInput.edit(targetEx.sets, si, patch, propagate, repeatRir, followersRef.current),
+    };
+    const rest = patch.done && !draft.editing ? WorkoutSetRest.forSet(editedEntry, si, transition?.shortTransition === true, {
       fallbackSeconds: restSeconds, inDeload, plan: activeLaidPlan, periodization: activeLaidPeriodization,
+      loads: restLoads, exercises: w.exercises, v2: isLaidV2,
     }, next?.set) : null;
     const shouldAutoResume =
       !draft.editing &&
@@ -1007,7 +1026,7 @@ export default function WorkoutView({
     const now = Date.now();
     const nextDraft = rest ? WorkoutRestTimer.start(draft, rest.seconds, now,
       next ? { exerciseId: next.entry.exerciseId, setId: next.set.id } : undefined,
-      targetSet.id,
+      targetSet.id, rest,
     ) : patch.done === false ? { ...draft, ...WorkoutInput.uncheckRest(draft, targetSet.id) } : draft;
     const edited: Draft = {
       ...nextDraft,
@@ -1021,14 +1040,7 @@ export default function WorkoutView({
         : {}),
       workout: {
         ...w,
-        exercises: w.exercises.map((e, i) =>
-          i === ei
-            ? {
-                ...e,
-                sets: WorkoutInput.edit(e.sets, si, patch, propagate, repeatRir, followersRef.current),
-              }
-            : e,
-        ),
+        exercises: w.exercises.map((e, i) => i === ei ? editedEntry : e),
       },
     };
     if (patch.done === undefined) {
@@ -1040,7 +1052,6 @@ export default function WorkoutView({
         return false;
       }
       setFailedMark(null);
-      if (rest) setSmartRestMeta(rest);
       if (patch.done) audioHaptics.playSetDone();
     }
     return next;
@@ -1254,6 +1265,7 @@ export default function WorkoutView({
     const shownPrevText = deloadNow && fromLast ? previousLabel(entry, fromLast) : lastText;
     const step = gym && !timed && !noLoad ? (() => {
       const inv = toProgressionInventory(GymInventoryStore.read());
+      if (spec.loadMode === "machine_stack" && recordsLoadedPlates(exercise.id)) return inv.minPlateKg;
       return equipmentStepKg((assistance ? set.assistanceKg : set.weight) || inv.barbellWeightKg, spec.loadMode, inv);
     })() : 1;
     const isActive = !gym && activeSetKey === set.id;
@@ -1329,7 +1341,7 @@ export default function WorkoutView({
             title={recordingLabel(entry)}
             min="0"
             max="1000"
-            step="0.01"
+            step="0.001"
             inputMode="decimal"
             value={assistance ? set.assistanceKg : set.weight}
             emptyValue={assistance ? undefined : 0}
@@ -1443,9 +1455,13 @@ export default function WorkoutView({
           event.stopPropagation();
           const pressed = pressedSet.current;
           pressedSet.current = null;
-          if (event.detail > 1 || (event.detail > 0 && pressed && pressed !== set)) return;
+          const touch = (event.nativeEvent as PointerEvent).pointerType === "touch";
+          // Chromium can count a fresh tap on the checked row as click #2. Only the full list
+          // has a stable button per row; the gym button may already point at the next set.
+          const undoTap = touch && !gym && set.done && pressed === set;
+          if ((event.detail > 1 && !undoTap) || (event.detail > 0 && pressed && pressed !== set)) return;
           const row = gym ? gymRowRef.current : event.currentTarget.closest<HTMLElement>(".set-row");
-          if (row) toggleSet(row, (event.nativeEvent as PointerEvent).pointerType === "touch");
+          if (row) toggleSet(row, touch);
         }}
       >
         <svg className="set-check-feedback" aria-hidden="true" width="22" height="22" viewBox="0 0 24 24"
@@ -1681,6 +1697,7 @@ export default function WorkoutView({
         deloadLine={deloadLine}
         deloadPlan={deloadPlan}
         onApplyDeload={applyDeload}
+        onOpenMuscles={() => setMuscleWorkoutId(w.id)}
         doneWorking={doneWorking}
         totalWorking={totalWorking}
         totalTonnage={summary.total}
@@ -1827,7 +1844,7 @@ export default function WorkoutView({
             current={gymCurrent}
             renderOrder={renderOrder}
             onSelect={selectGymSet}
-            editor={gymSet?.editor}
+            editor={<>{gymSet?.editor}{gymCurrent && <LiveSeriesGoal rows={liveGoals} sets={[gymCurrent.set]} />}</>}
             guidance={({ entry, exerciseIndex }) => {
               const exDef = exerciseForEntry(entry);
               const isLaidTopLift = !!activeLaidPlan && entry.exerciseId === activeLaidPlan.liftExerciseId;
@@ -2243,7 +2260,7 @@ export default function WorkoutView({
 
               <div className="exercise-card-head">
                {renderOrder(ei)}
-               <div className="exercise-head-left">
+               <div className="exercise-head-left" data-exercise-hold="">
                   <div className="title-with-badges">
                     <h3>{entryName(we)}</h3>
                     {headBadges.map((b) => (
@@ -2445,6 +2462,7 @@ export default function WorkoutView({
                 </button>
               ) : null}
 
+              <LiveSeriesGoal rows={liveGoals} sets={we.sets} />
               {isCollapsed ? (
                 <button
                   type="button"
@@ -2854,8 +2872,7 @@ export default function WorkoutView({
         record={gymSet?.check}
         dockRef={dockRef}
         draft={draft}
-        restSeconds={smartRestMeta?.seconds ?? restSeconds}
-        restLabel={smartRestMeta?.label}
+        restSeconds={restSeconds}
         soundEnabled={soundEnabled}
         reducedMotion={reducedMotion}
         notificationState={notificationState}
@@ -2907,6 +2924,15 @@ export default function WorkoutView({
             }}>Завершить без отметки</button>
           </div>
         </Modal>
+      )}
+      {!readOnly && muscleWorkoutId === w.id && (
+        <WorkoutMuscleModal workout={w} history={history} settings={settings}
+          onClose={() => setMuscleWorkoutId(null)}
+          onEdit={(entry, sets) => {
+            const index = w.exercises.indexOf(entry);
+            if (index >= 0 && !saving && canEdit()) patchExercise(index, { sets });
+          }}
+        />
       )}
       <WorkoutModals
         readOnly={readOnly}

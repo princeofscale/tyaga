@@ -319,6 +319,7 @@ test("Extended UserPreferences fields round-trip locally, in JSON backup, and vi
       supplements: { version: 1, stack: [], logs: {} },
       dotsSex: "male",
       liftTargets: { bench: 110 },
+      seriesGoals: [{ context: "bench-v2", name: "Жим", unit: "кг", load: 82.5, count: 3, reps: 8 }],
       longLevers: true,
       biacromialCm: 41.5,
       avoidExercises: [{ exerciseId: "dip", reason: "pain", addedAt: "2026-11-09", note: "Плечо" }],
@@ -364,6 +365,7 @@ test("Extended UserPreferences fields round-trip locally, in JSON backup, and vi
       distanceUnit: "km",
       timeZone: "UTC",
     }).parse(JSON.stringify(backup), "tyaga");
+    assert.deepEqual(parsed.extras?.preferences?.seriesGoals, prefs.seriesGoals);
     assert.equal(parsed.extras?.preferences?.biacromialCm, 41.5);
     assert.equal(parsed.extras?.preferences?.avoidExercises[0].exerciseId, "dip");
     assert.equal(parsed.extras?.preferences?.bodyMeasurements[0].waistCm, 81.5);
@@ -373,6 +375,8 @@ test("Extended UserPreferences fields round-trip locally, in JSON backup, and vi
     const getRes = await call("a", "/api/preferences", "GET");
     assert.equal(getRes.status, 200);
     const fetched = getRes.data as { preferences: UserPreferencesPayload };
+    assert.equal(fetched.preferences.seriesGoals?.[0].load, 82.5);
+    assert.deepEqual(fetched.preferences.seriesGoals, prefs.seriesGoals);
     assert.equal(fetched.preferences.biacromialCm, 41.5);
     assert.equal(fetched.preferences.deloadPlan?.mode, "volume");
     assert.equal(fetched.preferences.bodyMeasurements[0].chestCm, 104);

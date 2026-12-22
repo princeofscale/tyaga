@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { m, useReducedMotion } from "motion/react";
 import { SmartCoach } from "../domain/SmartCoach";
+import { useSeriesGoals } from "../hooks/useSeriesGoals";
 import { StrengthTotal } from "../domain/StrengthTotal";
 import { PersonalRecordsCalculator } from "../domain/PersonalRecords";
 import type { DeloadPlanRecord } from "../domain/DeloadPlan";
@@ -69,6 +70,7 @@ function LiveDraftChip({ draft, timeZone }: { draft: Draft; timeZone?: string })
 }
 
 type Props = {
+  demo?: boolean;
   timeZone?: string;
   accountId?: string;
   bodyMassKg?: number | null;
@@ -106,6 +108,7 @@ type Props = {
 };
 
 export default function TodayDashboard({
+  demo,
   timeZone,
   accountId,
   bodyMassKg,
@@ -195,6 +198,7 @@ export default function TodayDashboard({
     () => new PersonalRecordsCalculator(workouts, effectiveNow).calculateStreak(timeZone),
     [workouts, timeZone, effectiveNow],
   );
+  const seriesGoals = useSeriesGoals(demo ? undefined : accountId);
   const coach = useMemo(() => {
     if (!showInsights || !showStats) return null;
     void storeRev;
@@ -206,9 +210,9 @@ export default function TodayDashboard({
       readinessNow,
       accountId,
       deload,
-      { currentBodyweightKg: bodyMassKg && bodyMassKg > 0 ? bodyMassKg : undefined, volumeReferences },
+      { seriesGoals, currentBodyweightKg: bodyMassKg && bodyMassKg > 0 ? bodyMassKg : undefined, volumeReferences },
     );
-  }, [workouts, routines, todayKey, timeZone, readinessNow, accountId, deload, bodyMassKg, volumeReferences, storeRev, showInsights, showStats]);
+  }, [workouts, routines, todayKey, timeZone, readinessNow, accountId, deload, bodyMassKg, volumeReferences, seriesGoals, storeRev, showInsights, showStats]);
   const supSummary = useMemo(
     () => (supplements ? SupplementsStore.summary(supplements, todayKey) : null),
     [supplements, todayKey],
@@ -475,6 +479,7 @@ export default function TodayDashboard({
                       <>
                         <span className="readiness-meta">{MuscleReadiness.describeSets(item)}</span>
                         <span className="readiness-meta">{MuscleReadiness.describeExposure(item)}</span>
+                        {MuscleReadiness.describeEmphasis(item) && <span className="readiness-meta">{MuscleReadiness.describeEmphasis(item)}</span>}
                         {item.imputedRirSets10d > 0 && <span className="readiness-meta">Без RIR: {item.imputedRirSets10d} подх. · множитель 1</span>}
                       </>
                     ) : null}

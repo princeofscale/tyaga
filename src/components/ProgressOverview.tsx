@@ -7,6 +7,10 @@ import { StrengthTotal } from "../domain/StrengthTotal";
 import { DAY_NAMES } from "../domain/TrainingProgram";
 import { DateText } from "../domain/DateText";
 import { VolumeLabel } from "../domain/VolumeLabel";
+import { SeriesGoalsOverview } from "../features/progress/SeriesGoalCard";
+import { ProgressCalendar } from "../features/progress/ProgressCalendar";
+import { PersonalTrends } from "../features/progress/PersonalTrends";
+import { ExerciseChanges } from "../features/progress/ExerciseChanges";
 import WeeklyTrendChart from "./WeeklyTrendChart";
 import StrengthTotalCard from "./StrengthTotalCard";
 import StrengthForecastCard from "./StrengthForecastCard";
@@ -89,6 +93,7 @@ const percent = (value: number) => (value > 0 ? "+" : "") + value + "%";
 const signedInt = (value: number) => (value > 0 ? `+${value}` : `${value}`);
 
 export default function ProgressOverview({
+  demo,
   accountId,
   workouts,
   routines,
@@ -102,6 +107,7 @@ export default function ProgressOverview({
   openAnalysis,
   coach,
 }: {
+  demo?: boolean;
   accountId: string;
   workouts: Workout[];
   routines: Routine[];
@@ -133,6 +139,15 @@ export default function ProgressOverview({
 
   return (
     <div className="progress-overview tel-panel">
+      {!demo && <SeriesGoalsOverview accountId={accountId} workouts={workouts} timeZone={zone} today={today} onStrength={onStrength} />}
+      <section className="progress-analysis-accordion progress-insights" aria-label="Календарь и анализ прогресса">
+        <AnalysisSection title="Календарь прогресса" hint="Недели, месяцы и регулярность">
+          <ProgressCalendar workouts={workouts} today={today} timeZone={zone} onOpen={onOpenWorkoutSource} />
+        </AnalysisSection>
+        <AnalysisSection title="Где замедлился прогресс" hint="Упражнения и группы мышц">
+          <PersonalTrends workouts={workouts} today={today} timeZone={zone} onStrength={onStrength} onOpen={onOpenWorkoutSource} />
+        </AnalysisSection>
+      </section>
       <div className="progress-overview-main">
         {buckets.length > 0 && (
           <section className="progress-activity" aria-label="Динамика нагрузки">
@@ -278,6 +293,8 @@ export default function ProgressOverview({
             ) : null}
           </details>
         ) : null}
+        {data.workouts >= 2 && <ExerciseChanges key={period} workouts={workouts} from={data.start} through={data.end}
+          timeZone={zone} now={summary.now} onStrength={onStrength} />}
         {data.workouts > 0 && (
           <div className="overview-calculations">
             <h3>Расчёты за период</h3>

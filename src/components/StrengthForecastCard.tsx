@@ -6,7 +6,9 @@ import {
   type LiftForecast,
   type StrengthWeighIn,
 } from "../domain/StrengthForecast";
-import { SBD_LIFTS, type BigLiftId } from "../domain/StrengthTotal";
+import { SBD_LIFTS, StrengthTotal, type BigLiftId } from "../domain/StrengthTotal";
+import type { ExerciseResults } from "../domain/ExerciseResults";
+import { quantity } from "../lib/quantity";
 import { DateText } from "../domain/DateText";
 import { fmt, type Workout } from "../lib/model";
 import { useStorageRevision } from "../lib/useNow";
@@ -49,6 +51,79 @@ function readSavedTargets(accountId?: string): Partial<Record<BigLiftId, number>
   } catch {
     return {};
   }
+}
+
+function useLiftGoals(accountId?: string) {
+  const rev = useStorageRevision(["tyaga:preferences-change"]);
+  const targets = useMemo(() => { void rev; return readSavedTargets(accountId); }, [accountId, rev]);
+  const [failed, setFailed] = useState(false);
+  function save(id: BigLiftId, value: number) {
+    try {
+      const updated = { ...readSavedTargets(accountId), [id]: value };
+      localStorage.setItem(scopedKey(TARGETS_STORAGE_KEY, accountId), JSON.stringify(updated));
+      setFailed(false);
+      window.dispatchEvent(new CustomEvent("tyaga:preferences-change"));
+    } catch { setFailed(true); }
+  }
+  return { targets, save, failed };
+}
+
+const confidence = { high: "высокая", medium: "средняя", low: "низкая", insufficient: "мало данных" };
+const reasons = {
+  history: "Нужны 4 разных дня с подходами на 1–12 повторов за период не короче двух недель.",
+  stale: "Последняя оценка старше трёх недель. Для прогноза нужна свежая запись.",
+  unstable: "Темп сильно колеблется или зависит от одной тренировки. Дату пока не показываем.",
+  distant: "Диапазон выходит за год. Попробуй более близкую промежуточную цель.",
+};
+
+function GoalDetails({ lift, onTarget, failed, temporary }: {
+  lift: LiftForecast; onTarget: (kg: number) => void; failed: boolean; temporary?: boolean;
+}) {
+  const { targetKg, currentE1rm, etaRange, limitation, status } = lift;
+  const step = temporary ? 0.5 : 2.5;
+  const min = temporary ? 0.5 : 20;
+  const max = temporary ? 1000 : 500;
+  return <div className="sf-detail-top">
+    <div className="sf-target-control">
+      <span className="sf-target-label"><Target size={14} aria-hidden="true" /> Цель · {lift.label}</span>
+      <div className="sf-target-stepper">
+        <button type="button" className="sf-step-btn" disabled={targetKg <= min}
+          aria-label={`Уменьшить цель ${lift.label} на ${fmt(step)} кг`} onClick={() => onTarget(Math.max(min, targetKg - step))}>
+          <Minus size={16} aria-hidden="true" />
+        </button>
+        <strong className="sf-target-kg">{fmt(targetKg)} кг</strong>
+        <button type="button" className="sf-step-btn" disabled={targetKg >= max}
+          aria-label={`Увеличить цель ${lift.label} на ${fmt(step)} кг`} onClick={() => onTarget(Math.min(max, targetKg + step))}>
+          <Plus size={16} aria-hidden="true" />
+        </button>
+      </div>
+      {temporary && <span className="progress-caption">Примерка цели без сохранения</span>}
+      {failed && <span role="alert">Цель не сохранена. Проверь доступ к хранилищу.</span>}
+    </div>
+    <div className="sf-eta-summary" role="status">
+      {currentE1rm !== null && <span className="sf-pace-note">Расчётный 1ПМ: {fmt(currentE1rm)} кг · осталось {fmt(lift.remainingKg!)} кг</span>}
+      {status === "achieved" ? <span className="sf-eta-pill is-achieved">Последняя оценка достигла цели</span>
+        : etaRange && lift.etaDate ? <>
+          <span className="sf-eta-pill is-track">{DateText.day(etaRange.early)} – {DateText.day(etaRange.late)}</span>
+          <span className="sf-pace-note">При +{fmtMass(lift.weeklyRateKg!)} кг/нед. — около {DateText.day(lift.etaDate)}</span>
+          <span className="sf-pace-note">Надёжность: {confidence[lift.confidence]} · {quantity(lift.sampleCount, "день", "дня", "дней")} с записями за {quantity(lift.spanDays, "день", "дня", "дней")}</span>
+        </> : <span className="sf-pace-note">{limitation ? reasons[limitation] : "Нет устойчивого роста расчётного 1ПМ. Срок не определён."}</span>}
+    </div>
+    <p className="progress-caption">Считаем по обычным подходам одного варианта за доступный период, до 180 дней. Это оценка, а не выполненный максимум.{etaRange && " Даты показывают, что будет при изменении темпа на ±25% (до 3,5 кг/нед.). Надёжность зависит от длины и устойчивости тренда, это не вероятность."}</p>
+  </div>;
+}
+
+export function ExerciseGoal({ series, today, accountId }: { series: ExerciseResults; today: string; accountId: string }) {
+  const { targets, save, failed } = useLiftGoals(accountId);
+  const id = StrengthTotal.liftId(series.entry.exerciseId);
+  const [trial, setTrial] = useState<number>();
+  const target = id ? targets[id] : trial;
+  const lift = useMemo(() => new StrengthForecast([], { today }).exercise(series, target), [series, target, today]);
+  if (!lift.sampleCount) return null;
+  return <section className="tel-card exercise-goal" aria-label="Прогноз цели">
+    <h2>Прогноз цели</h2>
+    <GoalDetails lift={lift} failed={failed} temporary={!id} onTarget={value => id ? save(id, value) : setTrial(value)} />
+  </section>;
 }
 
 function ForecastMiniChart({ lift, today }: { lift: LiftForecast; today?: string }) {
@@ -192,15 +267,12 @@ export default function StrengthForecastCard({
   onOpenLift,
 }: Props) {
   const [sex, setSex] = useState<BiologicalSex>(() => readSavedSex(accountId));
-  const [targets, setTargets] = useState<Partial<Record<BigLiftId, number>>>(() =>
-    readSavedTargets(accountId),
-  );
+  const { targets, save, failed } = useLiftGoals(accountId);
   const [selectedLift, setSelectedLift] = useState<BigLiftId>("bench");
 
   const preferenceRev = useStorageRevision(["tyaga:preferences-change"]);
   useEffect(() => {
     setSex(readSavedSex(accountId));
-    setTargets(readSavedTargets(accountId));
   }, [accountId, preferenceRev]);
 
   const report = useMemo(
@@ -218,23 +290,6 @@ export default function StrengthForecastCard({
     } catch {
       // ignore
     }
-  };
-
-  const stepTarget = (id: BigLiftId, delta: number) => {
-    const base = report.lifts[id].targetKg;
-    const nextVal = Math.max(25, Math.min(400, Math.round((base + delta) / 2.5) * 2.5));
-    setTargets((prev) => {
-      const updated = { ...prev, [id]: nextVal };
-      try {
-        localStorage.setItem(scopedKey(TARGETS_STORAGE_KEY, accountId), JSON.stringify(updated));
-        if (typeof window !== "undefined") {
-          window.dispatchEvent(new CustomEvent("tyaga:preferences-change"));
-        }
-      } catch {
-        // ignore
-      }
-      return updated;
-    });
   };
 
   const activeLift = report.lifts[selectedLift];
@@ -328,12 +383,12 @@ export default function StrengthForecastCard({
               </strong>
               <span className={`sf-lift-tab-eta is-${item.status}`}>
                 {item.status === "achieved"
-                  ? "взято"
-                  : item.status === "on_track" && item.etaWeeks !== null
+                  ? "по оценке"
+                  : item.etaRange && item.etaWeeks !== null
                     ? `~${item.etaWeeks} нед.`
                     : item.status === "plateau"
-                      ? "плато"
-                      : "мало данных"}
+                      ? "нет роста"
+                      : "без срока"}
               </span>
             </button>
           );
@@ -342,56 +397,7 @@ export default function StrengthForecastCard({
 
       {/* Детали выбранного движения + настройка цели */}
       <div className="sf-detail">
-        <div className="sf-detail-top">
-          <div className="sf-target-control">
-            <span className="sf-target-label">
-              <Target size={14} aria-hidden="true" />
-              Цель · {activeLift.label}
-            </span>
-            <div className="sf-target-stepper">
-              <button
-                type="button"
-                className="sf-step-btn"
-                aria-label={`Уменьшить цель ${activeLift.label} на 5 кг`}
-                onClick={() => stepTarget(selectedLift, -5)}
-              >
-                <Minus size={14} aria-hidden="true" />
-              </button>
-              <strong className="sf-target-kg">{fmt(activeLift.targetKg)} кг</strong>
-              <button
-                type="button"
-                className="sf-step-btn"
-                aria-label={`Увеличить цель ${activeLift.label} на 5 кг`}
-                onClick={() => stepTarget(selectedLift, 5)}
-              >
-                <Plus size={14} aria-hidden="true" />
-              </button>
-            </div>
-          </div>
-
-          <div className="sf-eta-summary">
-            {activeLift.status === "achieved" ? (
-              <span className="sf-eta-pill is-achieved">Цель уже пробита!</span>
-            ) : activeLift.status === "on_track" && activeLift.etaDate && activeLift.etaWeeks ? (
-              <>
-                <span className="sf-eta-pill is-track">
-                  ≈ {activeLift.etaWeeks} нед. · {DateText.day(activeLift.etaDate)}
-                </span>
-                <span className="sf-pace-note">
-                  Темп {activeLift.weeklyRateKg !== null && activeLift.weeklyRateKg > 0 ? "+" : ""}
-                  {activeLift.weeklyRateKg !== null ? fmt(activeLift.weeklyRateKg) : "0"} кг/нед
-                </span>
-              </>
-            ) : activeLift.status === "plateau" ? (
-              <>
-                <span className="sf-eta-pill is-plateau">Плато — темп близок к нулю</span>
-                <span className="sf-pace-note">Смени волну или добавь объём/разгрузку</span>
-              </>
-            ) : (
-              <span className="sf-eta-pill is-muted">Нужно ≥2 записей с разницей от недели</span>
-            )}
-          </div>
-        </div>
+        <GoalDetails lift={activeLift} onTarget={value => save(selectedLift, value)} failed={failed} />
 
         <ForecastMiniChart lift={activeLift} today={today} />
 

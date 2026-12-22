@@ -262,6 +262,11 @@
   }
 
   @media (min-width: 1150px) {
+    .progress-overview .progress-insights > .progress-disclosure > summary > small {
+      grid-column: 3;
+      max-inline-size: 34ch;
+      text-align: end;
+    }
     .progress-overview-main:has(.progress-activity) {
       grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
     }

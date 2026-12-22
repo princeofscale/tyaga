@@ -11,8 +11,14 @@ export default function ProgressChart({
   label,
   goal,
   secondaryLabel = "Лучший подход",
+  legend = "Лучший подход в тренировке",
+  selectLabel = "Выбрать запись",
+  onOpenPoint,
 }: {
   points: ChartPoint[];
+  legend?: string;
+  selectLabel?: string;
+  onOpenPoint?: (id: string) => void;
   unit: string;
   label: string;
   goal?: number | null;
@@ -205,12 +211,12 @@ export default function ProgressChart({
             <span>
               {hasTrend
                 ? "● Замеры · --- EMA"
-                : "Лучший подход в тренировке"}
+                : legend}
             </span>
             <label>
-              Выбрать запись
+              {selectLabel}
               <select
-                aria-label="Выбрать запись"
+                aria-label={selectLabel}
                 value={active.id}
                 onChange={(e) => setSelected(e.target.value)}
               >
@@ -224,6 +230,7 @@ export default function ProgressChart({
             </label>
           </div>
           {active.note && <p className="progress-chart-note">{active.note}</p>}
+          {onOpenPoint && <button className="text-button" type="button" onClick={() => onOpenPoint(active.id)}>Открыть попытку в истории</button>}
           {goal != null && (goal < g.min || goal > g.max) && (
             <p className="tiny">Цель {fmt(goal)} {unit} вне диапазона графика.</p>
           )}

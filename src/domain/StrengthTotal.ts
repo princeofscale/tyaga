@@ -74,6 +74,10 @@ const LIFT_META: Record<BigLiftId, { label: string; short: string }> = {
  * Чистая доменная логика без React и хранилищ.
  */
 export class StrengthTotal {
+  static liftId(exerciseId: string) {
+    return LIFT_IDS.get(exerciseId);
+  }
+
   static milestoneFor(totalKg: number): TotalMilestone {
     const clean = Math.max(0, Number.isFinite(totalKg) ? totalKg : 0);
     const nextKg = MILESTONES.find((m) => m > clean) ?? Math.ceil((clean + 50) / 100) * 100;

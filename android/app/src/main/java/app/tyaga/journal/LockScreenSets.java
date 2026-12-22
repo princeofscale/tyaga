@@ -71,9 +71,15 @@ final class LockScreenSets {
             JSONObject row = input.getJSONObject(i);
             String setId = text(row, "setId", 80);
             if (!seen.add(setId)) throw new JSONException("Подходы дублируются");
-            result.put(new JSONObject().put("exerciseId", text(row, "exerciseId", 80)).put("setId", setId)
+            JSONObject step = new JSONObject().put("exerciseId", text(row, "exerciseId", 80)).put("setId", setId)
                 .put("label", text(row, "label", 200)).put("detail", text(row, "detail", 240))
-                .put("signature", text(row, "signature", 2048)).put("restSeconds", integer(row, "restSeconds", 1, 600)));
+                .put("signature", text(row, "signature", 2048)).put("restSeconds", integer(row, "restSeconds", 1, 600));
+            // Optional display copy for the editor; never reject a checkmark because of a missing hint.
+            if (row.opt("restLabel") instanceof String && row.getString("restLabel").length() <= 80 &&
+                    row.opt("restReason") instanceof String && row.getString("restReason").length() <= 240) {
+                step.put("restLabel", row.getString("restLabel")).put("restReason", row.getString("restReason"));
+            }
+            result.put(step);
         }
         return result;
     }

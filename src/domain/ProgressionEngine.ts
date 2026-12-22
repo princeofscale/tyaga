@@ -33,13 +33,13 @@ export function equipmentStepKg(
       return Math.max(0.5, inventory.minPlateKg * 2);
     case "per_implement": {
       const steps = inventory.dumbbellStepsKg;
-      if (steps && steps.length >= 2) {
+      if (steps?.length) {
         const sorted = [...steps].sort((a, b) => a - b);
         const next = sorted.find((v) => v > currentWeightKg + 1e-6);
         if (next !== undefined) {
-          return Math.max(0.5, Math.round((next - currentWeightKg) * 100) / 100);
+          return Math.max(0.001, Math.round((next - currentWeightKg) * 1000) / 1000);
         }
-        return Math.max(0.5, sorted[sorted.length - 1] - sorted[sorted.length - 2]);
+        if (sorted.length > 1) return Math.max(0.5, sorted[sorted.length - 1] - sorted[sorted.length - 2]);
       }
       if (currentWeightKg <= 10) return 1.0;
       if (currentWeightKg <= 30) return 2.0;
@@ -237,10 +237,10 @@ export class ProgressionEngine {
       const isAssisted = input.loadMode === "assisted_bodyweight";
       const candidateNextWeight = isAssisted
         ? input.stepOverrideKg !== undefined
-          ? Math.max(0, Math.round((prevWeight - step) * 100) / 100)
+          ? Math.max(0, Math.round((prevWeight - step) * 1000) / 1000)
           : roundToEquipment(Math.max(0, prevWeight - step), input.loadMode, inv, "floor")
         : input.stepOverrideKg !== undefined
-          ? Math.round((prevWeight + step) * 100) / 100
+          ? Math.round((prevWeight + step) * 1000) / 1000
           : roundToEquipment(prevWeight + step, input.loadMode, inv, "nearest");
       const actualStep =
         !isAssisted && prevWeight > 0 ? Math.max(step, candidateNextWeight - prevWeight) : step;
@@ -264,7 +264,7 @@ export class ProgressionEngine {
         if (input.loadMode === "added_bodyweight") {
           const firstAdded =
             input.stepOverrideKg !== undefined
-              ? Math.round(step * 100) / 100
+              ? Math.round(step * 1000) / 1000
               : roundToEquipment(step, input.loadMode, inv, "ceil");
           return {
             setIndex,

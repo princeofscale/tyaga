@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { WorkoutInput } from "../src/domain/WorkoutInput";
 import { WorkoutRestTimer as Rest } from "../src/domain/WorkoutRestTimer";
 import { WorkoutUndo } from "../src/domain/WorkoutUndo";
 import { makeWorkout } from "../src/lib/model";
@@ -16,6 +17,80 @@ function running(seconds: number) {
   next.id = focus.setId;
   return Rest.start(newDraft(workout, false, now), seconds, now, focus, source);
 }
+
+const recommendation = { seconds: 120, label: "Жим · 2:00", reason: "Тяжёлый подход, RIR 1" };
+
+test("rest keeps only the original recommendation through edits, pause, restore and resume", () => {
+  const meta = { ...recommendation, tier: "compound", internal: { private: true } };
+  const initial = running(120);
+  // The editor starts the timer just before it writes the checkmark into the same draft.
+  const recorded = initial.workout.exercises[0].sets[0];
+  recorded.done = false;
+  const draft = Rest.start(initial, 120, now, focus, source, meta);
+  recorded.done = true;
+  meta.reason = "changed";
+  assert.deepEqual(draft.restRecommendation, recommendation);
+  const shifted = Rest.shift(draft, 15, now);
+  const paused = Rest.shift(Rest.togglePause(shifted, now + 30_000), -15, now);
+  assert.equal(paused.pausedRest, 90);
+  for (const active of [shifted, paused]) {
+    assert.deepEqual(active.restRecommendation, recommendation);
+    for (const mode of ["handoff", "restore"] as const) {
+      const restored = parseDraft(JSON.stringify(active), mode, now + 40_000)!;
+      assert.deepEqual(restored.restRecommendation, recommendation);
+      assert.deepEqual(Rest.togglePause(restored, now + 40_000).restRecommendation, recommendation);
+    }
+  }
+  const short = { seconds: 15, label: "Суперсет · 0:15" };
+  const last = Rest.start(paused, 15, now, undefined, source, short);
+  assert.deepEqual(parseDraft(JSON.stringify(last), "handoff", now)?.restRecommendation, short);
+});
+
+test("only a replaced or cancelled rest loses its recommendation", () => {
+  const draft = Rest.start(running(120), 120, now, focus, source, recommendation);
+  for (const active of [draft, Rest.togglePause(draft, now)]) {
+    assert.equal(Rest.ensureMinimum(active, 120, now, focus), active);
+    assert.deepEqual(WorkoutInput.uncheckRest(active, "unrelated"), {});
+    assert.deepEqual(WorkoutUndo.set(active, 0, 2).restRecommendation, recommendation);
+    for (const changed of [
+      Rest.stop(active), Rest.shift(active, -120, now), Rest.start(active, 90, now),
+      Rest.start(active, 90, now, focus, "new-source"), Rest.start(active, 90, now, focus, source),
+      Rest.ensureMinimum(active, 150, now, focus), Rest.ensureMinimum(active, 30, now, { ...focus, setId: "new" }),
+      { ...active, ...WorkoutInput.uncheckRest(active, source) }, WorkoutUndo.set(active, 0, 0),
+    ]) assert.equal(changed.restRecommendation, undefined);
+    assert.deepEqual(active.restRecommendation, recommendation);
+  }
+  assert.deepEqual(WorkoutInput.uncheckRest(running(60), source), {
+    restUntil: null, pausedRest: null, restFocus: undefined, restSourceSetId: undefined,
+  });
+});
+
+test("draft recovery discards malformed or orphaned hints without discarding the timer or workout", () => {
+  const draft = running(120);
+  const parse = (patch: object) => {
+    const result = parseDraft(JSON.stringify({ ...draft, restRecommendation: recommendation, ...patch }), "restore", now);
+    assert.ok(result);
+    assert.equal(result.workout.id, draft.workout.id);
+    return result;
+  };
+  for (const restRecommendation of [
+    undefined, null, "invalid", {}, ...[0, 601, 1.5, "30"].map(seconds => ({ ...recommendation, seconds })),
+    ...[false, " ", "x".repeat(81)].map(label => ({ ...recommendation, label })),
+    ...[42, "x".repeat(241)].map(reason => ({ ...recommendation, reason })),
+  ]) {
+    const restored = parse({ restRecommendation });
+    assert.equal(restored.restUntil, draft.restUntil);
+    assert.equal("restRecommendation" in restored, false);
+  }
+  for (const patch of [{ restUntil: null }, { pausedRest: 0 }, { restSourceSetId: undefined },
+    { restSourceSetId: "missing" }, { restSourceSetId: focus.setId }]) {
+    assert.equal(parse(patch).restRecommendation, undefined);
+  }
+  for (const seconds of [1, 600]) {
+    const valid = { ...recommendation, seconds };
+    assert.deepEqual(parse({ restRecommendation: { ...valid, extra: true } }).restRecommendation, valid);
+  }
+});
 
 test("pause and resume use the time of the interaction, not the last displayed tick", () => {
   const draft = running(90);

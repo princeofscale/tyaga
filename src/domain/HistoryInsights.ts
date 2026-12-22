@@ -1,9 +1,10 @@
 import { DeloadEngine } from "./DeloadEngine";
+import { LaidV2Log } from "./LaidV2Log";
 import {
   entryName,
   estimatedOneRepMax,
   fmt,
-  progressKey,
+  type SetEntry,
   volumeSummary,
   workingSets,
   type Workout,
@@ -29,7 +30,24 @@ const EPS = 0.05;
 
 /** Хронологический порядок: дата, затем момент создания — две тренировки одного дня не меняются местами. */
 const chrono = (a: Workout, b: Workout) =>
-  a.date.localeCompare(b.date) || (a.createdAt ?? "").localeCompare(b.createdAt ?? "") || a.id.localeCompare(b.id);
+  a.date.localeCompare(b.date) || (Date.parse(a.createdAt ?? "") || 0) - (Date.parse(b.createdAt ?? "") || 0) || a.id.localeCompare(b.id);
+
+const variant = (entry: WorkoutExercise, set: SetEntry) =>
+  `${entry.recordingSpecRevision ?? entry.catalogRevision ?? 1}:${LaidV2Log.context(entry, set)}`;
+const estimate = (entry: WorkoutExercise, set: SetEntry) =>
+  (set.kind && set.kind !== "normal") || set.laidV2?.suppressed ? null : estimatedOneRepMax(set, entry);
+
+/** Сначала объединяем подходы одной техники внутри записи, только потом сравниваем с прошлым. */
+function bestByVariant(workout: Workout) {
+  const result = new Map<string, { entry: WorkoutExercise; e1rm: number }>();
+  for (const entry of workout.exercises) for (const set of entry.sets) {
+    const e1rm = estimate(entry, set);
+    if (e1rm === null) continue;
+    const key = variant(entry, set);
+    if (e1rm > (result.get(key)?.e1rm ?? 0)) result.set(key, { entry, e1rm });
+  }
+  return result;
+}
 
 /**
  * Факты для «Истории»: рекорды, лучший подход, сравнение с прошлой такой же тренировкой и итоги месяца.
@@ -49,7 +67,7 @@ export class HistoryInsights {
   static bestSet(entry: WorkoutExercise): BestSet | null {
     let best: BestSet | null = null;
     for (const set of entry.sets) {
-      const e1rm = estimatedOneRepMax(set, entry);
+      const e1rm = estimate(entry, set);
       if (e1rm !== null && (!best || e1rm > best.e1rm)) best = { setId: set.id, e1rm };
     }
     return best;
@@ -61,18 +79,11 @@ export class HistoryInsights {
     const result = new Map<string, string[]>();
     for (const w of [...workouts].sort(chrono)) {
       const names: string[] = [];
-      const local = new Map<string, number>();
-      for (const entry of w.exercises) {
-        const best = this.bestSet(entry);
-        if (!best) continue;
-        const key = progressKey(entry);
+      for (const [key, { entry, e1rm }] of bestByVariant(w)) {
         const before = top.get(key);
-        if (before !== undefined && best.e1rm > before + EPS && best.e1rm > (local.get(key) ?? 0)) {
-          if (!names.includes(entryName(entry))) names.push(entryName(entry));
-        }
-        local.set(key, Math.max(local.get(key) ?? 0, best.e1rm));
+        if (before !== undefined && e1rm > before + EPS && !names.includes(entryName(entry))) names.push(entryName(entry));
+        top.set(key, Math.max(before ?? 0, e1rm));
       }
-      for (const [key, value] of local) top.set(key, Math.max(top.get(key) ?? 0, value));
       if (names.length) result.set(w.id, names);
     }
     return result;
@@ -93,25 +104,18 @@ export class HistoryInsights {
   /** По упражнениям тренировки (в том же порядке): лучший подход, прошлый раз и рекорд. */
   static exercises(workout: Workout, workouts: Workout[]): ExerciseInsight[] {
     const before = workouts.filter((w) => w.id !== workout.id && chrono(w, workout) < 0).sort(chrono);
-    return workout.exercises.map((entry) => {
-      const best = this.bestSet(entry);
-      const key = progressKey(entry);
-      let max: number | null = null;
-      let previousBest: number | null = null;
-      let previousDate: string | null = null;
-      for (const w of before) {
-        let session: number | null = null;
-        for (const other of w.exercises) {
-          if (progressKey(other) !== key) continue;
-          const b = this.bestSet(other);
-          if (b && (session === null || b.e1rm > session)) session = b.e1rm;
-        }
-        if (session === null) continue;
-        max = max === null ? session : Math.max(max, session);
-        previousBest = session;
-        previousDate = w.date;
+    const past = new Map<string, { previousDate: string; previousBest: number; max: number }>();
+    for (const w of before) {
+      for (const [key, { e1rm }] of bestByVariant(w)) {
+        past.set(key, { previousDate: w.date, previousBest: e1rm, max: Math.max(past.get(key)?.max ?? 0, e1rm) });
       }
-      return { best, previousBest, previousDate, record: !!best && max !== null && best.e1rm > max + EPS };
+    }
+    return workout.exercises.map(entry => {
+      const best = this.bestSet(entry);
+      const set = best && entry.sets.find(s => s.id === best.setId);
+      const prior = set && past.get(variant(entry, set));
+      return { best, previousBest: prior?.previousBest ?? null, previousDate: prior?.previousDate ?? null,
+        record: !!best && !!prior && best.e1rm > prior.max + EPS };
     });
   }
 

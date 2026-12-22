@@ -1,3 +1,6 @@
+import { exerciseTrend, nextStep, progressionPlan, seriesGuidance } from "./ExerciseProgress";
+import { exerciseResults } from "./ExerciseResults";
+import { goalLabel, type SeriesGoal } from "./SeriesGoals";
 import { LaidV2Log } from "./LaidV2Log";
 import { LaidV2Progression } from "./LaidV2Progression";
 import { addCalendarDays, localDate } from "../lib/calendar";
@@ -53,6 +56,7 @@ export interface CoachActionV2 {
   title: string;
   detail: string;
   metric?: string;
+  exerciseKey?: string;
 }
 
 export interface WeightIncreaseRecommendationV2 {
@@ -76,11 +80,13 @@ export interface SmartCoachV2Summary {
   /** Рекомендации повышения веса (гарантированно пусто при DELOAD_ACTIVE, OVERLOAD_WARNING и Detraining). */
   weightIncreaseRecommendations: WeightIncreaseRecommendationV2[];
   silenceActive: boolean;
+  painExerciseIds: ReadonlySet<string>;
   /** Энергетический статус, учтённый при расчёте порогов разгрузки (питание v5 или кеш массы тела). */
   energyStatus: EnergyStatus;
 }
 
 export interface SmartCoachAnalyzeOptions {
+  seriesGoals?: readonly SeriesGoal[];
   volumeReferences?: VolumeReferenceOverrides;
   isLongLimbed?: boolean;
   energyStatus?: EnergyStatus;
@@ -551,9 +557,9 @@ export class SmartCoach {
         id: "strength-plateau",
         category: "progress",
         severity: "info",
-        title: `Плато в «${top.name}»`,
+        title: `Оценка 1ПМ почти не изменилась: «${top.name}»`,
         detail: `За ${top.sessionsCount} тренировок e1RM держится на уровне ~${top.recentE1rm} кг (${top.changePct > 0 ? "+" : ""}${top.changePct}%).`,
-        action: "Смени диапазон повторений (например, с 8–10 на 5–6) или добавь 1–2 качественных подхода в неделю.",
+        action: "В «Прогресс → Сила» сравни сумму повторов и запас на одном весе. Один и тот же 1ПМ ещё не означает плато.",
         metric: `${top.recentE1rm} кг`,
       });
     }
@@ -607,71 +613,65 @@ export class SmartCoach {
     const sevRank: Record<CoachSeverity, number> = { critical: 0, warn: 1, good: 2, info: 3 };
     insights.sort((a, b) => sevRank[a.severity] - sevRank[b.severity]);
 
-    // Расчёт рекомендаций повышения веса DDP (строго подавляется при silenceActive)
+    // Для разбора плато и прибавки используем те же рабочие отметки, что и на экране «Сила».
+    const p35Start = addCalendarDays(today, -34);
+    const series = !silenceActive && hasData
+      ? exerciseResults(workouts, { from: p35Start, through: today, timeZone, now: effectiveNow }) : [];
+    const goals = new Map(options?.seriesGoals?.map(goal => [goal.context, goal]));
+    const flatContexts = new Set<string>();
+    const declining = new Set<string>();
+    for (const row of series) {
+      const { kind } = exerciseTrend(row, row.top, today);
+      if (kind === "plateau") flatContexts.add(LaidV2Log.context(row.entry));
+      if (kind === "fewer") declining.add(row.context);
+    }
     const weightIncreaseRecommendations: WeightIncreaseRecommendationV2[] = [];
-    if (!silenceActive && hasData) {
-      const inv = toProgressionInventory(GymInventoryStore.read());
+    const inventory = toProgressionInventory(GymInventoryStore.read(accountId));
+    let seriesAction: CoachActionV2 | undefined;
+    for (const row of series) {
+      const goal = goals.get(row.context);
+      if (!goal || painExerciseIds.has(row.entry.exerciseId) || flatContexts.has(LaidV2Log.context(row.entry))) continue;
+      const { step: suggestion, proposal } = seriesGuidance(row, { today, inventory, routines, pause: null, goal });
+      if (suggestion.kind === "hold") continue;
+      const weight = suggestion.kind === "weight";
+      seriesAction = {
+        id: `series-${row.key}`, kind: "progression", priority: 2, exerciseKey: row.key,
+        title: `${weight ? (proposal ? "Серия выполнена" : "Начни новую серию") : "Ещё один повтор"}: ${goal.name}`,
+        detail: weight
+          ? `На следующей тренировке можно начать с ${goalLabel({ ...goal, load: suggestion.load, reps: suggestion.reps })}.`
+          : `Цель: ${goalLabel(goal)}. В подходе №${suggestion.set} попробуй ${suggestion.reps} повт., если остаётся запас.`,
+      };
+      break;
+    }
+    if (series.length && routines.length) {
       const seenEx = new Set<string>();
-      const eligibleWorkouts = [...nonDeloadWorkouts].sort((a, b) => b.date.localeCompare(a.date));
-
       for (const r of routines) {
         if (r.progression !== "double" || LaidDupPlan.periodizationOf(r)) continue;
         for (const plan of r.exercises) {
           if (seenEx.has(plan.exerciseId) || painExerciseIds.has(plan.exerciseId)) continue;
-          const def = exerciseForEntry(plan);
-          if (!def || !def.recording.e1rmEligible) continue;
-          const hasPlanContext = Boolean(
-            plan.machineInstanceId ||
-            plan.equipmentNote ||
-            plan.execution ||
-            (plan.performedSides && plan.performedSides !== "both"),
-          );
-          const planKey = hasPlanContext ? ExecutionIdentity.key(plan) : null;
-          let matchedEntry: Workout["exercises"][number] | undefined;
-          for (const w of eligibleWorkouts) {
-            const candidate = w.exercises.find((e) => {
-              if (e.exerciseId !== plan.exerciseId) return false;
-              if (!e.sets.some((s) => s.done && !s.warmup && s.weight > 0)) return false;
-              return planKey ? ExecutionIdentity.key(e) === planKey : true;
-            });
-            if (candidate) {
-              matchedEntry = candidate;
-              break;
-            }
-          }
-          if (!matchedEntry) continue;
-          const prevSets = matchedEntry.sets
-            .filter((s) => s.done && !s.warmup && s.weight > 0)
-            .map((s) => ({ weight: s.weight, reps: s.reps, rir: s.rir }));
-          if (!prevSets.length) continue;
-
-          const recs = ProgressionEngine.recommendDdpSets({
-            previousSets: prevSets,
-            repMin: plan.repMin ?? r.repMin,
-            repMax: plan.repMax ?? r.repMax,
-            loadMode: def.recording.loadMode,
-            inventory: inv,
+          const row = series.find(item => LaidV2Log.context(item.entry) === LaidV2Log.context(plan));
+          if (!row?.spec.e1rmEligible || goals.has(row.context) || declining.has(row.context) || flatContexts.has(LaidV2Log.context(row.entry))) continue;
+          const visit = row.top.at(-1)!;
+          if (visit.workout.routineId && visit.workout.routineId !== r.id) continue;
+          const range = new TrainingProgram(r).range(plan);
+          const prescription = progressionPlan(row, routines);
+          const suggestion = nextStep(row, visit, { today, inventory, routines, pause: null },
+            !visit.workout.routineId && prescription.kind !== "program"
+              ? { kind: "double", range, step: r.incrementKg, count: visit.sets.length } : prescription,
+            range, false);
+          if (suggestion.kind !== "weight" || suggestion.load <= visit.load) continue;
+          seenEx.add(plan.exerciseId);
+          weightIncreaseRecommendations.push({
+            exerciseId: plan.exerciseId, name: row.name, fromKg: visit.load, toKg: suggestion.load, targetReps: suggestion.reps,
+            label: `${row.name}: ${visit.load} → ${suggestion.load} кг × ${suggestion.reps}`,
           });
-          const topUpgrade = recs[0]?.action === "increase_weight" ? recs[0] : undefined;
-          if (topUpgrade) {
-            seenEx.add(plan.exerciseId);
-            const prevW = prevSets[0].weight;
-            weightIncreaseRecommendations.push({
-              exerciseId: plan.exerciseId,
-              name: def.name,
-              fromKg: prevW,
-              toKg: topUpgrade.recommendedWeight,
-              targetReps: topUpgrade.recommendedReps,
-              label: `${def.name}: ${prevW} → ${topUpgrade.recommendedWeight} кг × ${topUpgrade.recommendedReps}`,
-            });
-          }
         }
       }
     }
 
     // Плато требует сопоставимых записей, а не только совпадения ID упражнения.
     const plateauActions: CoachActionV2[] = [];
-    if (!silenceActive && hasData) {
+    if (flatContexts.size) {
       const regular = logged.filter(LaidV2Progression.regular);
       const earliestDateByExecution = new Map<string, string>();
       for (const w of regular) {
@@ -683,7 +683,6 @@ export class SmartCoach {
         }
       }
 
-      const p35Start = addCalendarDays(today, -34);
       const recent35 = regular.filter((w) => w.date >= p35Start);
       const sessionsByExecution = new Map<
         string,
@@ -696,7 +695,7 @@ export class SmartCoach {
       for (const w of recent35) {
         for (const entry of w.exercises) for (const e of ExecutionIdentity.split(entry)) {
           const def = exerciseForEntry(e);
-          if (!def?.recording.e1rmEligible || painExerciseIds.has(e.exerciseId)) continue;
+          if (!def?.recording.e1rmEligible || painExerciseIds.has(e.exerciseId) || !flatContexts.has(LaidV2Log.context(e))) continue;
           const mode = def.recording.loadMode;
           if ((mode === "machine_stack" || mode === "assisted_bodyweight") && !e.machineInstanceId && !e.equipmentNote?.trim()) continue;
           // Без массы для назначения нельзя переводить оценку в доп. вес или помощь.
@@ -741,7 +740,7 @@ export class SmartCoach {
           }
         }
       }
-      const inv = toProgressionInventory(GymInventoryStore.read());
+      const inv = toProgressionInventory(GymInventoryStore.read(accountId));
       for (const [key, { def, points: pts, repsObserved }] of sessionsByExecution) {
         if (new Set(pts.map((point) => point.date)).size < 4) continue;
         const exId = def.id;
@@ -823,7 +822,9 @@ export class SmartCoach {
       });
     }
 
-    if (!silenceActive && weightIncreaseRecommendations.length > 0 && actionsV2.length < 3) {
+    if (seriesAction && actionsV2.length < 3) {
+      actionsV2.push(seriesAction);
+    } else if (!silenceActive && weightIncreaseRecommendations.length > 0 && actionsV2.length < 3) {
       const first = weightIncreaseRecommendations[0];
       actionsV2.push({
         id: `v2-ddp-${first.exerciseId}`,
@@ -849,6 +850,7 @@ export class SmartCoach {
       actions: actionsV2.slice(0, 3),
       weightIncreaseRecommendations,
       silenceActive,
+      painExerciseIds,
       energyStatus,
     };
 

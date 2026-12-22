@@ -96,6 +96,15 @@ public class LockScreenSetsTest {
         assertEquals(1, events().length());
     }
 
+    @Test public void recommendationGoesBackToEditorButDoesNotChangeAlarmOrPublicCard() throws Exception {
+        JSONObject step = row("one", 165).put("restLabel", "Многосуставное · 2:45").put("restReason", "+15 с — почти до отказа");
+        LockScreenSets.sync(context, plan("alice", step), start);
+        assertFalse(card().publicVersion.extras.toString().contains("отказа"));
+        assertTrue(LockScreenSets.complete(context, token(), start + 1000));
+        assertEquals(step.toString(), events().getJSONObject(0).getJSONObject("step").toString());
+        assertEquals(start + 166000, RestTimerReceiver.timer(context).getLong("until"));
+    }
+
     @Test public void undoRetractsOnlyLatestUnclaimedReceiptAndNeverReusesTokens() throws Exception {
         LockScreenSets.sync(context, plan("alice", row("s1", 90), row("s2", 45)), start);
         String first = token();

@@ -33,6 +33,8 @@ test("ordinary bench: Today and coach show the same chest and triceps indices an
   const chest = today.locator(".readiness-tile").filter({ hasText: "Грудь" });
   await expect(chest).toContainText("19,5 усл. ед.");
   await expect(chest).toContainText("прямые: 3");
+  await expect(chest).toContainText("Из индекса: в растяжении 19,5 усл. ед. (по каталогу)");
+  await expect(today.locator(".readiness-tile").filter({ hasText: "Трицепс" })).not.toContainText("в растяжении");
   await expect(chest).toContainText("менее часа назад");
   await expect(today.locator(".readiness-tile").filter({ hasText: "Трицепс" })).toContainText("8,8 усл. ед.");
   await nav(page, "Прогресс").click();

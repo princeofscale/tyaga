@@ -3,7 +3,7 @@ import path from "node:path";
 
 export const test = base.extend({
   page: async ({ page }, runTest) => {
-    const dir = path.resolve("dist/device-tests");
+    const dir = path.resolve(process.env.TYAGA_TEST_APK ? "dist/device" : "dist/device-tests");
     await page.route("**/*", (route) => {
       const url = new URL(route.request().url());
       if (url.origin !== "https://localhost") return route.abort("internetdisconnected");

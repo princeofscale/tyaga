@@ -64,6 +64,11 @@
   .workout-screen .gym-exercises-toggle[aria-expanded="true"] .gym-exercises-chevron {
     transform: rotate(180deg);
   }
+  .workout-screen .gym-exercise-hint {
+    margin: 0 0.5rem 0.375rem;
+    color: var(--muted);
+    font: 500 0.8125rem/1.35 var(--font-body);
+  }
   .workout-screen .gym-exercise-list {
     display: grid;
     gap: 0.25rem;

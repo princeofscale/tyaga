@@ -237,6 +237,7 @@ export default function WorkoutPreviewCard({
             {g.hasRecentLoad && ` · ${MuscleReadiness.describeExposure(g)}`}
             {g.residualLoadIndex !== null ? ` · индекс ${fmt(g.residualLoadIndex)} усл. ед.` : g.hasRecentLoad ? " · без оценки динамической работы" : ""}
             {g.imputedRirSets10d > 0 && ` · без RIR: ${g.imputedRirSets10d} подх. (множитель 1)`}
+            {" "}{MuscleReadiness.describeEmphasis(g)}
           </p>
         ))}
       </details>

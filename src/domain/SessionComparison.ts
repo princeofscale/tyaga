@@ -1,211 +1,114 @@
-import { DeloadEngine } from "./DeloadEngine";
-import { ExecutionIdentity } from "./ExecutionIdentity";
+import { entryName, type Workout, type WorkoutExercise } from "../lib/model";
+import { needsStation } from "./ExerciseProgress";
+import { compareVisits, sessionResults, type ExerciseResults, type SetVisit } from "./ExerciseResults";
+import { scoreAttempt, type GoalAttempt, type SeriesGoal } from "./SeriesGoals";
 import { TrainingVolume } from "./TrainingVolume";
-import { entryName, exerciseForEntry, fmt, volumeSummary, workingSets, type Workout, type WorkoutExercise } from "../lib/model";
 
-export interface SessionExerciseComparison {
+type Metric = "load" | "reps" | "duration" | "assistance";
+export type SessionBaseline = {
   key: string;
   name: string;
-  metricKind: "load" | "reps" | "duration" | "assistance";
-  previousLabel: string;
+  entry: WorkoutExercise;
+  metricKind: Metric;
+  after: SetVisit;
   currentLabel: string;
+  bestAtLoad: boolean;
+  goalAttempt?: GoalAttempt;
+};
+
+export type SessionExerciseComparison = SessionBaseline & {
+  previous: Workout;
+  before: SetVisit;
+  previousLabel: string;
   deltaLabel: string | null;
+  totalDelta: number | null;
+  trend: "up" | "down" | "same" | "mixed" | "station";
   improved: boolean;
   e1rmDeltaKg: number | null;
+};
+
+const amount = (n: number) => n.toLocaleString("ru-RU", { maximumFractionDigits: 3 });
+const signed = (n: number) => `${n > 0 ? "+" : ""}${amount(n)}`;
+
+function bestLabel(kind: Metric, visit: SetVisit) {
+  if (kind === "duration") return `${visit.best.durationSeconds} с`;
+  if (kind === "reps") return `${visit.best.reps} повт.`;
+  return `${amount(visit.load)} × ${visit.best.reps}`;
 }
 
-export interface SessionComparisonResult {
-  previousId: string;
-  previousDate: string;
-  previousName: string;
-  matchedByRoutine: boolean;
-  setsDelta: number;
-  volumeDeltaKg: number | null;
-  volumeDeltaPct: number | null;
-  exercises: SessionExerciseComparison[];
+function baseline(series: ExerciseResults): SessionBaseline {
+  const { key, entry, spec, top, byLoad } = series;
+  const after = top.at(-1)!;
+  const prior = byLoad.get(after.load)!.slice(0, -1);
+  const bestAtLoad = spec.type !== "duration" && !needsStation(series) && prior.length > 0 &&
+    prior.every(v => after.best.reps > v.best.reps);
+  const metricKind = spec.type === "duration" ? "duration" : spec.loadMode === "assisted_bodyweight" ? "assistance"
+    : spec.loadMode === "bodyweight" ? "reps" : "load";
+  return { key, name: entryName(entry), entry, metricKind, after, bestAtLoad, currentLabel: bestLabel(metricKind, after) };
 }
 
-function bestWorkingSet(entry: WorkoutExercise) {
-  const spec = exerciseForEntry(entry)?.recording;
-  const kind: SessionExerciseComparison["metricKind"] =
-    spec?.type === "duration"
-      ? "duration"
-      : spec?.loadMode === "assisted_bodyweight"
-        ? "assistance"
-        : spec?.loadMode === "bodyweight"
-          ? "reps"
-          : "load";
-  const working = entry.sets.filter(
-    (s) => s.done && !s.warmup && (kind === "duration" ? (s.durationSeconds ?? 0) > 0 : s.reps > 0),
-  );
-  if (!working.length) return null;
-
-  let best = working[0];
-  let bestScore = -Infinity;
-  for (const s of working) {
-    let score: number;
-    if (kind === "duration") {
-      score = s.durationSeconds ?? 0;
-    } else if (kind === "assistance") {
-      score = -(s.assistanceKg ?? 0) * 1000 + s.reps;
-    } else if (kind === "reps") {
-      score = s.reps;
-    } else {
-      score = TrainingVolume.e1rm(s, entry) ?? s.weight * Math.max(1, s.reps);
-    }
-    if (score > bestScore) {
-      bestScore = score;
-      best = s;
-    }
-  }
-
-  return { set: best, kind, e1rm: TrainingVolume.e1rm(best, entry) };
+/** Изменение веса и результат на этом весе — разные факты. Например, 80×8 → 85×6 не победа и не спад. */
+function compare(series: ExerciseResults, row: SessionBaseline, before: SetVisit): SessionExerciseComparison {
+  const { after, entry, metricKind: kind } = row;
+  const change = compareVisits(before, after);
+  const timed = kind === "duration";
+  const reps = timed ? after.best.durationSeconds! - before.best.durationSeconds! : change.reps;
+  const load = kind === "assistance" ? -change.load : change.load;
+  const values = [load, reps, change.total ?? 0];
+  const up = values.some(n => n > 0);
+  const down = values.some(n => n < 0);
+  const trend = needsStation(series) ? "station" : up && down ? "mixed" : up ? "up" : down ? "down" : "same";
+  const oldMax = TrainingVolume.e1rm(before.best, entry);
+  const newMax = TrainingVolume.e1rm(after.best, entry);
+  const e1rmDeltaKg = newMax !== null && oldMax !== null ? Math.round((newMax - oldMax) * 10) / 10 : null;
+  let deltaLabel: string | null = null;
+  if (load && reps && e1rmDeltaKg) deltaLabel = `e1RM ${signed(e1rmDeltaKg)} кг`;
+  else if (load) deltaLabel = `${signed(change.load)} кг${kind === "assistance" ? " помощи" : ""}`;
+  else if (reps) deltaLabel = `${signed(reps)} ${timed ? "с" : "повт."}`;
+  return { ...row, previous: before.workout, before, previousLabel: bestLabel(kind, before), deltaLabel,
+    totalDelta: change.total, trend, improved: up && !down, e1rmDeltaKg };
 }
 
-function formatBestLabel(kind: SessionExerciseComparison["metricKind"], set: WorkoutExercise["sets"][number]): string {
-  if (kind === "duration") return `${set.durationSeconds ?? 0} с`;
-  if (kind === "reps") return `${set.reps} повт.`;
-  if (kind === "assistance") return `${fmt(set.assistanceKg ?? 0)} × ${set.reps}`;
-  return `${fmt(set.weight)} × ${set.reps}`;
-}
-
-/**
- * Compares a finished workout against the most recent matching prior session in history
- * (preferring the same routine when overlapping exercises exist, otherwise the highest exercise overlap).
- */
+/** У каждого варианта — собственный прошлый раз. Итоги двух тренировок целиком считаются отдельно. */
 export class SessionComparison {
-  static compare(
-    workout: Workout,
-    allWorkouts: readonly Workout[] = [],
-    timeZone?: string,
-  ): SessionComparisonResult | null {
-    const curKeys = new Map<string, WorkoutExercise>();
-    for (const entry of workout.exercises) {
-      if (entry.sets.some((s) => s.done && !s.warmup)) {
-        curKeys.set(ExecutionIdentity.key(entry), entry);
-      }
-    }
-    if (!curKeys.size) return null;
-
-    const currentIsDeload = DeloadEngine.isDeloadName(workout.name);
-    const candidates = allWorkouts
-      .filter((w) => {
-        if (w.id === workout.id) return false;
-        if (w.date > workout.date) return false;
-        if (w.date === workout.date && (w.createdAt ?? "") >= (workout.createdAt ?? "")) return false;
-        if (!currentIsDeload && DeloadEngine.isDeloadName(w.name)) return false;
-        return w.exercises.some((e) => e.sets.some((s) => s.done && !s.warmup));
-      })
-      .map((w) => {
-        const prevMap = new Map<string, WorkoutExercise>();
-        let overlap = 0;
-        for (const e of w.exercises) {
-          if (!e.sets.some((s) => s.done && !s.warmup)) continue;
-          const key = ExecutionIdentity.key(e);
-          prevMap.set(key, e);
-          if (curKeys.has(key)) overlap++;
-        }
-        const sameRoutine = Boolean(workout.routineId && w.routineId === workout.routineId);
-        return { workout: w, prevMap, overlap, sameRoutine };
-      })
-      .filter((c) => c.overlap > 0);
-
-    if (!candidates.length) return null;
-    candidates.sort(
-      (a, b) =>
-        Number(b.sameRoutine) - Number(a.sameRoutine) ||
-        b.overlap - a.overlap ||
-        b.workout.date.localeCompare(a.workout.date) ||
-        (b.workout.createdAt ?? "").localeCompare(a.workout.createdAt ?? ""),
-    );
-
-    const best = candidates[0];
-    const prior = best.workout;
+  static compare(workout: Workout, allWorkouts: readonly Workout[] = [], timeZone?: string, goals: readonly SeriesGoal[] = []) {
+    const series = sessionResults(workout, allWorkouts, timeZone);
+    if (!series.length) return null;
     const exercises: SessionExerciseComparison[] = [];
-
-    for (const [key, curEntry] of curKeys) {
-      const prevEntry = best.prevMap.get(key);
-      if (!prevEntry) continue;
-      const curBest = bestWorkingSet(curEntry);
-      const prevBest = bestWorkingSet(prevEntry);
-      if (!curBest || !prevBest || curBest.kind !== prevBest.kind) continue;
-
-      let deltaLabel: string | null = null;
-      let improved = false;
-      const e1rmDeltaKg =
-        curBest.e1rm !== null && prevBest.e1rm !== null
-          ? Math.round((curBest.e1rm - prevBest.e1rm) * 10) / 10
-          : null;
-
-      if (curBest.kind === "duration") {
-        const diff = (curBest.set.durationSeconds ?? 0) - (prevBest.set.durationSeconds ?? 0);
-        if (diff !== 0) deltaLabel = `${diff > 0 ? "+" : ""}${diff} с`;
-        improved = diff > 0;
-      } else if (curBest.kind === "reps") {
-        const diff = curBest.set.reps - prevBest.set.reps;
-        if (diff !== 0) deltaLabel = `${diff > 0 ? "+" : ""}${diff} повт.`;
-        improved = diff > 0;
-      } else if (curBest.kind === "assistance") {
-        const assistDiff = Math.round(((curBest.set.assistanceKg ?? 0) - (prevBest.set.assistanceKg ?? 0)) * 10) / 10;
-        const repDiff = curBest.set.reps - prevBest.set.reps;
-        if (assistDiff !== 0) {
-          deltaLabel = `${assistDiff > 0 ? "+" : ""}${fmt(assistDiff)} кг помощи`;
-          improved = assistDiff < 0;
-        } else if (repDiff !== 0) {
-          deltaLabel = `${repDiff > 0 ? "+" : ""}${repDiff} повт.`;
-          improved = repDiff > 0;
-        }
-      } else {
-        const weightDiff = Math.round((curBest.set.weight - prevBest.set.weight) * 10) / 10;
-        const repDiff = curBest.set.reps - prevBest.set.reps;
-        if (weightDiff !== 0 && repDiff === 0) {
-          deltaLabel = `${weightDiff > 0 ? "+" : ""}${fmt(weightDiff)} кг`;
-          improved = weightDiff > 0;
-        } else if (weightDiff === 0 && repDiff !== 0) {
-          deltaLabel = `${repDiff > 0 ? "+" : ""}${repDiff} повт.`;
-          improved = repDiff > 0;
-        } else if (weightDiff !== 0 && repDiff !== 0) {
-          if (e1rmDeltaKg !== null && e1rmDeltaKg !== 0) {
-            deltaLabel = `e1RM ${e1rmDeltaKg > 0 ? "+" : ""}${fmt(e1rmDeltaKg)} кг`;
-            improved = e1rmDeltaKg > 0;
-          } else {
-            deltaLabel = `${weightDiff > 0 ? "+" : ""}${fmt(weightDiff)} кг`;
-            improved = weightDiff > 0;
-          }
-        }
+    const baselines: SessionBaseline[] = [];
+    const samePlan = (w: Workout) => !!workout.routineId && workout.routineId === w.routineId;
+    const overlap = new Map<Workout, number>();
+    for (const item of series) {
+      const row = baseline(item);
+      const goal = goals.find(g => g.context === item.context);
+      const visitAtGoal = goal && item.byLoad.get(goal.load)?.at(-1);
+      if (goal && visitAtGoal?.workout === workout && item.spec.type !== "duration" && !needsStation(item)) {
+        row.goalAttempt = scoreAttempt(goal, visitAtGoal);
       }
-
-      exercises.push({
-        key,
-        name: entryName(curEntry),
-        metricKind: curBest.kind,
-        previousLabel: formatBestLabel(prevBest.kind, prevBest.set),
-        currentLabel: formatBestLabel(curBest.kind, curBest.set),
-        deltaLabel,
-        improved,
-        e1rmDeltaKg,
-      });
+      const prior = item.top.slice(0, -1);
+      let sameRoutine: SetVisit | undefined;
+      for (const visit of prior) {
+        overlap.set(visit.workout, (overlap.get(visit.workout) ?? 0) + 1);
+        if (samePlan(visit.workout)) sameRoutine = visit;
+      }
+      const before = sameRoutine ?? prior.at(-1);
+      if (before) exercises.push(compare(item, row, before));
+      else baselines.push(row);
     }
-
-    if (!exercises.length) return null;
-
-    const curVol = volumeSummary([workout], "working", { timeZone }).total;
-    const prevVol = volumeSummary([prior], "working", { timeZone }).total;
-    const volumeDeltaKg =
-      curVol > 0 && prevVol > 0 ? Math.round((curVol - prevVol) * 10) / 10 : null;
-    const volumeDeltaPct =
-      curVol > 0 && prevVol > 0 ? Math.round(((curVol - prevVol) / prevVol) * 100) : null;
-    const setsDelta = workingSets([workout]) - workingSets([prior]);
-
+    const previous = [...overlap.keys()].sort((a, b) => Number(samePlan(b)) - Number(samePlan(a)) ||
+      overlap.get(b)! - overlap.get(a)! || b.date.localeCompare(a.date) ||
+      (Date.parse(b.createdAt ?? "") || 0) - (Date.parse(a.createdAt ?? "") || 0) || a.id.localeCompare(b.id))[0];
+    const totals = (w: Workout) => TrainingVolume.sessions([w], { timeZone });
+    const now = totals(workout);
+    const past = previous && totals(previous);
+    const volumeDeltaKg = now.total && past?.total ? Math.round((now.total - past.total) * 10) / 10 : null;
     return {
-      previousId: prior.id,
-      previousDate: prior.date,
-      previousName: prior.name,
-      matchedByRoutine: best.sameRoutine,
-      setsDelta,
+      previousId: previous?.id, previousDate: previous?.date, previousName: previous?.name,
+      matchedByRoutine: !!previous && samePlan(previous),
+      setsDelta: past ? now.count - past.count : null,
       volumeDeltaKg,
-      volumeDeltaPct,
-      exercises,
+      volumeDeltaPct: volumeDeltaKg !== null && past ? Math.round((now.total - past.total) * 100 / past.total) : null,
+      exercises, baselines,
     };
   }
 }

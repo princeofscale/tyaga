@@ -284,9 +284,18 @@
     gap: 8px;
   }
 
+  .sf-detail-top, .sf-detail, .sf-target-control, .sf-eta-summary, .sf-target-stepper {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .sf-target-stepper { flex-wrap: wrap; }
+  .sf-target-label svg { flex: none; }
+  .sf-eta-summary { flex: 1 1 15rem; }
   .sf-step-btn {
-    width: 34px;
-    height: 34px;
+    width: 44px;
+    height: 44px;
+    flex: none;
     border-radius: 10px;
     border: 1px solid var(--line);
     background: var(--surface-2);

@@ -19,6 +19,7 @@ export interface HistoryScreenProps {
   monthWorkouts: Workout[];
   currentYear: string;
   justSaved: Workout | null;
+  onStrength: (key: string) => void;
   pendingImport: { runId: string; total: number } | null;
   lastImport: ImportRecord | null;
   lastImportRun: { runId: string; at: string; total: number; activeCount: number } | null;
@@ -43,6 +44,7 @@ export default function HistoryScreen({
   monthWorkouts,
   currentYear,
   justSaved,
+  onStrength,
   pendingImport,
   lastImport,
   lastImportRun,
@@ -133,7 +135,8 @@ export default function HistoryScreen({
       ) : null}
       {justSaved ? (
         <SessionInsights
-          compact
+          key={justSaved.id}
+          onStrength={onStrength}
           workout={justSaved}
           settings={settings}
           account={account}

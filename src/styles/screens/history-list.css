@@ -204,6 +204,8 @@
     }
   .history-panel.panel {
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      container: history / inline-size;
       gap: 18px;
       padding: 0;
     }
@@ -643,7 +645,9 @@
   @media (max-width: 760px) {
     .history-head h1 {
           font-size: clamp(1.6rem, 7.6vw, 2.15rem);
-          white-space: nowrap;
+          white-space: normal;
+          overflow-wrap: anywhere;
+          min-width: 0;
         }
     .history-stats {
           gap: 6px;
@@ -817,6 +821,28 @@
     .history-month-meta span:nth-child(n + 2), .history-panel .history-month-title small {
           display: none;
         }
+  }
+  @container history (max-width: 17rem) {
+    .history-month-head, .history-month-meta { flex-wrap: wrap; }
+    .history-panel .history-month-title, .history-month-meta span,
+    .session-item-rich .session-item-info p, .session-item-rich .session-item-value > span {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .history-panel .history-month .session-item {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 8px;
+      overflow-wrap: anywhere;
+    }
+    .session-item-rich .session-date, .session-item-rich .session-item-value {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      inline-size: auto;
+      min-block-size: 0;
+      gap: 6px;
+      text-align: start;
+    }
   }
   @media (prefers-reduced-motion: reduce) {
     .history-stat {

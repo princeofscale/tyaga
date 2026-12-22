@@ -277,7 +277,7 @@ export class DeloadEngine {
         for (const e of w.exercises) {
           if (!exerciseForEntry(e)?.recording.e1rmEligible) continue;
           for (const s of e.sets) {
-            if (s.weight <= 0 || s.reps > 10) continue;
+            if (s.weight <= 0 || s.reps > 10 || ExecutionIdentity.isPartialRom(e, s)) continue;
             const key = ExecutionIdentity.key(e, s);
             const value = OneRepMaxFormulas.epley(s.weight, s.reps);
             if (value > (byExecution.get(key)?.peak ?? 0)) {

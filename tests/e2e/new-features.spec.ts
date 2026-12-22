@@ -32,11 +32,13 @@ test("WorkoutDetailModal / SessionInsights displays prior session comparison del
 
   await nav(page, "История").click();
   await page.getByTestId("session-item").first().click();
-  await page.getByText("Итоги, мышцы и карточка для сторис", { exact: true }).click();
-
-  const compare = page.locator(".session-compare");
+  const compare = page.getByRole("dialog").locator(".session-compare");
   await expect(compare).toBeVisible();
-  await expect(compare).toContainText("Сегодня vs 2 нояб.");
+  await expect(compare.locator("summary")).toContainText("+5 кг");
+  await compare.locator("summary").click();
+  await expect(compare).toContainText("8 нояб. 2026");
+  await expect(compare).toContainText("2 нояб. 2026");
+  await expect(compare).not.toContainText("Сегодня");
   await expect(compare).toContainText("Жим штанги лёжа");
   await expect(compare).toContainText("80 × 5 → 85 × 5");
   await expect(compare.locator(".session-compare-delta.is-up")).toContainText("+5 кг");

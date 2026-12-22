@@ -76,6 +76,7 @@ export default function InteractiveStrengthChart({
       label={chartLabel}
       unit={mode === "max" ? unit : "кг"}
       secondaryLabel={secondaryLabel}
+      legend={mode === "volume" ? "Тоннаж за тренировку" : mode === "e1rm" ? "Расчётный максимум за тренировку" : undefined}
       points={mapped}
     />
   );

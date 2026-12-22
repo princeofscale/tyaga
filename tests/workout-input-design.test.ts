@@ -64,6 +64,8 @@ test("Шаг снаряда сохраняет сотые, а отметка н�
   assert.equal(inputNumber(1.25), "1,25");
   assert.equal(WorkoutInput.shiftLoad(61.25, 1.25), 62.5);
   assert.equal(WorkoutInput.shiftLoad(60, 1.25), 61.25);
+  assert.equal(WorkoutInput.shiftLoad(0, 0.625), 0.625);
+  assert.equal(WorkoutInput.shiftLoad(0.625, 0.625), 1.25);
   assert.equal(WorkoutInput.shiftLoad(0, -2.5), 0);
   assert.equal(WorkoutInput.shiftLoad(999, 2.5), 1000);
   const bench = exerciseById("bench")!;

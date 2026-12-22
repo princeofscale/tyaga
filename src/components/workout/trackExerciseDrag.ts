@@ -1,14 +1,20 @@
 import { exerciseBlock } from "../../domain/WorkoutOrder";
+import { entryName } from "../../lib/catalog";
 import type { WorkoutExercise } from "../../lib/types";
 
-/** Preview only. The caller commits once, on pointerup, against the latest draft. */
+export function exerciseHoldSurface(handle: HTMLButtonElement) {
+  return handle.closest(".gym-exercise-item, .exercise-card-head")?.querySelector<HTMLElement>("[data-exercise-hold]");
+}
+
+/** Preview only. The caller commits once on release, against the latest draft. */
 export function trackExerciseDrag(
-  handle: HTMLButtonElement, pointerId: number, startY: number, entries: WorkoutExercise[], from: number,
+  handle: HTMLButtonElement, pointerId: number | null, startY: number, entries: WorkoutExercise[], from: number,
 ) {
   const screen = handle.closest(".workout-screen");
   const list = handle.closest(".gym-exercise-list");
   const handles = Array.from(screen?.querySelectorAll<HTMLButtonElement>(".workout-grip") ?? []);
   if (handles.length !== entries.length || handles[from] !== handle) return null;
+  const targets = handles.map(button => exerciseHoldSurface(button) ?? button);
   const header = screen?.querySelector(".workout-bar");
   const dock = screen?.querySelector(".workout-dock:not([data-unpinned])");
   const source = exerciseBlock(entries, from);
@@ -16,14 +22,24 @@ export function trackExerciseDrag(
   let target = from;
   let frame = 0;
   let marker: HTMLButtonElement | undefined;
-  handle.setPointerCapture(pointerId);
+  // A held title owns its Touch events. Only the dedicated grip uses pointer capture.
+  if (pointerId !== null) handle.setPointerCapture(pointerId);
+  // A fixed child of a contained/scrollable card can be clipped or scroll away.
+  const ghost = document.createElement("div");
+  ghost.className = "exercise-drag-preview";
+  ghost.setAttribute("aria-hidden", "true");
+  const name = document.createElement("span");
+  name.textContent = entryName(entries[from]);
+  const position = document.createElement("strong");
+  ghost.appendChild(name);
+  ghost.appendChild(position);
 
   function preview() {
-    // Tall cards can be much larger than the viewport. Aim at their *handles*,
-    // not the middle of the card, which might be several screens away.
+    // A card can be taller than the viewport. Aim at its title (including
+    // wrapped lines), not the middle of the card several screens away.
     let over = from;
-    for (let i = 0; i < handles.length; i++) {
-      const rect = handles[i].getBoundingClientRect();
+    for (let i = 0; i < targets.length; i++) {
+      const rect = targets[i].getBoundingClientRect();
       if (i < source.first && y < rect.bottom - 6) { over = i; break; }
       if (i > source.last && y > rect.top + 6) over = i;
     }
@@ -36,9 +52,15 @@ export function trackExerciseDrag(
     }
     const { first, last } = exerciseBlock(entries, target);
     const place = target <= from ? first : last - (source.last - source.first);
-    handle.dataset.drag = `${source.last === source.first ? "Место" : "Суперсет"} ${place + 1}`;
-    handle.style.setProperty("--drag-y", `${y}px`);
+    const label = source.last === source.first ? `Место ${place + 1}` : `Суперсет ${place + 1}–${place + 1 + source.last - source.first}`;
+    if (handle.dataset.drag !== label) {
+      handle.dataset.drag = label;
+      position.textContent = label;
+    }
+    ghost.style.setProperty("--drag-y", `${y}px`);
+    if (!ghost.isConnected) document.body.appendChild(ghost);
   }
+  if (pointerId === null) preview();
 
   // Scroll a long gym menu independently of the page. Switch to the page
   // at the menu boundary if its bottom is hidden behind the sticky rest dock.
@@ -73,8 +95,8 @@ export function trackExerciseDrag(
       if (frame) cancelAnimationFrame(frame);
       if (marker) delete marker.dataset.drop;
       delete handle.dataset.drag;
-      handle.style.removeProperty("--drag-y");
-      if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
+      ghost.remove();
+      if (pointerId !== null && handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
       return frame ? target : null;
     },
   };

@@ -110,7 +110,7 @@ function GymInventorySettings() {
       <div className="settings-inventory-head">
         <Dumbbell size={14} aria-hidden="true" />
         <b>Инвентарь зала</b>
-        <small>для калькулятора блинов и разминки</small>
+        <small>для расчёта блинов, разминки и следующего веса</small>
       </div>
       <div className="settings-inventory-row">
         <span>Гриф по умолчанию</span>
@@ -315,7 +315,7 @@ export interface AppModalsProps {
   detail: Workout | null;
   detailSourceSetId?: string;
   setDetail: (workout: Workout | null) => void;
-  setJustSaved: Dispatch<SetStateAction<Workout | null>>;
+  onStrength: (key: string) => void;
   deleteId: string | null;
   setDeleteId: Dispatch<SetStateAction<string | null>>;
   personalEditor: Exercise | undefined;
@@ -378,7 +378,7 @@ export function AppModals({
   detail,
   detailSourceSetId,
   setDetail,
-  setJustSaved,
+  onStrength,
   deleteId,
   setDeleteId,
   personalEditor,
@@ -652,6 +652,7 @@ export function AppModals({
           <WorkoutDetailModal
             detail={detail}
             sourceSetId={detailSourceSetId}
+            onStrength={onStrength}
             history={displayed}
             settings={settings}
             account={account}
@@ -672,7 +673,6 @@ export function AppModals({
             onHealthSaved={(saved) => {
               setDetail(saved);
               setWorkouts((ws) => ws.map((w) => (w.id === saved.id ? saved : w)));
-              setJustSaved((w) => (w?.id === saved.id ? saved : w));
               onToast("Показатели часов сохранены");
             }}
           />

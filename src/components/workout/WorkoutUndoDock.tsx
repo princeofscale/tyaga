@@ -11,7 +11,6 @@ type Props = {
   dockRef: RefObject<HTMLDivElement | null>;
   draft: Draft;
   restSeconds: number;
-  restLabel?: string | null;
   soundEnabled: boolean;
   reducedMotion: boolean | null;
   notificationState?: RestTimerState | null;
@@ -45,7 +44,6 @@ export function WorkoutUndoDock({
   dockRef,
   draft,
   restSeconds,
-  restLabel,
   soundEnabled,
   reducedMotion,
   notificationState,
@@ -168,8 +166,9 @@ export function WorkoutUndoDock({
         <WorkoutRestBar
           restUntil={draft.restUntil}
           pausedRest={draft.pausedRest}
-          restSeconds={restSeconds}
-          restLabel={restLabel}
+          restSeconds={draft.restRecommendation?.seconds ?? restSeconds}
+          recommendation={draft.restRecommendation}
+          sourceSetId={draft.restSourceSetId}
           soundEnabled={soundEnabled}
           reducedMotion={reducedMotion}
           onShift={(seconds) => commitRest(WorkoutRestTimer.shift(draft, seconds, Date.now()))}

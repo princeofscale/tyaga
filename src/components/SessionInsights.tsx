@@ -4,7 +4,7 @@ import { DeloadEngine } from "../domain/DeloadEngine";
 import { MuscleReadiness } from "../domain/MuscleReadiness";
 import { BiomechanicsProfileStore } from "../domain/BiomechanicsProfile";
 import { DateText } from "../domain/DateText";
-import { SessionComparison } from "../domain/SessionComparison";
+import SessionProgress from "./SessionProgress";
 import { SessionReport } from "../domain/SessionReport";
 import { fmt, localDate, type Workout, type Settings } from "../lib/model";
 import type { AccountProfile } from "../lib/account";
@@ -18,26 +18,23 @@ export default function SessionInsights({
   settings,
   account,
   allWorkouts,
-  compact = false,
+  onStrength,
 }: {
   workout: Workout;
   settings: Settings;
   account?: AccountProfile;
-  allWorkouts?: Workout[];
-  compact?: boolean;
+  allWorkouts: Workout[];
+  onStrength?: (key: string) => void;
 }) {
+  const compact = !!onStrength;
   const [copied, setCopied] = useState(false);
   const [showStoryModal, setShowStoryModal] = useState(false);
   const bioRev = useStorageRevision(["tyaga:biomechanics-profile-change"]);
   const report = new SessionReport(workout, settings), sets = report.sets, volume = report.volume;
-  const comparison = useMemo(
-    () => SessionComparison.compare(workout, allWorkouts, settings.timeZone),
-    [workout, allWorkouts, settings.timeZone],
-  );
 
   const loadImpact = useMemo(() => {
     void bioRev;
-    const priorPool = (allWorkouts ?? []).filter((w) => w.id !== workout.id);
+    const priorPool = allWorkouts.filter((w) => w.id !== workout.id);
     // История использует пояс самой записи, даже если настройки профиля сменились.
     const zone = workout.timeZone ?? settings.timeZone;
     const recorded = MuscleReadiness.recordedTime(workout, zone);
@@ -104,6 +101,7 @@ export default function SessionInsights({
                 <b>{g.label}</b> · {MuscleReadiness.describeSets(g)} · {MuscleReadiness.describeExposure(g)}
                 {g.residualLoadIndex !== null ? ` · индекс ${fmt(g.residualLoadIndex)} усл. ед.` : " · динамический индекс не рассчитан"}
                 {g.imputedRirSets10d > 0 ? ` · без RIR: ${g.imputedRirSets10d} подх. (множитель 1)` : ""}
+                {" "}{MuscleReadiness.describeEmphasis(g)}
               </p>
             ))}
             <p className="tiny">
@@ -112,39 +110,6 @@ export default function SessionInsights({
           </details>
         ) : <p className="tiny">Нет данных по мышечным группам этой сессии.</p>}
       </section>
-
-      {comparison ? (
-        <section className="session-compare" aria-label="Сравнение с прошлой тренировкой">
-          <div className="session-compare-head">
-            <strong>Сегодня vs {DateText.day(comparison.previousDate)}</strong>
-            <span className="session-compare-summary">
-              {comparison.setsDelta !== 0
-                ? `${comparison.setsDelta > 0 ? "+" : ""}${comparison.setsDelta} подх.`
-                : "подходы без изменений"}
-              {comparison.volumeDeltaPct !== null
-                ? ` · тоннаж ${comparison.volumeDeltaPct > 0 ? "+" : ""}${comparison.volumeDeltaPct}%`
-                : ""}
-            </span>
-          </div>
-          <ul className="session-compare-list">
-            {comparison.exercises.map((ex) => (
-              <li key={ex.key} className="session-compare-row">
-                <span className="session-compare-name">{ex.name}</span>
-                <span className="session-compare-vals">
-                  <span>
-                    {ex.previousLabel} → <b>{ex.currentLabel}</b>
-                  </span>
-                  {ex.deltaLabel ? (
-                    <em className={`session-compare-delta${ex.improved ? " is-up" : " is-down"}`}>
-                      {ex.deltaLabel}
-                    </em>
-                  ) : null}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
     </>
   );
 
@@ -158,7 +123,7 @@ export default function SessionInsights({
         </div>
         <div className="celebration-hero-copy">
           <div className="celebration-tag">ТРЕНИРОВКА ЗАВЕРШЕНА</div>
-          <h3>Твоя работа за тренировку</h3>
+          <h3>Итоги · {DateText.day(workout.date)}</h3>
         </div>
         <div className="celebration-actions-group">
           <button
@@ -248,11 +213,12 @@ export default function SessionInsights({
         )}
       </div>
 
+      {onStrength && <SessionProgress compact accountId={account?.id} workout={workout} history={allWorkouts} timeZone={settings.timeZone} onStrength={onStrength} />}
       {!compact && analysis}
       {volume.all.invalidSets > 0 && <p role="status">Исключено повреждённых подходов: {volume.all.invalidSets}. Проверь значения в журнале.</p>}
       {/* R06-REQ05: итог не вытесняет список — мышцы, тренажёры и пояснения про разминку раскрываются по касанию. */}
       <details className="insights-more">
-        <summary>{compact ? "Подробнее: нагрузка, сравнение и мышцы" : "Подробнее: мышцы, тренажёры, разминка"}</summary>
+        <summary>{compact ? "Подробнее: нагрузка и мышцы" : "Подробнее: мышцы, тренажёры, разминка"}</summary>
         {compact && analysis}
       {report.machineVolume.length > 0 && <section className="session-machine-volume"><h3>Тоннаж на отдельных тренажёрах</h3>
         {report.machineVolume.map((row)=><p key={row.key}>{row.label}: {fmt(row.volume)} кг·повт. · {row.sets} подх.{row.calibratedVolume !== undefined && row.calibrationFactor !== undefined ? ` (с коэф. ×${fmt(row.calibrationFactor)}: ${fmt(row.calibratedVolume)} кг·повт.)` : ""}</p>)}

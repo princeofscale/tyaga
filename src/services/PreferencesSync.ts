@@ -19,6 +19,7 @@ function hasAnyLocalContent(p: UserPreferencesPayload): boolean {
     p.supplements.stack.length > 0 ||
     Object.keys(p.supplements.logs).length > 0 ||
     Object.keys(p.liftTargets).length > 0 ||
+    !!p.seriesGoals?.length ||
     p.dotsSex !== "male" ||
     p.longLevers ||
     p.biacromialCm !== null ||

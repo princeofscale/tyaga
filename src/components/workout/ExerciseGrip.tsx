@@ -1,8 +1,9 @@
 import { ArrowDown, ArrowUp, Check, GripVertical, Undo2, X } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { exerciseBlock } from "../../domain/WorkoutOrder";
 import { entryName, type WorkoutExercise } from "../../lib/model";
-import { trackExerciseDrag } from "./trackExerciseDrag";
+import { bindExerciseHold } from "./bindExerciseHold";
+import { exerciseHoldSurface, trackExerciseDrag } from "./trackExerciseDrag";
 
 type Props = {
   entries: WorkoutExercise[];
@@ -34,6 +35,20 @@ export function ExerciseGrip({ entries, index, onMove, onUndo }: Props) {
     return to;
   }
   useEffect(() => () => { stopDrag(); }, []);
+
+  // The key changes with the order, never with a weight edit or a timer tick.
+  const pickUp = useEffectEvent((handle: HTMLButtonElement, y: number) => {
+    if (drag.current || handle.matches(":disabled")) return null;
+    setPicked(null);
+    return trackExerciseDrag(handle, null, y, entries, index);
+  });
+  const drop = useEffectEvent((to: number) => onMove(index, to));
+  useLayoutEffect(() => {
+    const handle = grip.current;
+    if (!handle) return;
+    const surface = exerciseHoldSurface(handle);
+    if (surface) return bindExerciseHold(surface, y => pickUp(handle, y), to => drop(to));
+  }, []);
 
   if (source.first === 0 && source.last === entries.length - 1) {
     return <span className="exercise-order" aria-hidden="true">{number}</span>;

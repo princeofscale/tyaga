@@ -60,6 +60,7 @@ type Props = {
   deloadLine: string | null;
   deloadPlan?: DeloadPlanRecord | null;
   onApplyDeload: () => void;
+  onOpenMuscles: () => void;
   doneWorking: number;
   totalWorking: number;
   totalTonnage: number;
@@ -114,6 +115,7 @@ export function WorkoutHeader({
   deloadLine,
   deloadPlan,
   onApplyDeload,
+  onOpenMuscles,
   doneWorking,
   totalWorking,
   totalTonnage,
@@ -425,10 +427,12 @@ export function WorkoutHeader({
             saving={saving}
             onTogglePause={onToggleClock}
           />
-          <span className="hud-metric hud-working">
+          <button type="button" className="hud-metric hud-working" aria-haspopup="dialog"
+            aria-label={`Подходы и мышцы: ${doneWorking} из ${totalWorking} рабочих подходов`}
+            onClick={onOpenMuscles} disabled={saving || readOnly}>
             <b aria-live="polite" aria-atomic="true">{doneWorking}<small> / {totalWorking}</small></b>
-            <span className="hud-label">Рабочие подходы</span>
-          </span>
+            <span className="hud-label">Подходы · мышцы</span>
+          </button>
           <span className="hud-metric hud-tonnage-inline">
             <b>{fmt(totalTonnage)}<small> кг</small></b>
             <span className="hud-label">Тоннаж</span>

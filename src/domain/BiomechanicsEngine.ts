@@ -4,6 +4,7 @@ import { exerciseById, exerciseForEntry } from "../lib/catalog";
 import type { Exercise, Routine, SetEntry, Workout, WorkoutExercise } from "../lib/types";
 import { AnalyticsFacts, type FactsOptions } from "./AnalyticsFacts";
 import { DeloadEngine } from "./DeloadEngine";
+import { ExecutionIdentity } from "./ExecutionIdentity";
 import { LAID_V2_WAVE_RIR } from "./laidDupData";
 import { LaidDupPlan, type LaidDay } from "./LaidDupPlan";
 import { MuscleParticipation } from "./MuscleParticipation";
@@ -18,7 +19,8 @@ export interface SetBiomechanics {
   stimulus: number | null;
   fatigueCost: number | null;
   sfr: number | null;
-  repZone: "strength" | "hypertrophy" | "endurance";
+  /** В подходе на время технический reps=1 не задаёт диапазон повторений. */
+  repZone: "strength" | "hypertrophy" | "endurance" | null;
   isHard: boolean;
   isFailure: boolean;
   isJunk: boolean;
@@ -43,6 +45,8 @@ export interface ZoneBiomechanics {
   /** Количество физических строк, включая помогающие без множителя; сумма равна directSets + indirectSets. */
   knownRirSets: number;
   unknownRirSets: number;
+  /** Из них на время: RIR неприменим, а не пропущен пользователем. */
+  timedSets: number;
   hardSets: number;
   failureSets: number;
   junkSets: number;
@@ -69,6 +73,8 @@ export interface WeeklyBiomechanicsReport {
   failureSets: number;
   junkSets: number;
   unknownRirSets: number;
+  /** Из них на время: RIR неприменим, а не пропущен пользователем. */
+  timedSets: number;
   avgRir: number | null;
   axialHardSets: number;
   avgSfr: number | null;
@@ -148,17 +154,24 @@ export class BiomechanicsEngine {
   /** Полный биомеханический профиль одного подхода. */
   static setProfile(entry: WorkoutExercise, set: SetEntry, exercise = exerciseForEntry(entry)): SetBiomechanics {
     const loadClass = this.loadClass(exercise);
-    const effort = OneRepMaxFormulas.setEffortProfile(set.reps, set.rir);
-    const fatigueCost = effort.fatigue === null ? null : round2(effort.fatigue * this.systemicFactor(loadClass));
-    const sfr = effort.stimulus !== null && fatigueCost !== null && fatigueCost > 0
-      ? round2(effort.stimulus / fatigueCost) : null;
     const factor =
       exercise?.recording.loadMode === "machine_stack"
         ? TrainingVolume.machineEffectiveFactor(entry)
         : 1;
     const calibratedLoadKg = round1(set.weight * factor);
+    if (AnalyticsFacts.isTimed(set, exercise)) {
+      return {
+        loadClass, calibratedLoadKg,
+        stimulus: null, fatigueCost: null, sfr: null, repZone: null, rirAdjustedE1rm: null,
+        isHard: false, isFailure: false, isJunk: false,
+      };
+    }
+    const effort = OneRepMaxFormulas.setEffortProfile(set.reps, set.rir);
+    const fatigueCost = effort.fatigue === null ? null : round2(effort.fatigue * this.systemicFactor(loadClass));
+    const sfr = effort.stimulus !== null && fatigueCost !== null && fatigueCost > 0
+      ? round2(effort.stimulus / fatigueCost) : null;
     const rirAdjustedE1rm =
-      exercise?.recording.e1rmEligible && exercise.recording.type !== "duration" && set.weight > 0
+      exercise?.recording.e1rmEligible && set.weight > 0 && !ExecutionIdentity.isPartialRom(entry, set)
         ? OneRepMaxFormulas.rirAdjustedEpley(set.weight, set.reps, set.rir)
         : null;
 
@@ -196,6 +209,7 @@ export class BiomechanicsEngine {
       {
         directSets: number;
         indirectSets: number;
+        timedSets: number;
         effectiveSets: number;
         hardSets: number;
         failureSets: number;
@@ -208,6 +222,7 @@ export class BiomechanicsEngine {
       zoneMap.set(m.id, {
         directSets: 0,
         indirectSets: 0,
+        timedSets: 0,
         effectiveSets: 0,
         hardSets: 0,
         failureSets: 0,
@@ -235,7 +250,7 @@ export class BiomechanicsEngine {
     let hardSets = 0;
     let failureSets = 0;
     let junkSets = 0;
-    let unknownRirSets = 0;
+    let timedSets = 0;
     let rirSumAll = 0;
     let rirCountAll = 0;
     let axialHardSets = 0;
@@ -247,15 +262,12 @@ export class BiomechanicsEngine {
       const profile = this.setProfile(fact.entry, fact.set, exercise);
       if (profile.stimulus !== null) effectiveSetsTotal += profile.stimulus;
       if (profile.sfr !== null) sfrSum += profile.sfr;
-      const isDurationSet =
-        exercise?.recording.type === "duration" ||
-        (typeof fact.set.durationSeconds === "number" && fact.set.durationSeconds > 0);
-      if (!isDurationSet) repZones[profile.repZone] += 1;
+      if (profile.repZone === null) timedSets++;
+      else repZones[profile.repZone] += 1;
       if (profile.isHard) hardSets += 1;
       if (profile.isFailure) failureSets += 1;
       if (profile.isJunk) junkSets += 1;
       if (fact.set.rir === null) {
-        unknownRirSets += 1;
         rirBands.unknown += 1;
       } else {
         rirSumAll += fact.set.rir;
@@ -278,6 +290,7 @@ export class BiomechanicsEngine {
         if (!bucket) return;
         if (weight === 1) bucket.directSets++;
         else bucket.indirectSets++;
+        if (profile.repZone === null) bucket.timedSets++;
         if (profile.stimulus !== null) bucket.effectiveSets += profile.stimulus * weight;
         if (profile.isHard) bucket.hardSets += weight;
         if (profile.isFailure) bucket.failureSets += weight;
@@ -329,6 +342,7 @@ export class BiomechanicsEngine {
         effectiveSets: stimulusSubtotal(b.effectiveSets, b.rirCount),
         knownRirSets: b.rirCount,
         unknownRirSets: b.directSets + b.indirectSets - b.rirCount,
+        timedSets: b.timedSets,
         hardSets: round1(b.hardSets),
         failureSets: b.failureSets,
         junkSets: b.junkSets,
@@ -339,22 +353,25 @@ export class BiomechanicsEngine {
     const signals: BiomechanicsSignal[] = [];
     const workingSets = facts.length;
     if (workingSets > 0) {
-      // Порог недели подтверждён даже если ни один из подходов без RIR его не достигал.
-      // Это нижняя граница доли, а не предположение об усилии в неизвестных подходах.
-      if (rirCountAll >= 4 && failureSets / workingSets >= 0.45) {
+      // Порог должен выполняться даже с учётом пропущенного RIR. У подходов на время
+      // запас повторов неприменим, поэтому они не меняют долю ни в одну сторону.
+      const repSets = workingSets - timedSets;
+      const missingRir = rirBands.unknown - timedSets;
+      const coverage = missingRir ? ` Без RIR: ${missingRir}.` : "";
+      if (rirCountAll >= 4 && failureSets / repSets >= 0.45) {
         signals.push({
           id: "high-failure-ratio",
           severity: "warn",
           title: "Подходы до отказа (RIR 0)",
-          detail: `${failureSets} из ${rirCountAll} подходов с указанным RIR выполнены до отказа.${unknownRirSets ? ` Без RIR: ${unknownRirSets}.` : ""}`,
+          detail: `${failureSets} из ${rirCountAll} подходов с указанным RIR выполнены до отказа.${coverage}`,
         });
       }
-      if (rirCountAll >= 4 && junkSets / workingSets >= 0.25) {
+      if (rirCountAll >= 4 && junkSets / repSets >= 0.25) {
         signals.push({
           id: "junk-volume",
           severity: "info",
           title: "Подходы с большим запасом (RIR 5+)",
-          detail: `${junkSets} из ${rirCountAll} подходов с указанным RIR выполнены с запасом не менее 5 повторений.${unknownRirSets ? ` Без RIR: ${unknownRirSets}.` : ""} Разминочные подходы не включены.`,
+          detail: `${junkSets} из ${rirCountAll} подходов с указанным RIR выполнены с запасом не менее 5 повторений.${coverage} Разминочные подходы не включены.`,
         });
       }
       if (axialHardSets >= 18) {
@@ -405,7 +422,8 @@ export class BiomechanicsEngine {
       hardSets,
       failureSets,
       junkSets,
-      unknownRirSets,
+      unknownRirSets: rirBands.unknown,
+      timedSets,
       avgRir: rirCountAll ? round1(rirSumAll / rirCountAll) : null,
       axialHardSets,
       avgSfr: rirCountAll ? round2(sfrSum / rirCountAll) : null,

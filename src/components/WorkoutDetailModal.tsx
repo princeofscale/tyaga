@@ -2,9 +2,10 @@ import { Suspense, useMemo } from "react";
 import { CalendarDays, Clock3, Dumbbell, Layers3, Trash2, Trophy } from "lucide-react";
 import Modal from "./Modal";
 import SessionInsights from "./SessionInsights";
+import SessionProgress from "./SessionProgress";
 import { AppleHealthPanel } from "./chunks";
 import { DateText } from "../domain/DateText";
-import { DeloadEngine } from "../domain/DeloadEngine";
+import { ExecutionIdentity } from "../domain/ExecutionIdentity";
 import { HistoryInsights, type ExerciseInsight } from "../domain/HistoryInsights";
 import { VolumeLabel } from "../domain/VolumeLabel";
 import {
@@ -62,6 +63,7 @@ function SetLine({ entry, set, n, best, isSource }: {
   isSource: boolean;
 }) {
   const spec = exerciseForEntry(entry)?.recording;
+  const rom = set.execution?.rom ?? entry.execution?.rom;
   return (
     <span
       className={`detail-set${set.warmup ? " is-warmup" : ""}${best ? " is-best" : ""}${isSource ? " is-detector-source" : ""}`}
@@ -74,7 +76,7 @@ function SetLine({ entry, set, n, best, isSource }: {
       <span className="detail-set-body">
         {set.warmup ? <span className="sr-only">Разминка · </span> : ""}
         {set.performedSides ? `${set.performedSides === "both" ? "обе стороны" : set.performedSides === "left" ? "левая" : "правая"} · ` : ""}
-        {set.execution?.rom ? `ROM: ${set.execution.rom} · ` : ""}
+        {rom && spec?.type !== "duration" ? `${ExecutionIdentity.romLabels[rom]} · ` : ""}
         <b>
           {spec?.type === "duration" ? (
             `${set.durationSeconds} с`
@@ -128,6 +130,7 @@ type Props = {
   settings: Settings;
   account: AccountProfile;
   demo: boolean;
+  onStrength: (key: string) => void;
   onClose: () => void;
   onDelete: (id: string) => void;
   onCreateProgram: (workout: Workout) => void;
@@ -139,7 +142,7 @@ type Props = {
 /** Окно сохранённой тренировки: подходы, итоги, сравнение с прошлым разом, показатели часов и действия. */
 export default function WorkoutDetailModal({
   detail, sourceSetId, history, settings, account, demo,
-  onClose, onDelete, onCreateProgram, onRepeat, onEdit, onHealthSaved,
+  onStrength, onClose, onDelete, onCreateProgram, onRepeat, onEdit, onHealthSaved,
 }: Props) {
   const currentYear = localDate(new Date(), settings.timeZone).slice(0, 4);
   const totals = useMemo(() => HistoryInsights.totals([detail]), [detail]);
@@ -166,15 +169,16 @@ export default function WorkoutDetailModal({
           {totals.sets} подх.
         </span>
       </div>
+      <SessionProgress accountId={demo ? undefined : account.id} workout={detail} history={history} timeZone={settings.timeZone} onStrength={onStrength} />
       {previous && before ? (
         <section className="detail-compare" aria-label="Сравнение с прошлой тренировкой">
           <p>
-            С прошлой «{DeloadEngine.baseName(previous.name)}» · {DateText.dayInYear(previous.date, currentYear)}
+            С прошлой «{previous.name}» · {DateText.dayInYear(previous.date, currentYear)}
           </p>
           <div className="detail-compare-row">
             {totals.tonnage > 0 && before.tonnage > 0 ? (
               <span className={tone(totals.tonnage - before.tonnage)}>
-                <small>Тоннаж</small>
+                <small>Тоннаж с разминкой</small>
                 <b>{tonnageDelta(totals.tonnage - before.tonnage)}</b>
               </span>
             ) : null}

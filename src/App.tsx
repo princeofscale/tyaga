@@ -220,7 +220,8 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
   const [detailSelection, setDetailSelection] = useState<{ workout: Workout; sourceSetId?: string } | null>(null);
   const detail = detailSelection?.workout ?? null;
   const setDetail = useCallback((workout: Workout | null) => setDetailSelection(workout ? { workout } : null), []);
-  const [justSaved, setJustSaved] = useState<Workout | null>(null);
+  const [justSavedId, setJustSavedId] = useState<string | null>(null);
+  const [progressPick, setProgressExercise] = useState<string | null>(null);
 
   const pending = usePendingWorkouts(
     account.id,
@@ -684,6 +685,12 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
     window.scrollTo({ top: 0, behavior: "instant" });
   };
 
+  const openStrength = (key: string) => {
+    setDetail(null);
+    setProgressExercise(key);
+    go("progress", "strength");
+  };
+
   const tabs = useDraftTabs({
     draft,
     setDraft,
@@ -1134,6 +1141,8 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
           }
           setConflict(null);
           setSaveError("");
+          setDemo(false);
+          setJustSavedId(workout.id);
           go("history");
           warn(
             needSignIn
@@ -1160,7 +1169,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
       }
       setConflict(null);
       setDemo(false);
-      setJustSaved(result.workout);
+      setJustSavedId(result.workout.id);
       if (!draft.editing) {
         LiveFinished.write(account.id, result.workout.id);
         live.finish(
@@ -1610,6 +1619,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                       </time>
                     </header>
                     <TodayDashboard
+                      demo={demo}
                       timeZone={timeZone}
                       volumeReferences={settings.volumeReferences}
                       accountId={account.id}
@@ -1836,7 +1846,8 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                       workouts={workouts}
                       monthWorkouts={monthWorkouts}
                       currentYear={currentYear}
-                      justSaved={justSaved}
+                      justSaved={!demo && justSavedId ? workouts.find(w => w.id === justSavedId) ?? null : null}
+                      onStrength={openStrength}
                       pendingImport={pendingImport}
                       lastImport={lastImport}
                       lastImportRun={lastImportRun}
@@ -1862,6 +1873,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                 {view === "progress" ? (
                   <Suspense fallback={<p role="status">Открываем прогресс…</p>}>
                     <ProgressScreen
+                      demo={demo}
                       accountId={account.id}
                       bodyMassKg={weights.massAt(today, account.bodyMassKg)}
                       weighIns={demo ? [] : weights.tracker.getEntries()}
@@ -1872,6 +1884,8 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
                       today={today}
                       deload={deload}
                       progressTab={progressTab}
+                      progressPick={progressPick}
+                      setProgressExercise={setProgressExercise}
                       onProgressTabChange={setProgressTab}
                       weekOffset={weekOffset}
                       onWeekOffsetChange={setWeekOffset}
@@ -2047,7 +2061,7 @@ function JournalApp({ account, onAccountChange, onLogout }: AppProps) {
             detail={detail}
             detailSourceSetId={detailSelection?.sourceSetId}
             setDetail={setDetail}
-            setJustSaved={setJustSaved}
+            onStrength={openStrength}
             deleteId={deleteId}
             setDeleteId={setDeleteId}
             personalEditor={personalEditor}

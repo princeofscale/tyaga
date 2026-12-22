@@ -1495,7 +1495,7 @@
       flex-direction: column;
       gap: 2px;
     }
-  .rest-copy > span:first-child {
+  .rest-copy > .rest-status {
       font-size: 0.8125rem;
       font-weight: 650;
       color: var(--muted);

@@ -9,6 +9,7 @@ import { DeloadEngine } from "./DeloadEngine";
 import { ExecutionIdentity } from "./ExecutionIdentity";
 import { LaidDupPlan } from "./LaidDupPlan";
 import { LaidV2Log } from "./LaidV2Log";
+import { RestLoadHistory } from "./RestLoadHistory";
 import { SetCompleteness } from "./SetCompleteness";
 import { WorkoutFlow, type WorkoutSetPosition } from "./WorkoutFlow";
 import { WorkoutIdleClock } from "./WorkoutIdleClock";
@@ -18,6 +19,8 @@ import { WorkoutSetRest, type WorkoutRestContext } from "./WorkoutSetRest";
 /** Only these exact values can be confirmed. Neither receiver plans sets or fills in gaps. */
 export type LockScreenStep = {
   exerciseId: string; setId: string; label: string; detail: string; signature: string; restSeconds: number;
+  /** Optional display copy only. Neither field participates in applying a checkmark or timing the rest. */
+  restLabel?: string; restReason?: string;
 };
 export type LockScreenPlan = {
   accountId: string; workoutId: string; startedAt: number; expiresAt: number; steps: LockScreenStep[];
@@ -109,21 +112,28 @@ export class LockScreenWorkout {
         draft.idleReview || draft.clock.runningSince === null || !WorkoutIdleClock.valid(draft.activity) ||
         draft.activity.at < draft.startedAt || draft.activity.at > now || now >= draft.activity.at + windowMs) return null;
     // Simulate only the checked flags on private rows. WorkoutFlow.after reads these references as each round completes.
-    const flow = new WorkoutFlow(draft.workout.exercises.map((e) => ({ ...e, sets: e.sets.map((s) => ({ ...s })) })));
+    const exercises = draft.workout.exercises.map((e) => ({ ...e, sets: e.sets.map((s) => ({ ...s })) }));
+    const flow = new WorkoutFlow(exercises);
     if (new Set(flow.positions.map((p) => p.set.id)).size !== flow.positions.length) return null;
     const pending = flow.positions.filter((p) => !p.set.done);
     let position: WorkoutSetPosition | undefined = pending.find((p) => p.set.id === options.selectedSetId) ??
       pending.find((p) => p.set.id === draft.restFocus?.setId && p.entry.exerciseId === draft.restFocus.exerciseId) ?? pending[0];
     if (!position) return null;
-    const context = this.restContext(draft.workout, accountId, options);
-    const v2 = this.usesV2(draft.workout);
+    const { workout } = draft;
+    const v2 = this.usesV2(workout);
+    const context: WorkoutRestContext = {
+      ...this.restContext(workout, accountId, options), exercises, v2,
+      loads: new RestLoadHistory(options.history ?? [], {
+        id: workout.id, date: workout.date, timeZone: workout.timeZone ?? options.settings.timeZone,
+      }),
+    };
     const steps: LockScreenStep[] = [];
     while (position && steps.length < this.maxSteps) {
       const transition = flow.after(position.set.id);
       const rest = WorkoutSetRest.forSet(position.entry, position.setIndex, !!transition?.shortTransition, context, transition?.position.set);
       const step = this.step(position, rest.seconds, v2);
       if (!step) break; // No skipping past a blank row to a different exercise.
-      steps.push(step);
+      steps.push({ ...step, restLabel: rest.label, restReason: rest.reason });
       position.set.done = true;
       position = transition?.position;
     }
@@ -200,6 +210,7 @@ export class LockScreenWorkout {
     const elapsedMs = activity.elapsedMs + at - activity.at;
     return WorkoutRestTimer.start({ ...d, workout, restored: false, idleReview: false,
       activity: { at, elapsedMs }, clock: { elapsedMs, runningSince: at },
-    }, step.restSeconds, at, position ? { exerciseId: position.entry.exerciseId, setId: position.set.id } : undefined, set.id);
+    }, step.restSeconds, at, position ? { exerciseId: position.entry.exerciseId, setId: position.set.id } : undefined, set.id,
+    step.restLabel ? { seconds: step.restSeconds, label: step.restLabel, reason: step.restReason } : undefined);
   }
 }

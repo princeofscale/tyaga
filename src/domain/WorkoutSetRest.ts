@@ -2,6 +2,8 @@ import { exerciseForEntry } from "../lib/catalog";
 import type { RoutinePeriodization, SetEntry, WorkoutExercise } from "../lib/types";
 import { LaidDupPlan, type LaidDayPlan } from "./LaidDupPlan";
 import { LaidV2Log } from "./LaidV2Log";
+import { AnalyticsFacts } from "./AnalyticsFacts";
+import { priorHardWork, type RestLoadHistory } from "./RestLoadHistory";
 import { SmartRestPlanner } from "./SmartRestPlanner";
 
 export type WorkoutRestContext = {
@@ -9,14 +11,21 @@ export type WorkoutRestContext = {
   inDeload: boolean;
   plan?: LaidDayPlan | null;
   periodization?: RoutinePeriodization;
+  exercises?: readonly WorkoutExercise[];
+  loads?: RestLoadHistory;
+  v2?: boolean;
 };
 
 /** A checkmark in the editor and an Android notification start precisely the same rest. */
 export class WorkoutSetRest {
   static forSet(entry: WorkoutExercise, setIndex: number, shortTransition: boolean, context: WorkoutRestContext, next?: SetEntry) {
-    if (shortTransition) return { seconds: 15, label: "Суперсет · 0:15" };
+    if (shortTransition) return { seconds: 15, label: "Суперсет · 0:15", reason: "Переход к следующему упражнению в том же круге. Полный отдых — после круга." };
+    const planned = (seconds: number) => ({
+      seconds, label: `План DUP · ${SmartRestPlanner.formatShort(seconds)}`,
+      reason: "Пауза задана программой DUP. Поправки за усилие её не меняют.",
+    });
     const target = next && LaidV2Log.target(next);
-    if (target) return { seconds: target.restSeconds, label: `План DUP · ${SmartRestPlanner.formatShort(target.restSeconds)}` };
+    if (target) return planned(target.restSeconds);
     const set = entry.sets[setIndex];
     const { plan, periodization } = context;
     if (plan && periodization && !set.warmup) {
@@ -26,8 +35,16 @@ export class WorkoutSetRest {
         substitutions: periodization.substitutions,
         deload: context.inDeload,
       });
-      return { seconds, label: `План DUP · ${SmartRestPlanner.formatShort(seconds)}` };
+      return planned(seconds);
     }
-    return new SmartRestPlanner(context).recommend(exerciseForEntry(entry), set);
+    const planner = new SmartRestPlanner(context);
+    const exercise = exerciseForEntry(entry);
+    const actual = context.v2 || set.laidV2?.plan ? { ...set, rir: LaidV2Log.actualRir(set) } : set;
+    if (!exercise || actual.warmup || context.inDeload || AnalyticsFacts.isTimed(actual, exercise) ||
+        (actual.kind && actual.kind !== "normal")) return planner.recommend(exercise, actual);
+    return planner.recommend(exercise, actual, {
+      load: context.loads?.compare(entry, actual, exercise),
+      priorWork: priorHardWork(context.exercises ?? [entry], entry, actual, exercise, !!context.v2),
+    });
   }
 }

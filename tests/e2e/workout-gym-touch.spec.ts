@@ -70,6 +70,37 @@ for (const [width, height] of [[320, 640], [360, 720], [390, 844]]) {
   });
 }
 
+test("Тяжёлые подтягивания: открытый расчёт не меняет таймер, а пауза сохраняется с исходной подсказкой", async ({ page }) => {
+  const name = "Подтягивания с дополнительным весом";
+  const fixture = await round01Fixture(page, { workoutView: "gym", workouts: [doneWorkout("Тяга", "2026-11-07", [["pullup-weighted", 40, 4, 3]])] });
+  await startWith(page, name);
+  await page.getByLabel(`${name}, подход 1, RIR`, { exact: true }).fill("0");
+  await button(page, `Отметить выполненным: ${name}, подход 1`).tap();
+  const rest = page.getByRole("region", { name: "Таймер отдыха" });
+  const toggle = rest.locator("summary");
+  const reason = rest.locator(".rest-advice p");
+  await expect(toggle).toContainText("Многосуставное · 3:00");
+  await expect(rest.locator(".rest-digits")).toHaveText("03:00");
+  await expect(reason).toBeHidden();
+  await toggle.tap();
+  await expect(reason).toContainText("+30 с — 4 повт.");
+  await expect(reason).toContainText("+30 с — до отказа (RIR 0)");
+  await button(page, "Приостановить таймер").tap();
+  await button(page, "Плюс 15 секунд").tap();
+  await expect(rest.locator(".rest-digits")).toHaveText("03:15");
+  await button(page, "Весь список").tap();
+  await expect(toggle).toContainText("Многосуставное · 3:00");
+  await page.reload();
+  await button(page, "Продолжить тренировку").first().tap();
+  await expect(rest.locator(".rest-digits")).toHaveText("03:15");
+  await toggle.press("Enter");
+  await expect(reason).toBeVisible();
+  await expect(reason).toContainText("RIR 0");
+  await button(page, "Пропустить отдых").tap();
+  await expect(rest).toBeHidden();
+  expect(fixture.errors).toEqual([]);
+});
+
 test("Свой шаг веса действует и над клавиатурой, скрытые кнопки не удаляют поля и выбор сохраняется", async ({ page }) => {
   const fixture = await round01Fixture(page, { workoutView: "device", workouts: [past()] });
   await startWith(page, bench);
